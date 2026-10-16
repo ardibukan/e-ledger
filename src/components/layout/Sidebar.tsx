@@ -1,0 +1,235 @@
+import React from 'react';
+import {
+  LayoutDashboard,
+  FilePlus2,
+  Layers,
+  BookOpen,
+  FileSpreadsheet,
+  ShieldAlert,
+  Database,
+  BarChart3,
+  Scale,
+  ChevronRight
+} from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+
+export type NavItemKey =
+  | 'dashboard'
+  | 'pencatatan'
+  | 'batch'
+  | 'repertorium'
+  | 'laporan'
+  | 'audit'
+  | 'migrasi'
+  | 'analitik';
+
+interface SidebarProps {
+  currentNav: NavItemKey;
+  onSelectNav: (key: NavItemKey) => void;
+  isOpenMobile: boolean;
+  onCloseMobile: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  currentNav,
+  onSelectNav,
+  isOpenMobile,
+  onCloseMobile
+}) => {
+  const { activeRole, currentUser, permissions } = useAuth();
+
+  const coreNavItems: {
+    key: NavItemKey;
+    label: string;
+    icon: React.ReactNode;
+    visible: boolean;
+    badge?: string;
+  }[] = [
+    {
+      key: 'dashboard',
+      label: 'Dashboard',
+      icon: <LayoutDashboard className="w-4 h-4" />,
+      visible: true
+    },
+    {
+      key: 'pencatatan',
+      label: 'Catat Akta Satuan',
+      icon: <FilePlus2 className="w-4 h-4" />,
+      visible: permissions.canRecordSingle,
+      badge: 'FR-01'
+    },
+    {
+      key: 'batch',
+      label: 'Input Akta Massal',
+      icon: <Layers className="w-4 h-4" />,
+      visible: permissions.canRecordBatch,
+      badge: 'Staging'
+    },
+    {
+      key: 'repertorium',
+      label: 'Buku Repertorium',
+      icon: <BookOpen className="w-4 h-4" />,
+      visible: true
+    },
+    {
+      key: 'laporan',
+      label: 'Laporan Bulanan',
+      icon: <FileSpreadsheet className="w-4 h-4" />,
+      visible: permissions.canExportReports || activeRole === 'NOTARIS'
+    }
+  ];
+
+  const secondaryNavItems: {
+    key: NavItemKey;
+    label: string;
+    icon: React.ReactNode;
+    visible: boolean;
+    badge?: string;
+  }[] = [
+    {
+      key: 'audit',
+      label: 'Audit Trail (Immutable)',
+      icon: <ShieldAlert className="w-4 h-4" />,
+      visible: permissions.canViewAuditTrail,
+      badge: activeRole === 'ADMIN' ? 'Masked' : 'Append'
+    },
+    {
+      key: 'migrasi',
+      label: 'Migrasi & Counter',
+      icon: <Database className="w-4 h-4" />,
+      visible: activeRole === 'ADMIN' || activeRole === 'NOTARIS'
+    },
+    {
+      key: 'analitik',
+      label: 'Analitik & Klasifikasi',
+      icon: <BarChart3 className="w-4 h-4" />,
+      visible: true
+    }
+  ];
+
+  const renderNavGroup = (items: typeof coreNavItems, groupTitle: string) => (
+    <div className="space-y-1">
+      <p className="px-3.5 py-1 text-[10px] font-semibold uppercase  tracking-[0.14em] text-muted-foreground">
+        {groupTitle}
+      </p>
+      {items
+        .filter(item => item.visible)
+        .map(item => {
+          const isActive = currentNav === item.key;
+          return (
+            <button
+              key={item.key}
+              onClick={() => {
+                onSelectNav(item.key);
+                onCloseMobile();
+              }}
+              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-normal transition-all duration-150 text-left ${
+                isActive
+                  ? 'bg-linear-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <span className={`transition-colors ${isActive ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200'}`}>
+                  {item.icon}
+                </span>
+                <span className="truncate">{item.label}</span>
+              </div>
+              {item.badge ? (
+                <span
+                  className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium ${
+                    isActive
+                      ? 'bg-sky-200/80 text-sky-900 dark:bg-sky-900/80 dark:text-sky-200'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {item.badge}
+                </span>
+              ) : isActive ? (
+                <ChevronRight className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 opacity-80" />
+              ) : null}
+            </button>
+          );
+        })}
+    </div>
+  );
+
+  const content = (
+    <aside className="w-64 h-full bg-sidebar dark:bg-slate-900/95 border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col justify-between select-none shadow-xs">
+      <div>
+        {/* Brand Bar */}
+        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-linear-to-br from-slate-900 via-indigo-950 to-sky-900 dark:from-sky-600 dark:to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-sky-900/10">
+            <Scale className="w-5 h-5 text-sky-300 dark:text-white" />
+          </div>
+          <div>
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 tracking-tight font-display">
+                E-LEDGER
+              </span>
+              <span className="text-[10px] font-black tracking-wide px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                REKAPTA
+              </span>
+            </div>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-38.75">
+              Notaris & PPAT Lia Amalia
+            </p>
+          </div>
+        </div>
+
+        {/* Navigation Section */}
+        <div className="p-3 space-y-4">
+          {renderNavGroup(coreNavItems, 'WORKSPACE')}
+          {renderNavGroup(secondaryNavItems, 'Sistem & Regulasi')}
+        </div>
+      </div>
+
+      {/* User Profile Card & Legal Footer */}
+      <div className="p-3.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-2.5">
+        <div className="flex items-center gap-2.5 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+          <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 flex items-center justify-center font-bold text-xs uppercase shrink-0">
+            {currentUser.name.substring(0, 2)}
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+              {currentUser.name}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 capitalize">
+              Peran: {activeRole.toLowerCase().replace('_', ' ')}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 px-1">
+          <span className="flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
+            Kota Cirebon
+          </span>
+          <span className="font-mono">SRS v1.1 Final</span>
+        </div>
+      </div>
+    </aside>
+  );
+
+  return (
+    <>
+      {/* Desktop view */}
+      <div className="hidden md:block h-screen sticky top-0 shrink-0">
+        {content}
+      </div>
+
+      {/* Mobile view Drawer */}
+      {isOpenMobile && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
+            onClick={onCloseMobile}
+          />
+          <div className="relative z-10 w-64 h-full bg-white dark:bg-slate-900 shadow-2xl">
+            {content}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

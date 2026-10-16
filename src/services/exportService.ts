@@ -1,0 +1,150 @@
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { MonthlyReportMetadata, MonthlyReportRow } from '../types';
+import { NOTARY_OFFICE_CONFIG } from '../core/config/constants';
+import { formatSpelledPage } from '../utils/spellNumber';
+
+export function generateOfficialReportPdf(metadata: MonthlyReportMetadata, rows: MonthlyReportRow[]): void {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 15;
+
+  // 1. HEADER (KOP SURAT NOTARIS)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.text('KANTOR NOTARIS & PPAT LIA AMALIA, S.H.', pageWidth / 2, 16, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(`${NOTARY_OFFICE_CONFIG.decreeNumber}`, pageWidth / 2, 21, { align: 'center' });
+  doc.text(`${NOTARY_OFFICE_CONFIG.address} | Telp: ${NOTARY_OFFICE_CONFIG.phone}`, pageWidth / 2, 25, { align: 'center' });
+
+  // Dividing double line
+  doc.setLineWidth(0.8);
+  doc.line(marginX, 28, pageWidth - marginX, 28);
+  doc.setLineWidth(0.2);
+  doc.line(marginX, 29, pageWidth - marginX, 29);
+
+  // 2. JUDUL LAPORAN & KATA PENGANTAR (FR-12)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('LAPORAN BULANAN BUKU DAFTAR AKTA (REPERTORIUM)', pageWidth / 2, 36, { align: 'center' });
+  doc.setFontSize(10);
+  doc.text(`Bulan: ${metadata.periodeBulanTahun}`, pageWidth / 2, 41, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  const kataPengantarText = 
+    `Bersama ini disampaikan Buku Daftar Akta (Repertorium) Kantor Notaris & PPAT Lia Amalia, S.H., ` +
+    `Kota Cirebon untuk periode ${metadata.periodeBulanTahun}. ` +
+    `Selama periode ini telah dicatat sebanyak ${metadata.totalAkta} akta (${metadata.totalAktif} akta aktif ` +
+    `dan ${metadata.totalBatal} akta berstatus batal) dengan rentang Nomor Repertorium ${metadata.nomorAwalRepertorium} ` +
+    `sampai dengan ${metadata.nomorAkhirRepertorium}. Seluruh data tersusun berurutan secara kronologis tanpa duplikasi maupun nomor terlewat.`;
+
+  const splitIntro = doc.splitTextToSize(kataPengantarText, pageWidth - (marginX * 2));
+  doc.text(splitIntro, marginX, 48);
+
+  const startY = 48 + (splitIntro.length * 4) + 3;
+
+  // 3. TABEL 5 KOLOM WAJIB (FR-12 & K-05)
+  // Kolom: No. Urut (Repertorium), No. Bulanan (Akta), Tanggal Akta, Sifat Akta (Judul Akta), Nama Penghadap dan/atau yang Diwakili/Kuasa
+  const tableData = rows.map(r => [
+    r.nomor_urut.toString(),
+    r.nomor_bulanan.toString(),
+    r.tanggal_akta,
+    r.is_batal ? `${r.sifat_akta}\n[STATUS: BATAL]` : r.sifat_akta,
+    r.is_batal ? `${r.nama_penghadap}\n(DIBATALKAN RESMI)` : r.nama_penghadap
+  ]);
+
+  autoTable(doc, {
+    startY: startY,
+    margin: { left: marginX, right: marginX, bottom: 25 },
+    head: [[
+      'No. Urut\n(Repertorium)',
+      'No. Bulanan\n(Akta)',
+      'Tanggal\nAkta',
+      'Sifat Akta\n(Judul Akta)',
+      'Nama Penghadap dan/atau\nyang Diwakili/Kuasa'
+    ]],
+    body: tableData,
+    theme: 'grid',
+    styles: {
+      fontSize: 8,
+      cellPadding: 2,
+      lineColor: [180, 180, 180],
+      lineWidth: 0.1,
+      font: 'helvetica'
+    },
+    headStyles: {
+      fillColor: [240, 243, 246],
+      textColor: [20, 20, 20],
+      fontStyle: 'bold',
+      halign: 'center',
+      valign: 'middle'
+    },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 20 },
+      1: { halign: 'center', cellWidth: 20 },
+      2: { halign: 'center', cellWidth: 24 },
+      3: { halign: 'left', cellWidth: 50 },
+      4: { halign: 'left' }
+    },
+    didDrawPage: () => {
+      // Custom footer will be handled in loop after doc pages are counted
+    }
+  });
+
+  const totalPages = (doc.internal as any).getNumberOfPages();
+
+  // Draw spelled page numbers on all pages (FR-12: nomor halaman ditulis dengan ejaan)
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8);
+    const spelled = formatSpelledPage(i);
+    doc.text(`${spelled} (dari ${formatSpelledPage(totalPages)})`, pageWidth / 2, pageHeight - 10, { align: 'center' });
+    doc.text(`E-LEDGER REKAPTA · Kantor Notaris & PPAT Lia Amalia, S.H.`, marginX, pageHeight - 10);
+    doc.text(metadata.tanggalCetak, pageWidth - marginX, pageHeight - 10, { align: 'right' });
+  }
+
+  // 4. TANDA TANGAN NOTARIS HANYA DI HALAMAN TERAKHIR (FR-12 & K-05)
+  doc.setPage(totalPages);
+  const finalY = (doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY + 12 : pageHeight - 60;
+  
+  // If not enough room on the last page for signature block, add a new page
+  if (finalY > pageHeight - 45) {
+    doc.addPage();
+    const newTotalPages = (doc.internal as any).getNumberOfPages();
+    doc.setPage(newTotalPages);
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8);
+    doc.text(`${formatSpelledPage(newTotalPages)}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
+    drawSignatureBlock(doc, pageWidth, 25, metadata);
+  } else {
+    drawSignatureBlock(doc, pageWidth, finalY, metadata);
+  }
+
+  // Save the PDF
+  doc.save(`Laporan_Bulanan_Repertorium_${metadata.periodeBulanTahun.replace(/\s+/g, '_')}.pdf`);
+}
+
+function drawSignatureBlock(doc: jsPDF, pageWidth: number, y: number, metadata: MonthlyReportMetadata): void {
+  const signX = pageWidth - 75;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(`Kota Cirebon, ${metadata.tanggalCetak}`, signX, y);
+  doc.text('Notaris dan PPAT Kota Cirebon,', signX, y + 5);
+
+  // Space for physical signature / seal
+  doc.setFont('helvetica', 'bold');
+  doc.text(NOTARY_OFFICE_CONFIG.fullName, signX, y + 27);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`NIP/SK: ${NOTARY_OFFICE_CONFIG.decreeNumber.split('No. ')[1] || 'AHU-2008'}`, signX, y + 31);
+}

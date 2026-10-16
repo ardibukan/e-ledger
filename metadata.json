@@ -1,0 +1,6 @@
+{
+  "name": "E-LEDGER REKAPTA",
+  "description": "Sistem Pencatatan, Penomoran Akta, dan Repertorium Notaris Berbasis RBAC untuk Kantor Notaris & PPAT Lia Amalia, S.H., Kota Cirebon.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
