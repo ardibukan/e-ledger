@@ -235,7 +235,7 @@ export async function commitBatch(
     'BATCH_COMMIT',
     'batch_logs',
     batchLog.id,
-    `Commit Batch ${batchLog.batch_code} (${newDeeds.length} Akta, Rep. ${firstRepNo} - ${currentRepNo})`,
+    `Commit Batch ${batchLog.batch_code} (${newDeeds.length} Akta, R-${firstRepNo} - R-${currentRepNo})`,
     null,
     {
       batch_code: batchLog.batch_code,

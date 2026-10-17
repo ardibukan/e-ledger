@@ -90,7 +90,7 @@ export const MigrasiDataPage: React.FC = () => {
           <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
             <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Repertorium Terakhir Sept:</span>
             <p className="text-2xl font-extrabold font-display text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
-              Rep. {INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumSeptember}
+              R-{INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumSeptember}
             </p>
             <p className="text-[11px] text-slate-400 mt-1">Disemai ke counter_repertorium</p>
           </div>

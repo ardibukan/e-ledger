@@ -244,7 +244,7 @@ export const RepertoriumPage: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
               <tr>
-                <th className="py-3 px-4 w-24 text-center">No. Rep</th>
+                <th className="py-3 px-4 w-28 text-center">No. R- (Repertorium)</th>
                 <th className="py-3 px-4 w-24 text-center">No. Akta</th>
                 <th className="py-3 px-4 w-36">Tanggal & Jam</th>
                 <th className="py-3 px-4">Nama / Judul Akta</th>
@@ -271,9 +271,9 @@ export const RepertoriumPage: React.FC = () => {
                         isBatal ? 'bg-rose-50/20 dark:bg-rose-950/15 text-slate-500' : ''
                       }`}
                     >
-                      {/* Nomor Repertorium Kumulatif */}
+                      {/* Nomor Repertorium Kumulatif dengan format R- */}
                       <td className="py-3 px-4 font-mono font-bold text-center text-emerald-600 dark:text-emerald-400 tabular-nums">
-                        {akta.nomor_repertorium}
+                        R-{akta.nomor_repertorium}
                       </td>
 
                       {/* Nomor Akta Bulanan */}
@@ -373,7 +373,7 @@ export const RepertoriumPage: React.FC = () => {
           isOpen={Boolean(selectedAktaForCancel)}
           onClose={() => setSelectedAktaForCancel(null)}
           title="Pembatalan Resmi Akta Notaris"
-          description={`Anda akan menandai status Akta No. ${selectedAktaForCancel.nomor_akta} / Rep. ${selectedAktaForCancel.nomor_repertorium} sebagai BATAL.`}
+          description={`Anda akan menandai status Akta No. ${selectedAktaForCancel.nomor_akta} / R-${selectedAktaForCancel.nomor_repertorium} sebagai BATAL.`}
           maxWidth="md"
         >
           <div className="space-y-4">
@@ -433,7 +433,7 @@ export const RepertoriumPage: React.FC = () => {
             <div className="p-3 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 text-xs grid grid-cols-2 gap-2">
               <div>
                 <span className="text-slate-500">Nomor Repertorium:</span>
-                <p className="font-mono font-bold text-emerald-600">Rep. {selectedAktaForEdit.nomor_repertorium}</p>
+                <p className="font-mono font-bold text-emerald-600">R-{selectedAktaForEdit.nomor_repertorium}</p>
               </div>
               <div>
                 <span className="text-slate-500">Waktu Akta (Terkunci):</span>
@@ -504,14 +504,14 @@ export const RepertoriumPage: React.FC = () => {
         <Modal
           isOpen={Boolean(detailAkta)}
           onClose={() => setDetailAkta(null)}
-          title={`Detail Akta No. ${detailAkta.nomor_akta} / Rep. ${detailAkta.nomor_repertorium}`}
+          title={`Detail Akta No. ${detailAkta.nomor_akta} / R-${detailAkta.nomor_repertorium}`}
           maxWidth="lg"
         >
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200/80 dark:border-slate-800">
               <div>
                 <span className="text-[10px] text-slate-500 uppercase font-bold">Nomor Repertorium:</span>
-                <p className="font-mono font-extrabold text-emerald-600 text-base mt-0.5">Rep. {detailAkta.nomor_repertorium}</p>
+                <p className="font-mono font-extrabold text-emerald-600 text-base mt-0.5">R-{detailAkta.nomor_repertorium}</p>
               </div>
               <div>
                 <span className="text-[10px] text-slate-500 uppercase font-bold">Nomor Akta Bulanan:</span>

@@ -66,9 +66,9 @@ export const ConcurrencyTestModal: React.FC<{ isOpen: boolean; onClose: () => vo
 
       if (!res.success || !res.akta) throw new Error(res.error || 'Gagal entri akta');
       if (res.akta.nomor_akta !== 1 || res.akta.nomor_repertorium !== 1851) {
-        throw new Error(`Nomor tidak sesuai: Akta No. ${res.akta.nomor_akta}, Rep. ${res.akta.nomor_repertorium}`);
+        throw new Error(`Nomor tidak sesuai: Akta No. ${res.akta.nomor_akta}, R-${res.akta.nomor_repertorium}`);
       }
-      return `Akta No. ${res.akta.nomor_akta} / Rep. ${res.akta.nomor_repertorium} terbit sesuai urutan.`;
+      return `Akta No. ${res.akta.nomor_akta} / R-${res.akta.nomor_repertorium} terbit sesuai urutan.`;
     });
 
     // Run T-02: Interval violation (< 15 min on same date)
@@ -171,7 +171,7 @@ export const ConcurrencyTestModal: React.FC<{ isOpen: boolean; onClose: () => vo
       if (!commitRes.success) {
         throw new Error(`Batch gagal: ${commitRes.message}`);
       }
-      return `Batch diurutkan otomatis: Akta 11:00 tercatat sebelum 11:30. Terbit Rep. ${commitRes.first_repertorium_no} - ${commitRes.last_repertorium_no}.`;
+      return `Batch diurutkan otomatis: Akta 11:00 tercatat sebelum 11:30. Terbit R-${commitRes.first_repertorium_no} - R-${commitRes.last_repertorium_no}.`;
     });
 
     // Run T-07: Monthly Reset

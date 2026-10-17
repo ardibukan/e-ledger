@@ -241,7 +241,7 @@ export async function recordSingleAkta(
     'INSERT',
     'akta',
     newAkta.id,
-    `Akta No. ${nextNomorAkta} / Rep. ${nextNomorRepertorium}`,
+    `Akta No. ${nextNomorAkta} / R-${nextNomorRepertorium}`,
     null,
     {
       nomor_akta: nextNomorAkta,
@@ -304,7 +304,7 @@ export async function cancelAkta(
     'CANCEL',
     'akta',
     updated.id,
-    `Akta No. ${updated.nomor_akta} / Rep. ${updated.nomor_repertorium}`,
+    `Akta No. ${updated.nomor_akta} / R-${updated.nomor_repertorium}`,
     beforeState,
     {
       status: 'BATAL',
@@ -380,7 +380,7 @@ export async function correctAkta(
     'UPDATE',
     'akta',
     updated.id,
-    `Akta No. ${updated.nomor_akta} / Rep. ${updated.nomor_repertorium}`,
+    `Akta No. ${updated.nomor_akta} / R-${updated.nomor_repertorium}`,
     beforeState,
     updates
   );

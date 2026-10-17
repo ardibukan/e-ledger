@@ -164,7 +164,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-extrabold font-display tabular-nums text-emerald-600 dark:text-emerald-400">
-              Rep. {metrics?.nomorRepertoriumTerakhir ?? 1850}
+              R-{metrics?.nomorRepertoriumTerakhir ?? 1850}
             </span>
           </div>
           <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500">

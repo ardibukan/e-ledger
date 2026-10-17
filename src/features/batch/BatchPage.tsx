@@ -6,8 +6,8 @@ import { useAuth } from '../../context/AuthContext';
 import { parseExcelOrCsv, downloadSampleExcelTemplate } from '../../utils/excelParser';
 import { createBatchStaging, commitBatch } from '../../services/batchService';
 import { getStoredCounterRepertorium } from '../../services/migrationService';
-import { AktaInput, BatchLog, BatchStagingRow, BatchCommitResult } from '../../types';
-import { formatDateIndo, formatDateTimeWIB, getTodayDateString } from '../../utils/dateFormatter';
+import { AktaInput, BatchLog, BatchStagingRow, BatchCommitResult, BentukDokumen } from '../../types';
+import { formatDateIndoFull, formatDateTimeWIB, getTodayDateString } from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import {
   UploadCloud,
@@ -26,6 +26,16 @@ import {
   Sparkles
 } from 'lucide-react';
 
+function autoClassify(nama: string): string {
+  const lower = (nama || '').toLowerCase();
+  for (const cat of DEFAULT_DEED_CATEGORIES) {
+    if (cat.keywords.some(k => lower.includes(k))) {
+      return cat.name;
+    }
+  }
+  return 'Lainnya / Umum';
+}
+
 export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ onNavigateToRepertorium }) => {
   const { currentUser, activeRole } = useAuth();
   const [activeTab, setActiveTab] = useState<'upload' | 'inline'>('upload');
@@ -37,14 +47,14 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   const [validCount, setValidCount] = useState<number>(0);
   const [invalidCount, setInvalidCount] = useState<number>(0);
 
-  // Inline rows editor state
+  // Inline rows editor state (Without manual Kategori or Bentuk Dokumen columns)
   const [inlineRows, setInlineRows] = useState<AktaInput[]>([
     {
       tanggal_akta: getTodayDateString(),
       jam_akta: '10:00',
       nama_akta: 'Akta Pendirian PT Citra Cirebon Gemilang',
       jenis_akta: 'Badan Usaha/Organisasi',
-      para_pihak: 'Tuan Rahmat Santoso dan Nyonya Farida',
+      para_pihak: '1. Tuan Rahmat Santoso (Direktur); 2. Nyonya Farida, dengan persetujuan Komisaris',
       sifat_akta: 'Pendirian PT',
       bentuk_dokumen: 'Minuta'
     },
@@ -53,7 +63,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       jam_akta: '10:20',
       nama_akta: 'Akta Jual Beli Tanah Pekarangan No. 5',
       jenis_akta: 'Peralihan Hak/Pertanahan',
-      para_pihak: 'Budi Darmawan (Penjual) dan Hj. Masitoh (Pembeli)',
+      para_pihak: '1. Budi Darmawan (Penjual); 2. Hj. Masitoh (Pembeli)',
       sifat_akta: 'Jual Beli',
       bentuk_dokumen: 'Minuta'
     }
@@ -89,7 +99,15 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
         return;
       }
 
-      const staging = createBatchStaging(file.name, parsedRows, currentUser.name, activeRole);
+      // Ensure all rows have auto-classified category and minuta document type
+      const normalizedRows = parsedRows.map(row => ({
+        ...row,
+        jenis_akta: row.jenis_akta || autoClassify(row.nama_akta),
+        bentuk_dokumen: (row.bentuk_dokumen || 'Minuta') as BentukDokumen,
+        sifat_akta: row.sifat_akta || row.nama_akta
+      }));
+
+      const staging = createBatchStaging(file.name, normalizedRows, currentUser.name, activeRole);
       setCurrentBatchLog(staging.batchLog);
       setStagingRows(staging.stagingRows);
       setIsAllValid(staging.validationReport.isAllValid);
@@ -108,7 +126,15 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
     setIsProcessing(true);
     setCommitResult(null);
 
-    const staging = createBatchStaging('Entri_Langsung_Grid.xlsx', inlineRows, currentUser.name, activeRole);
+    // Auto classify category from title and default to Minuta
+    const preparedRows: AktaInput[] = inlineRows.map(row => ({
+      ...row,
+      jenis_akta: autoClassify(row.nama_akta),
+      bentuk_dokumen: 'Minuta',
+      sifat_akta: (row.sifat_akta || row.nama_akta).trim()
+    }));
+
+    const staging = createBatchStaging('Entri_Langsung_Grid.xlsx', preparedRows, currentUser.name, activeRole);
     setCurrentBatchLog(staging.batchLog);
     setStagingRows(staging.stagingRows);
     setIsAllValid(staging.validationReport.isAllValid);
@@ -185,7 +211,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
             Input Akta Massal / Staging (FR-06)
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Mekanisme batch 3 tahap dengan jaminan <strong>Atomic Commit (All-or-Nothing)</strong> tanpa kegagalan parsial (BR-08).
+            Mekanisme batch 3 tahap dengan jaminan <strong>Atomic Commit (All-or-Nothing)</strong> dengan nomor repertorium R- (BR-08).
           </p>
         </div>
 
@@ -212,7 +238,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
             </span>
             <div>
               <p className="font-bold text-xs">Tahap 1: Staging</p>
-              <p className="text-[11px] text-slate-500">Unggah berkas / isi tabel</p>
+              <p className="text-[11px] text-slate-500">Unggah berkas / isi tabel spreadsheet</p>
             </div>
           </div>
         </div>
@@ -230,7 +256,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
             </span>
             <div>
               <p className="font-bold text-xs">Tahap 2: Validasi Pratinjau</p>
-              <p className="text-[11px] text-slate-500">Urutkan kronologis & periksa baris</p>
+              <p className="text-[11px] text-slate-500">Urutkan kronologis &amp; periksa baris</p>
             </div>
           </div>
         </div>
@@ -312,7 +338,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                 <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
                   <span className="text-[10px] uppercase font-bold text-slate-500">Rentang No. Repertorium</span>
                   <p className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    Rep. {commitResult.first_repertorium_no} s/d {commitResult.last_repertorium_no}
+                    R-{commitResult.first_repertorium_no} s/d R-{commitResult.last_repertorium_no}
                   </p>
                 </div>
               </div>
@@ -353,75 +379,79 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
           >
-            Entri Spreadsheet Inline
+            Entri Spreadsheet Langsung
           </button>
         </div>
       )}
 
-      {/* Mode 1: Drag & Drop File Upload */}
-      {activeTab === 'upload' && !currentBatchLog && (
-        <div className="p-8 sm:p-12 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-center space-y-4 hover:border-sky-400 dark:hover:border-sky-500 transition-colors shadow-xs">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-50 to-indigo-50 dark:from-sky-950 dark:to-indigo-950 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto shadow-xs border border-sky-100 dark:border-sky-900/60">
-            <UploadCloud className="w-7 h-7" />
+      {/* Tab 1: Upload Excel/CSV */}
+      {!currentBatchLog && activeTab === 'upload' && (
+        <div className="p-8 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center space-y-4 hover:border-sky-400 dark:hover:border-sky-600 transition-colors">
+          <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto shadow-xs">
+            <UploadCloud className="w-6 h-6" />
           </div>
-          <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
-              Tarik & Letakkan Berkas Batch Akta ke Sini
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto leading-relaxed">
-              Mendukung berkas <strong>.xlsx</strong>, <strong>.xls</strong>, dan <strong>.csv</strong>. Sistem akan membaca kolom Tanggal Akta, Jam Akta, Nama Akta, Jenis Akta, dan Para Pihak.
+
+          <div className="space-y-1 max-w-md mx-auto">
+            <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100">
+              Pilih Berkas Excel (.xlsx, .xls) atau CSV
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Sistem akan memvalidasi urutan kronologis antar-baris serta memvalidasi terhadap akta terakhir yang telah committed.
             </p>
           </div>
 
-          <div className="flex items-center justify-center gap-2 pt-2">
-            <label className="inline-flex">
+          <div className="pt-2">
+            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-600 text-white font-medium text-xs hover:bg-sky-700 transition-colors cursor-pointer shadow-xs">
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Telusuri Berkas Excel</span>
               <input
                 type="file"
-                accept=".xlsx, .xls, .csv"
+                accept=".xlsx,.xls,.csv"
                 onChange={handleFileUpload}
-                className="hidden"
                 disabled={isProcessing}
+                className="hidden"
               />
-              <span className="px-5 py-2.5 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-semibold rounded-xl cursor-pointer shadow-sm hover:shadow transition-all">
-                {isProcessing ? 'Memproses Berkas...' : 'Pilih Berkas dari Komputer'}
-              </span>
             </label>
           </div>
+
+          <p className="text-[11px] text-slate-400 pt-2">
+            Kategori akta akan otomatis terklasifikasi secara cerdas dari nama akta. Bentuk dokumen default Minuta.
+          </p>
         </div>
       )}
 
-      {/* Mode 2: Inline Handsontable-like Grid */}
-      {activeTab === 'inline' && !currentBatchLog && (
-        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden space-y-4 p-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Tab 2: Inline Spreadsheet Grid */}
+      {!currentBatchLog && activeTab === 'inline' && (
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs p-5 space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-display">
-                Entri Multi-Baris Langsung di Layar
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Isi baris akta secara simultan. Baris akan diurutkan secara kronologis otomatis.
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Grid Entri Cepat Massal ({inlineRows.length} Akta)
+              </span>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Kategori terklasifikasi otomatis dari judul. Format jam 24 WIB.
               </p>
             </div>
             <div className="flex items-center gap-2">
               <Button size="sm" variant="outline" onClick={addInlineRow} icon={<Plus className="w-3.5 h-3.5" />}>
-                Tambah Baris ({inlineRows.length}/20)
+                Tambah Baris
               </Button>
-              <Button size="sm" variant="gradient" onClick={handleStageInlineRows} isLoading={isProcessing}>
-                Kirim ke Pratinjau Validasi
+              <Button size="sm" variant="gradient" onClick={handleStageInlineRows} icon={<Sparkles className="w-3.5 h-3.5" />}>
+                Proses ke Staging Validasi
               </Button>
             </div>
           </div>
 
-          <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+          <div className="overflow-x-auto border border-slate-200/70 dark:border-slate-800 rounded-xl">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
+              <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
                 <tr>
                   <th className="p-2.5 w-10 text-center">#</th>
-                  <th className="p-2.5 w-36">Tanggal</th>
-                  <th className="p-2.5 w-28">Jam (WIB)</th>
+                  <th className="p-2.5 w-36">Tanggal Akta</th>
+                  <th className="p-2.5 w-32">Jam (24 Jam WIB)</th>
                   <th className="p-2.5">Nama / Judul Akta</th>
-                  <th className="p-2.5 w-44">Kategori</th>
-                  <th className="p-2.5">Para Pihak</th>
+                  <th className="p-2.5 w-36">Sifat Akta</th>
+                  <th className="p-2.5 min-w-[260px]">Para Pihak</th>
                   <th className="p-2.5 w-10"></th>
                 </tr>
               </thead>
@@ -440,35 +470,35 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                     <td className="p-1.5">
                       <input
                         type="time"
+                        step="60"
                         value={row.jam_akta}
                         onChange={(e) => updateInlineRow(idx, 'jam_akta', e.target.value)}
                         className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+                        placeholder="HH:mm"
                       />
                     </td>
                     <td className="p-1.5">
                       <input
                         type="text"
-                        placeholder="Judul akta..."
+                        placeholder="Contoh: Akta Jual Beli Tanah..."
                         value={row.nama_akta}
                         onChange={(e) => updateInlineRow(idx, 'nama_akta', e.target.value)}
                         className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
                       />
                     </td>
                     <td className="p-1.5">
-                      <select
-                        value={row.jenis_akta}
-                        onChange={(e) => updateInlineRow(idx, 'jenis_akta', e.target.value)}
+                      <input
+                        type="text"
+                        placeholder="Sifat akta..."
+                        value={row.sifat_akta}
+                        onChange={(e) => updateInlineRow(idx, 'sifat_akta', e.target.value)}
                         className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                      >
-                        {DEFAULT_DEED_CATEGORIES.map(c => (
-                          <option key={c.name} value={c.name}>{c.name}</option>
-                        ))}
-                      </select>
+                      />
                     </td>
                     <td className="p-1.5">
                       <input
                         type="text"
-                        placeholder="Para penghadap..."
+                        placeholder="1. Pihak Penjual; 2. Pihak Pembeli..."
                         value={row.para_pihak}
                         onChange={(e) => updateInlineRow(idx, 'para_pihak', e.target.value)}
                         className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
@@ -478,7 +508,8 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                       <button
                         onClick={() => removeInlineRow(idx)}
                         disabled={inlineRows.length <= 1}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 disabled:opacity-30 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                        className="p-1.5 text-slate-400 hover:text-rose-600 disabled:opacity-30 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                        title="Hapus baris"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -551,7 +582,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                 <tr>
                   <th className="p-3 w-12 text-center">Baris</th>
                   <th className="p-3 w-28">Status</th>
-                  <th className="p-3 w-36">Tanggal & Jam</th>
+                  <th className="p-3 w-36">Tanggal &amp; Jam (24 Jam)</th>
                   <th className="p-3">Nama Akta</th>
                   <th className="p-3">Para Pihak</th>
                   <th className="p-3">Keterangan Validasi</th>

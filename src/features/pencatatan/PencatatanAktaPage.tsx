@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
-import { Select } from '../../components/ui/Select';
 import { AlertBanner } from '../../components/ui/AlertBanner';
+import { DateMaskInput } from '../../components/ui/DateMaskInput';
+import { PartyBuilder, PartyItem, formatPartiesToLegalString } from './PartyBuilder';
 import { useAuth } from '../../context/AuthContext';
 import { recordSingleAkta, getLastCommittedDeed } from '../../services/aktaService';
 import { getStoredCounterRepertorium, getStoredMonthlyCounters } from '../../services/migrationService';
 import { validateChronology, combineDateTime } from '../../utils/validationRules';
-import { formatDateIndo, formatDateTimeWIB, getTodayDateString, getPeriodeMonth } from '../../utils/dateFormatter';
+import { formatDateIndo, formatDateIndoFull, formatDateTimeWIB, getTodayDateString, getPeriodeMonth } from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import { Akta, BentukDokumen } from '../../types';
 import {
@@ -17,12 +18,9 @@ import {
   ShieldCheck,
   ArrowRight,
   Sparkles,
-  FileText,
-  BookOpen,
-  Calendar,
-  Lock,
   Layers,
-  HelpCircle
+  HelpCircle,
+  Tag
 } from 'lucide-react';
 
 export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ onNavigateToRepertorium }) => {
@@ -34,14 +32,22 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
   const [nextExpectedAktaNo, setNextExpectedAktaNo] = useState<number>(1);
   const [nextExpectedRepNo, setNextExpectedRepNo] = useState<number>(1851);
 
-  // Form State
+  // Form State: Date defaults to today's date
   const [tanggal, setTanggal] = useState<string>(getTodayDateString());
   const [jam, setJam] = useState<string>('09:00');
   const [namaAkta, setNamaAkta] = useState<string>('');
-  const [jenisAkta, setJenisAkta] = useState<string>(DEFAULT_DEED_CATEGORIES[0].name);
-  const [paraPihak, setParaPihak] = useState<string>('');
   const [sifatAkta, setSifatAkta] = useState<string>('');
-  const [bentukDokumen, setBentukDokumen] = useState<BentukDokumen>('Minuta');
+  
+  // Auto-categorized in background based on Nama/Judul Akta
+  const [jenisAkta, setJenisAkta] = useState<string>(DEFAULT_DEED_CATEGORIES[0].name);
+  const [bentukDokumen] = useState<BentukDokumen>('Minuta');
+
+  // Iterative Parties with multi-approval (>1) support
+  const [parties, setParties] = useState<PartyItem[]>([
+    { id: 'party-1', name: '', hasQq: false, qq: '', approvals: [] },
+    { id: 'party-2', name: '', hasQq: false, qq: '', approvals: [] }
+  ]);
+  const [paraPihak, setParaPihak] = useState<string>('');
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -59,18 +65,13 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     const curMonthKey = getPeriodeMonth(tanggal || getTodayDateString());
     setNextExpectedAktaNo((monthly[curMonthKey] || 0) + 1);
 
-    // Auto-calculate compliant next time (+15 mins) if valid
+    // Default time is 24-hour format: if last committed deed exists on today's date, calculate +15 mins
     if (counter.last_waktu_akta) {
       const dt = new Date(counter.last_waktu_akta);
       if (!isNaN(dt.getTime())) {
         const nextDt = new Date(dt.getTime() + 15 * 60 * 1000);
-        const yyyy = nextDt.getFullYear();
-        const mm = String(nextDt.getMonth() + 1).padStart(2, '0');
-        const dd = String(nextDt.getDate()).padStart(2, '0');
         const hh = String(nextDt.getHours()).padStart(2, '0');
         const min = String(nextDt.getMinutes()).padStart(2, '0');
-        
-        setTanggal(`${yyyy}-${mm}-${dd}`);
         setJam(`${hh}:${min}`);
       }
     }
@@ -79,6 +80,13 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
   useEffect(() => {
     refreshLastCommitted();
   }, []);
+
+  // Sync parties state with compiled paraPihak string
+  const handlePartiesChange = (newParties: PartyItem[]) => {
+    setParties(newParties);
+    const compiled = formatPartiesToLegalString(newParties);
+    setParaPihak(compiled);
+  };
 
   // Update expected month akta number when date changes
   useEffect(() => {
@@ -101,45 +109,43 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     }
   }, [tanggal, jam, lastCommittedTimestamp]);
 
-  // Quick 15-minute adder buttons (BR-04)
+  // Quick 15-minute adder buttons in 24-hour format (BR-04)
   const addMinutes = (mins: number) => {
     try {
       const baseDate = new Date(combineDateTime(tanggal, jam));
       const newDate = new Date(baseDate.getTime() + mins * 60 * 1000);
-      const yyyy = newDate.getFullYear();
-      const mm = String(newDate.getMonth() + 1).padStart(2, '0');
-      const dd = String(newDate.getDate()).padStart(2, '0');
       const hh = String(newDate.getHours()).padStart(2, '0');
       const min = String(newDate.getMinutes()).padStart(2, '0');
-
-      setTanggal(`${yyyy}-${mm}-${dd}`);
       setJam(`${hh}:${min}`);
     } catch {
       // Fallback
     }
   };
 
-  // Keyword-based smart deed category auto-tagging (FR-15)
+  // Keyword-based smart deed category auto-tagging from Nama Akta
   const handleNamaAktaChange = (val: string) => {
     setNamaAkta(val);
     if (!sifatAkta || sifatAkta === namaAkta) {
       setSifatAkta(val);
     }
     const lower = val.toLowerCase();
+    let matchedCategory = 'Lainnya / Umum';
     for (const cat of DEFAULT_DEED_CATEGORIES) {
       if (cat.keywords.some(k => lower.includes(k))) {
-        setJenisAkta(cat.name);
+        matchedCategory = cat.name;
         break;
       }
     }
+    setJenisAkta(matchedCategory);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (validationError) return;
 
-    if (!namaAkta.trim() || !paraPihak.trim()) {
-      setValidationError('Nama akta dan para pihak wajib diisi.');
+    const compiledParties = paraPihak.trim() || formatPartiesToLegalString(parties);
+    if (!namaAkta.trim() || !compiledParties) {
+      setValidationError('Nama akta dan minimal satu pihak wajib diisi.');
       return;
     }
 
@@ -152,7 +158,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
         jam_akta: jam,
         nama_akta: namaAkta.trim(),
         jenis_akta: jenisAkta,
-        para_pihak: paraPihak.trim(),
+        para_pihak: compiledParties,
         sifat_akta: (sifatAkta || namaAkta).trim(),
         bentuk_dokumen: bentukDokumen
       },
@@ -165,8 +171,12 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     if (res.success && res.akta) {
       setSuccessAkta(res.akta);
       setNamaAkta('');
-      setParaPihak('');
       setSifatAkta('');
+      setParties([
+        { id: `party-${Date.now()}-1`, name: '', hasQq: false, qq: '', approvals: [] },
+        { id: `party-${Date.now()}-2`, name: '', hasQq: false, qq: '', approvals: [] }
+      ]);
+      setParaPihak('');
       refreshLastCommitted();
     } else {
       setValidationError(res.error || 'Terjadi kesalahan saat memproses penomoran transaksional.');
@@ -175,7 +185,6 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
 
   // Calculate live delta from last committed time
   let timeDeltaLabel = '';
-  let isChronologicallyAhead = true;
   if (tanggal && jam && lastCommittedTimestamp) {
     const curTimeMs = new Date(combineDateTime(tanggal, jam)).getTime();
     const lastTimeMs = new Date(lastCommittedTimestamp).getTime();
@@ -184,7 +193,6 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
       timeDeltaLabel = `+${diffMins} menit setelah akta terakhir`;
     } else {
       timeDeltaLabel = `${diffMins} menit (Lebih awal / mundur - DITOLAK)`;
-      isChronologicallyAhead = false;
     }
   }
 
@@ -196,7 +204,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
           Pencatatan Akta Satuan (E-LEDGER AKTA)
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Formulir presisi keyboard-first dengan alokasi nomor akta dan nomor repertorium atomik (FR-01, FR-02).
+          Formulir presisi keyboard-first dengan alokasi nomor akta dan nomor repertorium atomik R- (FR-01, FR-02).
         </p>
       </div>
 
@@ -209,7 +217,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             </div>
             <div className="flex-1">
               <h4 className="text-sm font-bold tracking-tight">
-                Akta Berhasil Dicatat & Bernomor Resmi!
+                Akta Berhasil Dicatat &amp; Bernomor Resmi!
               </h4>
               <p className="text-xs text-emerald-800 dark:text-emerald-300 mt-0.5">
                 Transaksi basis data atomik berhasil mengalokasikan nomor tanpa duplikasi atau gap.
@@ -225,13 +233,13 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                 <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
                   <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">No. Repertorium</span>
                   <p className="text-lg font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    Rep. {successAkta.nomor_repertorium}
+                    R-{successAkta.nomor_repertorium}
                   </p>
                 </div>
                 <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
                   <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Waktu Pembuatan</span>
                   <p className="text-xs font-semibold font-mono text-slate-800 dark:text-slate-200 mt-0.5 truncate">
-                    {formatDateIndo(successAkta.tanggal_akta)}, {successAkta.jam_akta} WIB
+                    {formatDateIndoFull(successAkta.tanggal_akta)}, {successAkta.jam_akta} WIB
                   </p>
                 </div>
                 <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
@@ -287,36 +295,36 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             {/* Header Form */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Data Waktu & Isi Akta Notaris
+                Data Waktu &amp; Isi Akta Notaris
               </span>
               <span className="text-[11px] text-slate-400 font-mono">
                 Tab / Enter untuk navigasi
               </span>
             </div>
 
-            {/* Row 1: Tanggal & Jam */}
+            {/* Row 1: Tanggal dengan Mask UI (ID Lengkap) & Jam 24 Jam */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input
+              <DateMaskInput
                 label="Tanggal Akta"
-                type="date"
                 value={tanggal}
-                onChange={(e) => setTanggal(e.target.value)}
-                helperText="Waktu bisnis yang sebenarnya (WIB)"
+                onChange={(newVal) => setTanggal(newVal)}
+                helperText="Default: hari saat pencatatan"
                 required
               />
 
               <div>
                 <Input
-                  label="Jam Akta (WIB)"
+                  label="Jam Akta (Format 24 Jam, WIB)"
                   type="time"
+                  step="60"
                   value={jam}
                   onChange={(e) => setJam(e.target.value)}
-                  helperText="Format 24 jam. Minimal selisih 15 menit"
+                  helperText="Format 24 jam (00:00 - 23:59). Minimal selisih 15 menit"
                   required
                 />
                 {/* Tactical Quick Jump Chips (BR-04) */}
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] text-slate-400 font-medium">Tambah:</span>
+                  <span className="text-[11px] text-slate-400 font-medium">Tambah 24 Jam:</span>
                   {[15, 30, 45, 60].map(mins => (
                     <button
                       key={mins}
@@ -335,41 +343,29 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             <div>
               <Input
                 label="Nama / Judul Akta"
-                placeholder="Contoh: Akta Jual Beli Tanah dan Rumah No. 12"
+                placeholder="Contoh: Akta Jual Beli Tanah dan Bangunan No. 12"
                 value={namaAkta}
                 onChange={(e) => handleNamaAktaChange(e.target.value)}
-                helperText="Kategori akta akan terklasifikasi secara cerdas dari judul (FR-15)"
+                helperText="Kategori analitik otomatis terklasifikasi dari judul akta tanpa perlu input manual"
                 required
               />
+              {/* Subtle Auto-Categorization Badge */}
+              {namaAkta.trim() && (
+                <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <Tag className="w-3 h-3 text-sky-500" />
+                  <span>Kategori Analitik Otomatis:</span>
+                  <span className="font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
+                    {jenisAkta}
+                  </span>
+                  <span className="text-[10px] text-slate-400">(Bentuk Dokumen: Minuta)</span>
+                </div>
+              )}
             </div>
 
-            {/* Row 3: Kategori & Bentuk Dokumen */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Select
-                label="Kategori / Jenis Akta"
-                value={jenisAkta}
-                onChange={(e) => setJenisAkta(e.target.value)}
-                options={DEFAULT_DEED_CATEGORIES.map(c => ({ value: c.name, label: c.name }))}
-                required
-              />
-
-              <Select
-                label="Bentuk Dokumen"
-                value={bentukDokumen}
-                onChange={(e) => setBentukDokumen(e.target.value as BentukDokumen)}
-                options={[
-                  { value: 'Minuta', label: 'Minuta (Asli Disimpan Notaris)' },
-                  { value: 'Grosse', label: 'Grosse (Salinan Pertama Berirah-irah)' },
-                  { value: 'Salinan', label: 'Salinan (Salinan Biasa Pihak)' }
-                ]}
-                required
-              />
-            </div>
-
-            {/* Row 4: Sifat Akta */}
+            {/* Row 3: Sifat Akta (Judul Kolom Laporan) */}
             <div>
               <Input
-                label="Sifat Akta (Judul Kolom Laporan)"
+                label="Sifat Akta (Kolom Rekapitulasi)"
                 placeholder="Contoh: Jual Beli / Pendirian PT / APHT"
                 value={sifatAkta}
                 onChange={(e) => setSifatAkta(e.target.value)}
@@ -378,23 +374,13 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
               />
             </div>
 
-            {/* Row 5: Para Pihak */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Nama Para Penghadap dan/atau yang Diwakili/Kuasa <span className="text-rose-500">*</span>
-              </label>
-              <textarea
-                rows={3}
-                value={paraPihak}
-                onChange={(e) => setParaPihak(e.target.value)}
-                placeholder="Contoh: 1. Tuan Hendro Gunawan (Penjual), 2. Nyonya Siti Rahmawati (Pembeli)"
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 p-3.5 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-3 focus:ring-sky-500/15 focus:border-sky-500 transition-all"
-                required
-              />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Data rahasia jabatan. Disamarkan secara otomatis bagi Administrator (BR-16).
-              </p>
-            </div>
+            {/* Row 4: Format Penulisan Para Pihak (Iteratif, Q.Q., Multi-Persetujuan >1) */}
+            <PartyBuilder
+              parties={parties}
+              onChange={handlePartiesChange}
+              compiledText={paraPihak}
+              onCompiledTextChange={(text) => setParaPihak(text)}
+            />
 
             {/* Submit Action */}
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
@@ -409,8 +395,12 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   size="md"
                   onClick={() => {
                     setNamaAkta('');
-                    setParaPihak('');
                     setSifatAkta('');
+                    setParties([
+                      { id: `party-${Date.now()}-1`, name: '', hasQq: false, qq: '', approvals: [] },
+                      { id: `party-${Date.now()}-2`, name: '', hasQq: false, qq: '', approvals: [] }
+                    ]);
+                    setParaPihak('');
                   }}
                 >
                   Reset Form
@@ -423,7 +413,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   disabled={Boolean(validationError)}
                   icon={<ShieldCheck className="w-4 h-4" />}
                 >
-                  Alokasikan & Simpan
+                  Alokasikan &amp; Simpan
                 </Button>
               </div>
             </div>
@@ -454,9 +444,9 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
               </div>
 
               <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
-                <span className="text-[10px] uppercase font-bold text-slate-500">No. Repertorium Berikutnya</span>
+                <span className="text-[10px] uppercase font-bold text-slate-500">No. Repertorium (R-)</span>
                 <p className="text-2xl font-extrabold font-display text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
-                  Rep. {nextExpectedRepNo}
+                  R-{nextExpectedRepNo}
                 </p>
                 <p className="text-[10px] text-slate-400 mt-1">Kumulatif tanpa reset</p>
               </div>
@@ -496,7 +486,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800/80 space-y-2 text-xs">
               <div className="flex justify-between items-baseline">
                 <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm">
-                  Rep. {lastDeed?.nomor_repertorium ?? 1850}
+                  R-{lastDeed?.nomor_repertorium ?? 1850}
                 </span>
                 <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                   No. {lastDeed?.nomor_akta ?? 84}

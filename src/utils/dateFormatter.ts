@@ -14,6 +14,20 @@ export function formatDateIndo(dateStr: string | null | undefined): string {
   return `${day} ${BULAN_INDO[monthIdx] || ''} ${year}`;
 }
 
+/**
+ * Format tanggal Indonesia lengkap dengan 2 digit hari (misal: "01 Oktober 2026")
+ */
+export function formatDateIndoFull(dateStr: string | null | undefined): string {
+  if (!dateStr) return '';
+  const cleanDate = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr;
+  const parts = cleanDate.split('-');
+  if (parts.length !== 3) return dateStr;
+  const year = parts[0];
+  const monthIdx = parseInt(parts[1], 10) - 1;
+  const day = String(parseInt(parts[2], 10)).padStart(2, '0');
+  return `${day} ${BULAN_INDO[monthIdx] || ''} ${year}`;
+}
+
 export function formatTimeWIB(timeStr: string | null | undefined): string {
   if (!timeStr) return '-';
   const clean = timeStr.includes('T') ? timeStr.split('T')[1].substring(0, 5) : timeStr.substring(0, 5);

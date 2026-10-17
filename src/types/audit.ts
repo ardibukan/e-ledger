@@ -14,7 +14,7 @@ export interface AuditLog {
   action: AuditAction;
   table_name: string;
   record_id: string;
-  record_identifier?: string; // e.g. "Akta No. 12 / Rep. 1042"
+  record_identifier?: string; // e.g. "Akta No. 12 / R-1042"
   before_state: Record<string, any> | null;
   after_state: Record<string, any> | null;
   ip_address: string;

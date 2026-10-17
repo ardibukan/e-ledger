@@ -21,7 +21,25 @@ export function parseExcelOrCsv(file: File): Promise<AktaInput[]> {
             // handle raw formats if any
           }
           const nama = String(row['Nama Akta'] || row['nama_akta'] || row['judul'] || '').trim();
-          const jenis = String(row['Jenis Akta'] || row['jenis_akta'] || row['kategori'] || 'Lainnya').trim();
+          let jenis = String(row['Jenis Akta'] || row['jenis_akta'] || row['kategori'] || '').trim();
+          if (!jenis) {
+            // Auto-classify from nama akta keywords
+            const lowerNama = nama.toLowerCase();
+            if (lowerNama.includes('jual beli') || lowerNama.includes('hibah') || lowerNama.includes('apht') || lowerNama.includes('skmht') || lowerNama.includes('tanah')) {
+              jenis = 'Peralihan Hak/Pertanahan';
+            } else if (lowerNama.includes('pt') || lowerNama.includes('cv') || lowerNama.includes('yayasan') || lowerNama.includes('anggaran dasar') || lowerNama.includes('badan')) {
+              jenis = 'Badan Usaha/Organisasi';
+            } else if (lowerNama.includes('fidusia') || lowerNama.includes('gadai') || lowerNama.includes('hutang') || lowerNama.includes('bank') || lowerNama.includes('jaminan')) {
+              jenis = 'Jaminan/Perbankan';
+            } else if (lowerNama.includes('kuasa') || lowerNama.includes('perjanjian') || lowerNama.includes('sewa')) {
+              jenis = 'Perjanjian & Kuasa';
+            } else if (lowerNama.includes('kawin') || lowerNama.includes('wasiat') || lowerNama.includes('waris')) {
+              jenis = 'Keluarga & Lainnya';
+            } else {
+              jenis = 'Lainnya / Umum';
+            }
+          }
+
           const pihak = String(row['Para Pihak'] || row['para_pihak'] || row['pihak'] || '').trim();
           const sifat = String(row['Sifat Akta'] || row['sifat_akta'] || nama).trim();
           let bentuk = String(row['Bentuk Dokumen'] || row['bentuk_dokumen'] || 'Minuta').trim();
@@ -57,28 +75,22 @@ export function downloadSampleExcelTemplate(): void {
       'Tanggal Akta': '2026-10-15',
       'Jam Akta': '09:00',
       'Nama Akta': 'Akta Jual Beli Tanah dan Bangunan No. 4',
-      'Jenis Akta': 'Peralihan Hak/Pertanahan',
-      'Para Pihak': 'Haji Budi Santoso (Penjual) dan Ir. Siti Aminah (Pembeli)',
       'Sifat Akta': 'Jual Beli',
-      'Bentuk Dokumen': 'Minuta'
+      'Para Pihak': '1. Haji Budi Santoso (Penjual); 2. Ir. Siti Aminah (Pembeli)'
     },
     {
       'Tanggal Akta': '2026-10-15',
       'Jam Akta': '09:20',
       'Nama Akta': 'Pendirian PT Cirebon Makmur Abadi',
-      'Jenis Akta': 'Badan Usaha/Organisasi',
-      'Para Pihak': 'Drs. Supriyanto dan Dra. Wahyuni',
       'Sifat Akta': 'Pendirian PT',
-      'Bentuk Dokumen': 'Minuta'
+      'Para Pihak': '1. Drs. Supriyanto, selaku Direktur Utama; 2. Dra. Wahyuni, dengan persetujuan Komisaris'
     },
     {
       'Tanggal Akta': '2026-10-15',
       'Jam Akta': '09:45',
       'Nama Akta': 'Akta Pemberian Hak Tanggungan (APHT) Bank Mandiri',
-      'Jenis Akta': 'Jaminan/Perbankan',
-      'Para Pihak': 'PT Cirebon Makmur Abadi (Debitur) dan PT Bank Mandiri (Persero) Tbk (Kreditur)',
       'Sifat Akta': 'APHT',
-      'Bentuk Dokumen': 'Minuta'
+      'Para Pihak': '1. PT Cirebon Makmur Abadi q.q. Drs. Supriyanto; 2. PT Bank Mandiri (Persero) Tbk'
     }
   ];
 

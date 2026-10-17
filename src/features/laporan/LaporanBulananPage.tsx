@@ -166,7 +166,7 @@ export const LaporanBulananPage: React.FC = () => {
         <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
           <span className="text-xs font-semibold text-slate-500">Rentang Repertorium</span>
           <p className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
-            {firstRep > 0 ? `Rep. ${firstRep} s/d ${lastRep}` : 'Nihil'}
+            {firstRep > 0 ? `R-${firstRep} s/d R-${lastRep}` : 'Nihil'}
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">Kumulatif tunggal tanpa sela (BR-02)</p>
         </div>
