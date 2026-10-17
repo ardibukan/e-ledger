@@ -3,6 +3,7 @@ import { getSupabaseClient } from '../core/supabase/client';
 import { validateChronology, combineDateTime } from '../utils/validationRules';
 import { getPeriodeMonth } from '../utils/dateFormatter';
 import { saveAuditLog } from './auditService';
+import { generateUUID } from '../utils/uuid';
 import {
   getStoredDeeds,
   saveStoredDeeds,
@@ -164,17 +165,28 @@ export async function recordSingleAkta(
         // Sync local storage mirror
         const localDeeds = getStoredDeeds();
         saveStoredDeeds([...localDeeds, newAkta]);
+        saveStoredCounterRepertorium({
+          id: 1,
+          last_number: row.out_nomor_repertorium,
+          last_waktu_akta: row.out_waktu_akta,
+          updated_at: new Date().toISOString()
+        });
         return { success: true, akta: newAkta };
       } else if (error) {
-        // Return clear error message from Postgres
+        // Return clear error message from Postgres / Supabase
         return { 
           success: false, 
-          error: error.message,
+          error: `Supabase Error: ${error.message} (Kode: ${error.code})`,
           errorCode: error.message.includes('E-KRONO') ? error.message.substring(0, 10) : 'E-DB-01'
         };
       }
     } catch (rpcErr: any) {
-      console.warn('Supabase RPC call failed, falling back to transactional engine:', rpcErr);
+      console.error('Supabase RPC call failed:', rpcErr);
+      return {
+        success: false,
+        error: `Gagal menyimpan ke basis data Supabase: ${rpcErr?.message || 'Periksa koneksi atau izin RLS.'}`,
+        errorCode: 'E-SUPABASE-FAIL'
+      };
     }
   }
 
@@ -211,7 +223,7 @@ export async function recordSingleAkta(
 
   // 4. Create Akta & Repertorium records
   const newAkta: Akta = {
-    id: `akta-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    id: generateUUID(),
     nomor_akta: nextNomorAkta,
     periode,
     nomor_repertorium: nextNomorRepertorium,

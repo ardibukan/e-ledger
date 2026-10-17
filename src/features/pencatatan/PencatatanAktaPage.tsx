@@ -3,6 +3,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { AlertBanner } from '../../components/ui/AlertBanner';
 import { DateMaskInput } from '../../components/ui/DateMaskInput';
+import { TimePicker24 } from '../../components/ui/TimePicker24';
 import { PartyBuilder, PartyItem, formatPartiesToLegalString } from './PartyBuilder';
 import { useAuth } from '../../context/AuthContext';
 import { recordSingleAkta, getLastCommittedDeed } from '../../services/aktaService';
@@ -18,8 +19,6 @@ import {
   ShieldCheck,
   ArrowRight,
   Sparkles,
-  Layers,
-  HelpCircle,
   Tag
 } from 'lucide-react';
 
@@ -32,20 +31,19 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
   const [nextExpectedAktaNo, setNextExpectedAktaNo] = useState<number>(1);
   const [nextExpectedRepNo, setNextExpectedRepNo] = useState<number>(1851);
 
-  // Form State: Date defaults to today's date
+  // Form State: Date strictly defaults to today's date
   const [tanggal, setTanggal] = useState<string>(getTodayDateString());
   const [jam, setJam] = useState<string>('09:00');
   const [namaAkta, setNamaAkta] = useState<string>('');
-  const [sifatAkta, setSifatAkta] = useState<string>('');
   
   // Auto-categorized in background based on Nama/Judul Akta
   const [jenisAkta, setJenisAkta] = useState<string>(DEFAULT_DEED_CATEGORIES[0].name);
   const [bentukDokumen] = useState<BentukDokumen>('Minuta');
 
-  // Iterative Parties with multi-approval (>1) support
+  // Iterative Parties with multiple members/persetujuan and QQ at the end
   const [parties, setParties] = useState<PartyItem[]>([
-    { id: 'party-1', name: '', hasQq: false, qq: '', approvals: [] },
-    { id: 'party-2', name: '', hasQq: false, qq: '', approvals: [] }
+    { id: 'party-1', primaryName: '', additionalMembers: [], hasQq: false, qq: '' },
+    { id: 'party-2', primaryName: '', additionalMembers: [], hasQq: false, qq: '' }
   ]);
   const [paraPihak, setParaPihak] = useState<string>('');
 
@@ -125,9 +123,6 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
   // Keyword-based smart deed category auto-tagging from Nama Akta
   const handleNamaAktaChange = (val: string) => {
     setNamaAkta(val);
-    if (!sifatAkta || sifatAkta === namaAkta) {
-      setSifatAkta(val);
-    }
     const lower = val.toLowerCase();
     let matchedCategory = 'Lainnya / Umum';
     for (const cat of DEFAULT_DEED_CATEGORIES) {
@@ -152,6 +147,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     setIsLoading(true);
     setValidationError(null);
 
+    // Sifat Akta diambil otomatis dari Nama / Judul Akta untuk rekap
     const res = await recordSingleAkta(
       {
         tanggal_akta: tanggal,
@@ -159,7 +155,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
         nama_akta: namaAkta.trim(),
         jenis_akta: jenisAkta,
         para_pihak: compiledParties,
-        sifat_akta: (sifatAkta || namaAkta).trim(),
+        sifat_akta: namaAkta.trim(),
         bentuk_dokumen: bentukDokumen
       },
       currentUser.name,
@@ -171,10 +167,9 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     if (res.success && res.akta) {
       setSuccessAkta(res.akta);
       setNamaAkta('');
-      setSifatAkta('');
       setParties([
-        { id: `party-${Date.now()}-1`, name: '', hasQq: false, qq: '', approvals: [] },
-        { id: `party-${Date.now()}-2`, name: '', hasQq: false, qq: '', approvals: [] }
+        { id: `party-${Date.now()}-1`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' },
+        { id: `party-${Date.now()}-2`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' }
       ]);
       setParaPihak('');
       refreshLastCommitted();
@@ -302,29 +297,26 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
               </span>
             </div>
 
-            {/* Row 1: Tanggal dengan Mask UI (ID Lengkap) & Jam 24 Jam */}
+            {/* Row 1: Tanggal Akta (Default Hari Ini) & Jam Akta (TimePicker24 Popover) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <DateMaskInput
                 label="Tanggal Akta"
                 value={tanggal}
                 onChange={(newVal) => setTanggal(newVal)}
-                helperText="Default: hari saat pencatatan"
                 required
               />
 
               <div>
-                <Input
-                  label="Jam Akta (Format 24 Jam, WIB)"
-                  type="time"
-                  step="60"
+                <TimePicker24
+                  label="Jam Akta (WIB)"
                   value={jam}
-                  onChange={(e) => setJam(e.target.value)}
-                  helperText="Format 24 jam (00:00 - 23:59). Minimal selisih 15 menit"
-                  required
+                  onChange={(newJam) => setJam(newJam)}
+                  helperText="Format 24 jam. Minimal selisih 15 menit"
                 />
+
                 {/* Tactical Quick Jump Chips (BR-04) */}
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] text-slate-400 font-medium">Tambah 24 Jam:</span>
+                  <span className="text-[11px] text-slate-400 font-medium">Tambah:</span>
                   {[15, 30, 45, 60].map(mins => (
                     <button
                       key={mins}
@@ -362,19 +354,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
               )}
             </div>
 
-            {/* Row 3: Sifat Akta (Judul Kolom Laporan) */}
-            <div>
-              <Input
-                label="Sifat Akta (Kolom Rekapitulasi)"
-                placeholder="Contoh: Jual Beli / Pendirian PT / APHT"
-                value={sifatAkta}
-                onChange={(e) => setSifatAkta(e.target.value)}
-                helperText="Ditampilkan pada kolom Sifat Akta dalam rekapitulasi Kemenkumham"
-                required
-              />
-            </div>
-
-            {/* Row 4: Format Penulisan Para Pihak (Iteratif, Q.Q., Multi-Persetujuan >1) */}
+            {/* Row 3: Format Penulisan Para Pihak (Iteratif, Multiple Anggota/Persetujuan, QQ di Baris Akhir) */}
             <PartyBuilder
               parties={parties}
               onChange={handlePartiesChange}
@@ -395,10 +375,9 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   size="md"
                   onClick={() => {
                     setNamaAkta('');
-                    setSifatAkta('');
                     setParties([
-                      { id: `party-${Date.now()}-1`, name: '', hasQq: false, qq: '', approvals: [] },
-                      { id: `party-${Date.now()}-2`, name: '', hasQq: false, qq: '', approvals: [] }
+                      { id: `party-${Date.now()}-1`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' },
+                      { id: `party-${Date.now()}-2`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' }
                     ]);
                     setParaPihak('');
                   }}

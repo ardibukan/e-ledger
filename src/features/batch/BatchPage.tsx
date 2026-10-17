@@ -47,15 +47,15 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   const [validCount, setValidCount] = useState<number>(0);
   const [invalidCount, setInvalidCount] = useState<number>(0);
 
-  // Inline rows editor state (Without manual Kategori or Bentuk Dokumen columns)
+  // Inline rows editor state (Without manual Kategori, Bentuk Dokumen, or Sifat Akta)
   const [inlineRows, setInlineRows] = useState<AktaInput[]>([
     {
       tanggal_akta: getTodayDateString(),
       jam_akta: '10:00',
       nama_akta: 'Akta Pendirian PT Citra Cirebon Gemilang',
       jenis_akta: 'Badan Usaha/Organisasi',
-      para_pihak: '1. Tuan Rahmat Santoso (Direktur); 2. Nyonya Farida, dengan persetujuan Komisaris',
-      sifat_akta: 'Pendirian PT',
+      para_pihak: '1. Tuan Rahmat Santoso\nNyonya Farida\nq.q. PT. CITRA GEMILANG',
+      sifat_akta: 'Akta Pendirian PT Citra Cirebon Gemilang',
       bentuk_dokumen: 'Minuta'
     },
     {
@@ -63,8 +63,8 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       jam_akta: '10:20',
       nama_akta: 'Akta Jual Beli Tanah Pekarangan No. 5',
       jenis_akta: 'Peralihan Hak/Pertanahan',
-      para_pihak: '1. Budi Darmawan (Penjual); 2. Hj. Masitoh (Pembeli)',
-      sifat_akta: 'Jual Beli',
+      para_pihak: '1. Budi Darmawan\n2. Hj. Masitoh',
+      sifat_akta: 'Akta Jual Beli Tanah Pekarangan No. 5',
       bentuk_dokumen: 'Minuta'
     }
   ]);
@@ -317,10 +317,23 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                   <XCircle className="w-5 h-5" />
                 </div>
               )}
-              <div>
-                <h4 className="font-bold text-sm">
-                  {commitResult.success ? 'Seluruh Akta Telah Masuk Ledger' : 'Pelanggaran Ditemukan'}
-                </h4>
+              <div className="flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-bold text-sm">
+                    {commitResult.success ? 'Seluruh Akta Telah Masuk Ledger' : 'Pelanggaran Ditemukan'}
+                  </h4>
+                  {commitResult.success && (
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider ${
+                        commitResult.persistedTo === 'SUPABASE'
+                          ? 'bg-emerald-200/80 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-200'
+                          : 'bg-amber-200/80 text-amber-900 dark:bg-amber-900 dark:text-amber-200'
+                      }`}
+                    >
+                      {commitResult.persistedTo === 'SUPABASE' ? 'Supabase Cloud' : 'Engine Lokal'}
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs mt-1 leading-relaxed">
                   {commitResult.message}
                 </p>
@@ -450,8 +463,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                   <th className="p-2.5 w-36">Tanggal Akta</th>
                   <th className="p-2.5 w-32">Jam (24 Jam WIB)</th>
                   <th className="p-2.5">Nama / Judul Akta</th>
-                  <th className="p-2.5 w-36">Sifat Akta</th>
-                  <th className="p-2.5 min-w-[260px]">Para Pihak</th>
+                  <th className="p-2.5 min-w-[280px]">Para Pihak</th>
                   <th className="p-2.5 w-10"></th>
                 </tr>
               </thead>
@@ -487,21 +499,12 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                       />
                     </td>
                     <td className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Sifat akta..."
-                        value={row.sifat_akta}
-                        onChange={(e) => updateInlineRow(idx, 'sifat_akta', e.target.value)}
-                        className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                      />
-                    </td>
-                    <td className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="1. Pihak Penjual; 2. Pihak Pembeli..."
+                      <textarea
+                        rows={2}
+                        placeholder="1. Pihak Penjual&#10;2. Pihak Pembeli..."
                         value={row.para_pihak}
                         onChange={(e) => updateInlineRow(idx, 'para_pihak', e.target.value)}
-                        className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                        className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono leading-tight"
                       />
                     </td>
                     <td className="p-1.5 text-center">

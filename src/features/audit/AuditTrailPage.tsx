@@ -4,7 +4,7 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Modal } from '../../components/ui/Modal';
 import { useAuth } from '../../context/AuthContext';
-import { getMaskedAuditLogsForRole } from '../../services/auditService';
+import { fetchAuditLogs } from '../../services/auditService';
 import { AuditLog, AuditAction } from '../../types';
 import { formatDateTimeWIB } from '../../utils/dateFormatter';
 import {
@@ -26,9 +26,11 @@ export const AuditTrailPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [actionFilter, setActionFilter] = useState<string>('ALL');
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const loadLogs = () => {
-    const data = getMaskedAuditLogsForRole(activeRole);
+  const loadLogs = async () => {
+    setIsLoading(true);
+    const data = await fetchAuditLogs(activeRole);
     let filtered = [...data];
 
     if (actionFilter !== 'ALL') {
@@ -45,6 +47,7 @@ export const AuditTrailPage: React.FC = () => {
     }
 
     setLogs(filtered);
+    setIsLoading(false);
   };
 
   useEffect(() => {

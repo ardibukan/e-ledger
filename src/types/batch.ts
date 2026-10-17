@@ -40,6 +40,7 @@ export interface BatchLog {
 
 export interface BatchCommitResult {
   success: boolean;
+  persistedTo?: 'SUPABASE' | 'LOCAL_STORAGE';
   batch_id: string;
   batch_code: string;
   committed_count: number;

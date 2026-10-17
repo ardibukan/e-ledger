@@ -75,22 +75,19 @@ export function downloadSampleExcelTemplate(): void {
       'Tanggal Akta': '2026-10-15',
       'Jam Akta': '09:00',
       'Nama Akta': 'Akta Jual Beli Tanah dan Bangunan No. 4',
-      'Sifat Akta': 'Jual Beli',
-      'Para Pihak': '1. Haji Budi Santoso (Penjual); 2. Ir. Siti Aminah (Pembeli)'
+      'Para Pihak': '1. Tuan Hendro Cahyono\nNyonya SITI RAHMAWATI\nq.q. PT. JAYA ABADI\n2. Ir. Siti Aminah'
     },
     {
       'Tanggal Akta': '2026-10-15',
       'Jam Akta': '09:20',
       'Nama Akta': 'Pendirian PT Cirebon Makmur Abadi',
-      'Sifat Akta': 'Pendirian PT',
-      'Para Pihak': '1. Drs. Supriyanto, selaku Direktur Utama; 2. Dra. Wahyuni, dengan persetujuan Komisaris'
+      'Para Pihak': '1. Drs. Supriyanto\nDra. Wahyuni\nq.q. PT. MAKMUR ABADI\n2. Tuan Hartono'
     },
     {
       'Tanggal Akta': '2026-10-15',
       'Jam Akta': '09:45',
       'Nama Akta': 'Akta Pemberian Hak Tanggungan (APHT) Bank Mandiri',
-      'Sifat Akta': 'APHT',
-      'Para Pihak': '1. PT Cirebon Makmur Abadi q.q. Drs. Supriyanto; 2. PT Bank Mandiri (Persero) Tbk'
+      'Para Pihak': '1. PT Cirebon Makmur Abadi q.q. Drs. Supriyanto\n2. PT Bank Mandiri (Persero) Tbk'
     }
   ];
 

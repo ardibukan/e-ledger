@@ -1,5 +1,10 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { getSavedSupabaseConfig, saveSupabaseConfig, testSupabaseConnection, getSupabaseClient } from '../core/supabase/client';
+import {
+  getSavedSupabaseConfig,
+  saveSupabaseConfig,
+  testSupabaseConnection,
+  ConnectionTestResult
+} from '../core/supabase/client';
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
@@ -8,12 +13,13 @@ interface SupabaseConfigContextType {
   anonKey: string;
   status: ConnectionStatus;
   statusMessage: string;
+  lastTestResult: ConnectionTestResult | null;
   isConfigModalOpen: boolean;
   openConfigModal: () => void;
   closeConfigModal: () => void;
   saveAndConnect: (url: string, anonKey: string) => Promise<boolean>;
   disconnect: () => void;
-  testConnection: (url: string, anonKey: string) => Promise<{ success: boolean; message: string }>;
+  testConnection: (url: string, anonKey: string) => Promise<ConnectionTestResult>;
 }
 
 const SupabaseConfigContext = createContext<SupabaseConfigContextType | undefined>(undefined);
@@ -22,7 +28,10 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
   const [url, setUrl] = useState('');
   const [anonKey, setAnonKey] = useState('');
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
-  const [statusMessage, setStatusMessage] = useState('Menggunakan Penyimpanan Lokal Transaksional (ACID Mirror). Hubungkan ke Supabase kapan saja.');
+  const [statusMessage, setStatusMessage] = useState(
+    'Menggunakan Penyimpanan Lokal Transaksional (ACID Mirror). Hubungkan ke Supabase kapan saja.'
+  );
+  const [lastTestResult, setLastTestResult] = useState<ConnectionTestResult | null>(null);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
 
   useEffect(() => {
@@ -30,9 +39,9 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
     if (saved.url && saved.anonKey) {
       setUrl(saved.url);
       setAnonKey(saved.anonKey);
-      // Auto test
       setStatus('connecting');
-      testSupabaseConnection(saved.url, saved.anonKey).then(res => {
+      testSupabaseConnection(saved.url, saved.anonKey).then((res) => {
+        setLastTestResult(res);
         if (res.success) {
           setStatus('connected');
           setStatusMessage(res.message);
@@ -51,10 +60,12 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
     setStatus('connecting');
     setStatusMessage('Menguji koneksi ke Supabase...');
     const res = await testSupabaseConnection(newUrl, newKey);
+    setLastTestResult(res);
+
     if (res.success) {
       saveSupabaseConfig(newUrl, newKey);
-      setUrl(newUrl);
-      setAnonKey(newKey);
+      setUrl(newUrl.trim());
+      setAnonKey(newKey.trim());
       setStatus('connected');
       setStatusMessage(res.message);
       return true;
@@ -69,12 +80,15 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
     saveSupabaseConfig('', '');
     setUrl('');
     setAnonKey('');
+    setLastTestResult(null);
     setStatus('disconnected');
     setStatusMessage('Koneksi Supabase diputus. Menggunakan penyimpanan lokal.');
   };
 
-  const testConnection = (targetUrl: string, targetKey: string) => {
-    return testSupabaseConnection(targetUrl, targetKey);
+  const testConnection = async (targetUrl: string, targetKey: string): Promise<ConnectionTestResult> => {
+    const res = await testSupabaseConnection(targetUrl, targetKey);
+    setLastTestResult(res);
+    return res;
   };
 
   return (
@@ -84,6 +98,7 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
         anonKey,
         status,
         statusMessage,
+        lastTestResult,
         isConfigModalOpen,
         openConfigModal: () => setIsConfigModalOpen(true),
         closeConfigModal: () => setIsConfigModalOpen(false),

@@ -1,4 +1,6 @@
 import { AuditLog, AuditAction, UserRole } from '../types';
+import { getSupabaseClient } from '../core/supabase/client';
+import { generateUUID } from '../utils/uuid';
 
 const AUDIT_STORAGE_KEY = 'rekapta_audit_logs';
 
@@ -24,8 +26,10 @@ export function saveAuditLog(
   afterState: Record<string, any> | null
 ): AuditLog {
   const currentLogs = getStoredAuditLogs();
+  const logId = generateUUID();
+
   const newLog: AuditLog = {
-    id: `audit-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    id: logId,
     actor_id: `user-${actorRole.toLowerCase()}`,
     actor_name: actorName,
     actor_role: actorRole,
@@ -39,12 +43,61 @@ export function saveAuditLog(
     created_at: new Date().toISOString()
   };
 
-  // Append-only (NFR-08)
+  // 1. Simpan ke LocalStorage (Append-only / offline mirror)
   const updated = [newLog, ...currentLogs];
   if (typeof window !== 'undefined') {
     localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(updated));
   }
+
+  // 2. Jika Supabase aktif, kirim juga ke tabel audit_logs Supabase
+  const client = getSupabaseClient();
+  if (client) {
+    (async () => {
+      try {
+        const { error } = await client.from('audit_logs').insert({
+          id: logId,
+          actor_name: actorName,
+          actor_role: actorRole,
+          action,
+          table_name: tableName,
+          record_id: recordId.includes('-') && recordId.length === 36 ? recordId : generateUUID(),
+          record_identifier: recordIdentifier,
+          before_state: beforeState,
+          after_state: afterState,
+          ip_address: '127.0.0.1',
+          created_at: newLog.created_at
+        });
+        if (error) {
+          console.warn('Gagal mencatat audit log ke Supabase:', error.message);
+        }
+      } catch (err: any) {
+        console.warn('Audit log Supabase exception:', err);
+      }
+    })();
+  }
+
   return newLog;
+}
+
+/**
+ * Helper untuk menyamarkan nama para pihak bagi peran Admin (BR-16)
+ */
+function maskLogForAdmin(log: AuditLog): AuditLog {
+  const maskedBefore = log.before_state ? { ...log.before_state } : null;
+  const maskedAfter = log.after_state ? { ...log.after_state } : null;
+
+  if (maskedBefore && 'para_pihak' in maskedBefore) {
+    maskedBefore.para_pihak = '*** [DIRAHASIAKAN DARI ADMIN - BR-16] ***';
+  }
+  if (maskedAfter && 'para_pihak' in maskedAfter) {
+    maskedAfter.para_pihak = '*** [DIRAHASIAKAN DARI ADMIN - BR-16] ***';
+  }
+
+  return {
+    ...log,
+    before_state: maskedBefore,
+    after_state: maskedAfter
+  };
 }
 
 /**
@@ -55,23 +108,33 @@ export function getMaskedAuditLogsForRole(role: UserRole): AuditLog[] {
   if (role !== 'ADMIN') {
     return logs;
   }
+  return logs.map(maskLogForAdmin);
+}
 
-  // Mask para_pihak for Admin
-  return logs.map(log => {
-    const maskedBefore = log.before_state ? { ...log.before_state } : null;
-    const maskedAfter = log.after_state ? { ...log.after_state } : null;
+/**
+ * Mengambil log audit secara live dari Supabase jika terhubung,
+ * atau fallback ke LocalStorage jika offline/belum terhubung.
+ */
+export async function fetchAuditLogs(role: UserRole): Promise<AuditLog[]> {
+  const client = getSupabaseClient();
+  if (client) {
+    try {
+      const { data, error } = await client
+        .from('audit_logs')
+        .select('*')
+        .order('created_at', { ascending: false });
 
-    if (maskedBefore && 'para_pihak' in maskedBefore) {
-      maskedBefore.para_pihak = '*** [DIRAHASIAKAN DARI ADMIN - BR-16] ***';
+      if (!error && data && data.length > 0) {
+        let mapped = data as AuditLog[];
+        if (role === 'ADMIN') {
+          mapped = mapped.map(maskLogForAdmin);
+        }
+        return mapped;
+      }
+    } catch (e) {
+      console.warn('Gagal membaca audit logs dari Supabase, beralih ke lokal:', e);
     }
-    if (maskedAfter && 'para_pihak' in maskedAfter) {
-      maskedAfter.para_pihak = '*** [DIRAHASIAKAN DARI ADMIN - BR-16] ***';
-    }
+  }
 
-    return {
-      ...log,
-      before_state: maskedBefore,
-      after_state: maskedAfter
-    };
-  });
+  return getMaskedAuditLogsForRole(role);
 }

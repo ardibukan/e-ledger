@@ -2,6 +2,8 @@ import { Akta, AktaInput, BatchCommitResult, BatchLog, BatchStagingRow, UserRole
 import { validateBatchRows } from '../utils/validationRules';
 import { getPeriodeMonth } from '../utils/dateFormatter';
 import { saveAuditLog } from './auditService';
+import { getSupabaseClient } from '../core/supabase/client';
+import { generateUUID } from '../utils/uuid';
 import {
   getStoredDeeds,
   saveStoredDeeds,
@@ -45,26 +47,27 @@ export function createBatchStaging(
     invalidCount: number;
   };
 } {
-  const batchId = `batch-${Date.now()}`;
+  // Use RFC 4122 v4 UUID for PostgreSQL UUID compatibility
+  const batchId = generateUUID();
   const batchCode = `BATCH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
 
   const counterRep = getStoredCounterRepertorium();
   const validation = validateBatchRows(rawRows, counterRep.last_waktu_akta);
 
   const stagingRows: BatchStagingRow[] = rawRows.map((row, idx) => {
-    const rowCheck = validation.rowResults.find(r => r.rowNo === idx + 1);
+    const rowCheck = validation.rowResults.find((r) => r.rowNo === idx + 1);
     const isValid = rowCheck?.result.valid ?? false;
     return {
-      id: `stage-${batchId}-${idx + 1}`,
+      id: generateUUID(),
       batch_id: batchId,
       row_no: idx + 1,
       data: row,
       validation_status: isValid ? 'VALID' : 'INVALID',
-      validation_message: isValid ? null : (rowCheck?.result.message || 'Data tidak valid')
+      validation_message: isValid ? null : rowCheck?.result.message || 'Data tidak valid'
     };
   });
 
-  const validCount = stagingRows.filter(r => r.validation_status === 'VALID').length;
+  const validCount = stagingRows.filter((r) => r.validation_status === 'VALID').length;
   const invalidCount = stagingRows.length - validCount;
 
   const batchLog: BatchLog = {
@@ -75,13 +78,17 @@ export function createBatchStaging(
     valid_records: validCount,
     invalid_records: invalidCount,
     status: validation.isAllValid ? 'VALIDATED' : 'STAGED',
-    error_summary: validation.isAllValid ? null : {
-      invalidCount,
-      errors: validation.rowResults.filter(r => !r.result.valid).map(r => ({
-        row_no: r.rowNo,
-        message: r.result.message
-      }))
-    },
+    error_summary: validation.isAllValid
+      ? null
+      : {
+          invalidCount,
+          errors: validation.rowResults
+            .filter((r) => !r.result.valid)
+            .map((r) => ({
+              row_no: r.rowNo,
+              message: r.result.message
+            }))
+        },
     uploaded_by: `user-${actorRole.toLowerCase()}`,
     uploaded_by_name: actorName,
     uploaded_at: new Date().toISOString()
@@ -112,12 +119,22 @@ export async function commitBatch(
   actorName: string,
   actorRole: UserRole
 ): Promise<BatchCommitResult> {
-  // Check if any row is invalid
-  const invalidRow = stagingRows.find(r => r.validation_status === 'INVALID');
+  // Pre-condition: check quota (BR-15 max 20 akta per batch)
+  if (stagingRows.length > 20) {
+    return {
+      success: false,
+      batch_id: batchLog.id,
+      batch_code: batchLog.batch_code,
+      committed_count: 0,
+      message: 'Batch ditolak: Kuota melebihi batas maksimal 20 akta per batch (BR-15).'
+    };
+  }
+
+  // Pre-condition: verify all rows are valid (BR-08 All-or-Nothing)
+  const invalidRow = stagingRows.find((r) => r.validation_status === 'INVALID');
   if (invalidRow) {
-    // Mark batch rejected
     const logs = getStoredBatchLogs();
-    const updatedLogs = logs.map(l => 
+    const updatedLogs = logs.map((l) =>
       l.id === batchLog.id ? { ...l, status: 'REJECTED' as const } : l
     );
     saveStoredBatchLogs(updatedLogs);
@@ -128,9 +145,9 @@ export async function commitBatch(
       'BATCH_REJECT',
       'batch_logs',
       batchLog.id,
-      `Batch ${batchLog.batch_code} Ditolak (Pelanggaran Baris ${invalidRow.row_no})`,
+      `Reject Batch ${batchLog.batch_code} (All-or-Nothing)`,
       null,
-      { error: invalidRow.validation_message, row: invalidRow.row_no }
+      { error: invalidRow.validation_message, row_no: invalidRow.row_no }
     );
 
     return {
@@ -138,7 +155,7 @@ export async function commitBatch(
       batch_id: batchLog.id,
       batch_code: batchLog.batch_code,
       committed_count: 0,
-      message: `Batch ditolak (all-or-nothing): Baris ${invalidRow.row_no} melanggar aturan (${invalidRow.validation_message}). Tidak ada data yang tersimpan dan counter tidak berubah (BR-08).`,
+      message: `Batch ditolak (All-or-Nothing): Baris ${invalidRow.row_no} melanggar aturan (${invalidRow.validation_message}). Tidak ada data yang tersimpan dan counter tidak berubah (BR-08).`,
       errors: [{ row_no: invalidRow.row_no, message: invalidRow.validation_message || '' }]
     };
   }
@@ -150,6 +167,169 @@ export async function commitBatch(
     return timeA - timeB;
   });
 
+  const client = getSupabaseClient();
+
+  // === SUPABASE ACTIVE PERSISTENCE ===
+  if (client) {
+    try {
+      // 1. Simpan header batch_logs ke Supabase
+      const { error: batchInsertErr } = await client.from('batch_logs').insert({
+        id: batchLog.id,
+        batch_code: batchLog.batch_code,
+        filename: batchLog.filename,
+        total_records: sortedStaging.length,
+        valid_records: sortedStaging.length,
+        invalid_records: 0,
+        status: 'STAGED',
+        uploaded_by_name: actorName,
+        uploaded_at: new Date().toISOString()
+      });
+
+      if (batchInsertErr && batchInsertErr.code !== '23505') {
+        const isTableMissing =
+          batchInsertErr.code === '42P01' ||
+          batchInsertErr.message?.toLowerCase().includes('does not exist') ||
+          batchInsertErr.message?.toLowerCase().includes('relation');
+        const isRlsError =
+          batchInsertErr.code === '42501' ||
+          batchInsertErr.message?.toLowerCase().includes('permission denied') ||
+          batchInsertErr.message?.toLowerCase().includes('row-level security');
+
+        return {
+          success: false,
+          batch_id: batchLog.id,
+          batch_code: batchLog.batch_code,
+          committed_count: 0,
+          message: isTableMissing
+            ? `Tabel 'batch_logs' belum dibuat di basis data Supabase Anda. Buka menu Skrip SQL di bilah atas dan jalankan skrip migrasi lengkap pada SQL Editor Supabase.`
+            : isRlsError
+            ? `Izin INSERT pada tabel 'batch_logs' diblokir oleh RLS Supabase. Pastikan kebijakan RLS telah dijalankan di SQL Editor Supabase.`
+            : `Gagal membuat batch di Supabase: ${batchInsertErr.message} (Kode: ${batchInsertErr.code}).`
+        };
+      }
+
+      // 2. Commit setiap baris secara berurutan melalui stored procedure atomik catat_akta di Supabase
+      const committedSupabaseDeeds: Akta[] = [];
+      let firstRep = 0;
+      let lastRep = 0;
+      let firstAkta = 0;
+      let lastAkta = 0;
+
+      for (let i = 0; i < sortedStaging.length; i++) {
+        const item = sortedStaging[i];
+        const data = item.data;
+
+        const { data: rpcRows, error: rpcErr } = await client.rpc('catat_akta', {
+          p_tanggal: data.tanggal_akta,
+          p_jam: data.jam_akta.length === 5 ? `${data.jam_akta}:00` : data.jam_akta,
+          p_nama_akta: data.nama_akta,
+          p_jenis_akta: data.jenis_akta,
+          p_para_pihak: data.para_pihak,
+          p_sifat_akta: data.sifat_akta || data.nama_akta,
+          p_bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
+          p_actor_name: actorName,
+          p_actor_role: actorRole,
+          p_batch_id: batchLog.id
+        });
+
+        if (rpcErr || !rpcRows || rpcRows.length === 0) {
+          const errMsg = rpcErr?.message || `Gagal mengeksekusi catat_akta pada baris #${item.row_no}`;
+          return {
+            success: false,
+            batch_id: batchLog.id,
+            batch_code: batchLog.batch_code,
+            committed_count: 0,
+            message: `Gagal commit ke Supabase pada baris #${item.row_no} (${data.nama_akta}): ${errMsg}`
+          };
+        }
+
+        const outRow = rpcRows[0];
+        if (i === 0) {
+          firstRep = outRow.out_nomor_repertorium;
+          firstAkta = outRow.out_nomor_akta;
+        }
+        lastRep = outRow.out_nomor_repertorium;
+        lastAkta = outRow.out_nomor_akta;
+
+        committedSupabaseDeeds.push({
+          id: outRow.out_id,
+          nomor_akta: outRow.out_nomor_akta,
+          periode: getPeriodeMonth(data.tanggal_akta),
+          nomor_repertorium: outRow.out_nomor_repertorium,
+          tanggal_akta: data.tanggal_akta,
+          jam_akta: data.jam_akta,
+          waktu_akta: outRow.out_waktu_akta,
+          nama_akta: data.nama_akta,
+          jenis_akta: data.jenis_akta,
+          para_pihak: data.para_pihak,
+          sifat_akta: data.sifat_akta || data.nama_akta,
+          bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
+          status: 'AKTIF',
+          batch_id: batchLog.id,
+          created_by: `user-${actorRole.toLowerCase()}`,
+          created_by_name: actorName,
+          created_at: new Date().toISOString(),
+          committed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        });
+      }
+
+      // 3. Update status batch_logs menjadi COMMITTED di Supabase
+      await client
+        .from('batch_logs')
+        .update({
+          status: 'COMMITTED',
+          committed_at: new Date().toISOString()
+        })
+        .eq('id', batchLog.id);
+
+      // 4. Catat event batch commit di audit_logs Supabase
+      await client.from('audit_logs').insert({
+        actor_name: actorName,
+        actor_role: actorRole,
+        action: 'BATCH_COMMIT',
+        table_name: 'batch_logs',
+        record_id: batchLog.id,
+        record_identifier: `Commit Batch ${batchLog.batch_code} (${committedSupabaseDeeds.length} Akta, R-${firstRep} - R-${lastRep})`,
+        ip_address: '127.0.0.1',
+        created_at: new Date().toISOString()
+      });
+
+      // 5. Sinkronisasi mirror lokal agar tampilan tabel langsung mutakhir
+      const existingDeeds = getStoredDeeds();
+      saveStoredDeeds([...existingDeeds, ...committedSupabaseDeeds]);
+      saveStoredCounterRepertorium({
+        id: 1,
+        last_number: lastRep,
+        last_waktu_akta: committedSupabaseDeeds[committedSupabaseDeeds.length - 1].waktu_akta,
+        updated_at: new Date().toISOString()
+      });
+
+      return {
+        success: true,
+        persistedTo: 'SUPABASE',
+        batch_id: batchLog.id,
+        batch_code: batchLog.batch_code,
+        committed_count: committedSupabaseDeeds.length,
+        first_repertorium_no: firstRep,
+        last_repertorium_no: lastRep,
+        first_akta_no: firstAkta,
+        last_akta_no: lastAkta,
+        message: `Batch ${batchLog.batch_code} BERHASIL DISIMPAN KE BASIS DATA SUPABASE (Cloud PostgreSQL)! Terbit nomor akta No. ${firstAkta} s/d No. ${lastAkta} dan repertorium R-${firstRep} s/d R-${lastRep}.`
+      };
+    } catch (err: any) {
+      console.error('Error committing batch to Supabase:', err);
+      return {
+        success: false,
+        batch_id: batchLog.id,
+        batch_code: batchLog.batch_code,
+        committed_count: 0,
+        message: `Terjadi kesalahan saat menyimpan batch ke Supabase: ${err?.message || 'Periksa koneksi database Anda.'}`
+      };
+    }
+  }
+
+  // === LOCAL TRANSACTION ENGINE FALLBACK ===
   const counterRep = getStoredCounterRepertorium();
   const monthlyCounters = getStoredMonthlyCounters();
   const existingDeeds = getStoredDeeds();
@@ -181,7 +361,7 @@ export async function commitBatch(
     lastCommittedTimeStr = waktuAkta;
 
     const akta: Akta = {
-      id: `akta-${batchLog.id}-${i + 1}`,
+      id: generateUUID(),
       nomor_akta: nextAktaNo,
       periode,
       nomor_repertorium: currentRepNo,
@@ -191,8 +371,8 @@ export async function commitBatch(
       nama_akta: data.nama_akta,
       jenis_akta: data.jenis_akta,
       para_pihak: data.para_pihak,
-      sifat_akta: data.sifat_akta,
-      bentuk_dokumen: data.bentuk_dokumen,
+      sifat_akta: data.sifat_akta || data.nama_akta,
+      bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
       status: 'AKTIF',
       batch_id: batchLog.id,
       created_by: `user-${actorRole.toLowerCase()}`,
@@ -217,7 +397,7 @@ export async function commitBatch(
 
   // Update batch log status
   const logs = getStoredBatchLogs();
-  const updatedLogs = logs.map(l =>
+  const updatedLogs = logs.map((l) =>
     l.id === batchLog.id
       ? {
           ...l,
@@ -249,6 +429,7 @@ export async function commitBatch(
 
   return {
     success: true,
+    persistedTo: 'LOCAL_STORAGE',
     batch_id: batchLog.id,
     batch_code: batchLog.batch_code,
     committed_count: newDeeds.length,
@@ -256,6 +437,6 @@ export async function commitBatch(
     last_repertorium_no: currentRepNo,
     first_akta_no: firstAktaNo,
     last_akta_no: lastAktaNo,
-    message: `Batch ${batchLog.batch_code} berhasil dicatat! Terbit nomor akta ${firstAktaNo} s/d ${lastAktaNo} dan repertorium ${firstRepNo} s/d ${currentRepNo}.`
+    message: `Batch ${batchLog.batch_code} berhasil dicatat di PENYIMPANAN LOKAL BROWSER (ACID Mirror). PERHATIAN: Data belum tersimpan ke Supabase karena kredensial Supabase belum terhubung.`
   };
 }

@@ -2,6 +2,7 @@
 -- E-LEDGER REKAPTA — POSTGRESQL & SUPABASE MIGRATION SCRIPT
 -- Kantor Notaris & PPAT Lia Amalia, S.H. (Kota Cirebon)
 -- Berdasarkan Dokumen SRS Versi 1.1 (Final)
+-- Mendukung Row Level Security (RLS) & Transaksi Atomik Aman
 -- ==============================================================================
 
 -- 1. EXTENSIONS
@@ -94,7 +95,6 @@ CREATE TABLE IF NOT EXISTS akta (
 CREATE INDEX IF NOT EXISTS idx_akta_tanggal ON akta(tanggal_akta);
 CREATE INDEX IF NOT EXISTS idx_akta_status ON akta(status);
 CREATE INDEX IF NOT EXISTS idx_akta_jenis ON akta(jenis_akta);
-CREATE INDEX IF NOT EXISTS idx_akta_search ON akta USING gin(to_tsvector('indonesian', nama_akta || ' ' || para_pihak));
 
 -- 6. TABEL REPERTORIUM (Terbentuk Otomatis dalam Transaksi Bersama Akta)
 CREATE TABLE IF NOT EXISTS repertorium (
@@ -163,39 +163,77 @@ SELECT
   waktu_akta,
   nama_akta,
   jenis_akta,
-  '*** DIRAHASIAKAN DARI ADMIN (BR-16) ***' AS para_pihak,
+  '*** DATA DIRAHASIAKAN DARI ADMINISTRATOR (BR-16) ***' AS para_pihak,
   sifat_akta,
   bentuk_dokumen,
   status,
   alasan_pembatalan,
-  batch_id,
   created_by_name,
   created_at
 FROM akta;
 
-CREATE OR REPLACE VIEW view_audit_admin AS
-SELECT 
-  id,
-  actor_id,
-  actor_name,
-  actor_role,
-  action,
-  table_name,
-  record_id,
-  record_identifier,
-  CASE 
-    WHEN before_state ? 'para_pihak' THEN jsonb_set(before_state, '{para_pihak}', '"[DIRAHASIAKAN]"')
-    ELSE before_state 
-  END AS before_state,
-  CASE 
-    WHEN after_state ? 'para_pihak' THEN jsonb_set(after_state, '{para_pihak}', '"[DIRAHASIAKAN]"')
-    ELSE after_state 
-  END AS after_state,
-  ip_address,
-  created_at
-FROM audit_logs;
+-- ==============================================================================
+-- 9. KEBIJAKAN ROW LEVEL SECURITY (RLS) SUPABASE
+-- Mengizinkan role 'anon' dan 'authenticated' mengakses data operasional akta
+-- ==============================================================================
+ALTER TABLE counter_repertorium ENABLE ROW LEVEL SECURITY;
+ALTER TABLE counter_akta_bulanan ENABLE ROW LEVEL SECURITY;
+ALTER TABLE batch_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE batch_staging ENABLE ROW LEVEL SECURITY;
+ALTER TABLE akta ENABLE ROW LEVEL SECURITY;
+ALTER TABLE repertorium ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 
--- 9. STORED PROCEDURE UTAMA: catat_akta() (Pencatatan Akta Satuan & Penomoran Atomik)
+-- Policy counter_repertorium
+DROP POLICY IF EXISTS "Allow anon all on counter_repertorium" ON counter_repertorium;
+CREATE POLICY "Allow anon all on counter_repertorium" ON counter_repertorium
+FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- Policy counter_akta_bulanan
+DROP POLICY IF EXISTS "Allow anon all on counter_akta_bulanan" ON counter_akta_bulanan;
+CREATE POLICY "Allow anon all on counter_akta_bulanan" ON counter_akta_bulanan
+FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- Policy batch_logs
+DROP POLICY IF EXISTS "Allow anon all on batch_logs" ON batch_logs;
+CREATE POLICY "Allow anon all on batch_logs" ON batch_logs
+FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- Policy batch_staging
+DROP POLICY IF EXISTS "Allow anon all on batch_staging" ON batch_staging;
+CREATE POLICY "Allow anon all on batch_staging" ON batch_staging
+FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- Policy akta
+DROP POLICY IF EXISTS "Allow anon all on akta" ON akta;
+CREATE POLICY "Allow anon all on akta" ON akta
+FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- Policy repertorium
+DROP POLICY IF EXISTS "Allow anon all on repertorium" ON repertorium;
+CREATE POLICY "Allow anon all on repertorium" ON repertorium
+FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- Policy audit_logs (Hanya SELECT dan INSERT, UPDATE/DELETE diblokir oleh trigger)
+DROP POLICY IF EXISTS "Allow anon read audit_logs" ON audit_logs;
+CREATE POLICY "Allow anon read audit_logs" ON audit_logs
+FOR SELECT TO anon, authenticated USING (true);
+
+DROP POLICY IF EXISTS "Allow anon insert audit_logs" ON audit_logs;
+CREATE POLICY "Allow anon insert audit_logs" ON audit_logs
+FOR INSERT TO anon, authenticated WITH CHECK (true);
+
+-- GRANT PERMISSIONS
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated, service_role;
+
+-- ==============================================================================
+-- 10. STORED PROCEDURE TRANSAKSIONAL: catat_akta()
+-- Menjamin alokasi nomor berurutan tanpa gap & anti-race-condition
+-- SECURITY DEFINER menjamin eksekusi berjalan dengan hak penuh pemilik skema
+-- ==============================================================================
 CREATE OR REPLACE FUNCTION catat_akta(
   p_tanggal DATE,
   p_jam TIME,
@@ -216,6 +254,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public
 AS $$
 DECLARE
   v_waktu TIMESTAMP := p_tanggal + p_jam;
@@ -289,7 +328,7 @@ BEGIN
     before_state, after_state, ip_address, created_at
   ) VALUES (
     p_actor_name, p_actor_role, 'INSERT', 'akta', v_id,
-    'Akta No. ' || v_no_akta || ' / Repertorium ' || v_no_rep,
+    'Akta No. ' || v_no_akta || ' / R-' || v_no_rep,
     NULL,
     jsonb_build_object(
       'nomor_akta', v_no_akta,
@@ -305,3 +344,5 @@ BEGIN
   RETURN QUERY SELECT v_id, v_no_akta, v_no_rep, v_waktu;
 END;
 $$;
+
+GRANT EXECUTE ON FUNCTION catat_akta TO anon, authenticated, service_role;

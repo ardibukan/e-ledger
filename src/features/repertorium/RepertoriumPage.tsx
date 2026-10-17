@@ -116,7 +116,7 @@ export const RepertoriumPage: React.FC = () => {
         nama_akta: editNamaAkta,
         jenis_akta: editJenisAkta,
         para_pihak: editParaPihak,
-        sifat_akta: editSifatAkta,
+        sifat_akta: editNamaAkta.trim(),
         bentuk_dokumen: editBentukDokumen
       },
       currentUser.name,
@@ -296,7 +296,7 @@ export const RepertoriumPage: React.FC = () => {
                       </td>
 
                       {/* Para Pihak */}
-                      <td className="py-3 px-4 max-w-xs truncate text-slate-600 dark:text-slate-300">
+                      <td className="py-3 px-4 max-w-xs text-slate-600 dark:text-slate-300 whitespace-pre-line text-[11px] leading-relaxed">
                         {akta.para_pihak}
                       </td>
 
@@ -469,15 +469,9 @@ export const RepertoriumPage: React.FC = () => {
               />
             </div>
 
-            <Input
-              label="Sifat Akta"
-              value={editSifatAkta}
-              onChange={(e) => setEditSifatAkta(e.target.value)}
-            />
-
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Para Pihak
+                Para Pihak (Dapat Berupa Multi-baris / Q.Q.)
               </label>
               <textarea
                 rows={3}
@@ -542,7 +536,7 @@ export const RepertoriumPage: React.FC = () => {
 
             <div className="space-y-1.5">
               <span className="text-slate-500 font-semibold">Para Pihak:</span>
-              <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 leading-relaxed text-slate-800 dark:text-slate-200">{detailAkta.para_pihak}</p>
+              <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-line font-mono">{detailAkta.para_pihak}</p>
             </div>
 
             {detailAkta.alasan_pembatalan && (
