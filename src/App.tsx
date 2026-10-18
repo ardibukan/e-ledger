@@ -12,6 +12,7 @@ import { LaporanBulananPage } from './features/laporan/LaporanBulananPage';
 import { AuditTrailPage } from './features/audit/AuditTrailPage';
 import { MigrasiDataPage } from './features/migrasi/MigrasiDataPage';
 import { AnalitikPage } from './features/analitik/AnalitikPage';
+// import { AuthPages } from './components/layout/AuthPages';
 
 function AppContent() {
   const [currentNav, setCurrentNav] = useState<NavItemKey>('dashboard');
@@ -71,3 +72,8 @@ export default function App() {
     </ThemeProvider>
   );
 }
+
+// for testing auth pages only, uncomment the following lines and comment out the above App function
+// export default function App() {
+//   return <AuthPages />;
+// }

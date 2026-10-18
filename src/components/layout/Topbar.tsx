@@ -4,12 +4,8 @@ import {
   Sun,
   Moon,
   Database,
-  CheckCircle2,
   PlaySquare,
   FileCode2,
-  UserCheck,
-  Shield,
-  Layers
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
