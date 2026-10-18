@@ -180,6 +180,16 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
     }
   };
 
+  const handleToggleDirectEdit = () => {
+    if (!showDirectEdit && (!compiledText || !compiledText.trim())) {
+      const formatted = formatPartiesToLegalString(parties);
+      if (onCompiledTextChange && formatted) {
+        onCompiledTextChange(formatted);
+      }
+    }
+    setShowDirectEdit(!showDirectEdit);
+  };
+
   return (
     <div className="space-y-4">
       {/* Header bar */}
@@ -189,46 +199,66 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
             Format Penulisan Para Pihak <span className="text-rose-500">*</span>
           </label>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Pihak 1 dapat memuat banyak nama/anggota/persetujuan. Q.Q. selalu diletakkan di baris paling akhir pihak bersangkutan.
+            {showDirectEdit 
+              ? 'Mode Edit Teks Langsung aktif: Field pihak disembunyikan. Ketik atau tempel para pihak secara bebas.' 
+              : 'Pihak 1 dapat memuat banyak nama/anggota/persetujuan. Q.Q. selalu diletakkan di baris paling akhir pihak bersangkutan.'}
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => setShowDirectEdit(!showDirectEdit)}
-          className="text-xs text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+          onClick={handleToggleDirectEdit}
+          className="text-xs px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 flex items-center gap-1.5 font-medium cursor-pointer transition-colors"
+          title={showDirectEdit ? 'Beralih ke tampilan form terstruktur' : 'Beralih ke mode edit teks mentah langsung'}
         >
           <FileText className="w-3.5 h-3.5" />
-          <span>{showDirectEdit ? 'Tutup Edit Teks' : 'Edit Teks Langsung'}</span>
+          <span>{showDirectEdit ? 'Kembali ke Input Field Bertingkat' : 'Edit Teks Langsung'}</span>
         </button>
       </div>
 
-      {/* Direct text editor toggle */}
-      {showDirectEdit && onCompiledTextChange && (
-        <div className="p-3.5 rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/50 dark:bg-sky-950/20 space-y-2">
+      {/* Mode 1: Direct Text Editor (Field pihak disembunyikan saat aktif) */}
+      {showDirectEdit ? (
+        <div className="p-4 rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50/40 dark:bg-sky-950/20 space-y-3 animate-in fade-in duration-150">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-sky-900 dark:text-sky-300">
-              Mode Teks Langsung
+            <span className="text-xs font-bold text-sky-950 dark:text-sky-200 flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+              <span>Input Teks Langsung Para Pihak</span>
             </span>
             <span className="text-[10px] text-slate-400 font-mono">
-              Pisahkan tiap pihak dengan baris bernomor (1., 2., dst.)
+              Pisahkan pihak dengan nomor (1., 2., dst.)
             </span>
           </div>
+
           <textarea
-            rows={5}
+            rows={7}
             value={compiledText}
-            onChange={(e) => onCompiledTextChange(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 font-mono leading-relaxed"
+            onChange={(e) => onCompiledTextChange && onCompiledTextChange(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs sm:text-sm text-slate-900 dark:text-slate-100 font-mono leading-relaxed placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 shadow-2xs"
             placeholder={`1. Tuan Hendro Cahyono\nNyonya SITI RAHMAWATI\nTuan BAMBANG\nNona SIFA\nq.q. PT. JAYA ABADI\n2. Tuan Pihak 2 dst`}
           />
-        </div>
-      )}
 
-      {/* Iterative Party Groups */}
-      <div className="space-y-4">
-        {parties.map((party, pIdx) => {
-          const partyNumber = pIdx + 1;
-          const additional = party.additionalMembers || [];
+          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+            <span>Siap disimpan: Anda dapat langsung klik tombol <strong>Alokasikan &amp; Simpan</strong> di bawah.</span>
+            {compiledText && (
+              <button
+                type="button"
+                onClick={handleCopyCompiled}
+                className="text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 flex items-center gap-1 font-mono cursor-pointer"
+              >
+                {isCopied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                <span>{isCopied ? 'Tersalin' : 'Salin Teks'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        /* Mode 2: Structured Field Builder */
+        <>
+          {/* Iterative Party Groups */}
+          <div className="space-y-4">
+            {parties.map((party, pIdx) => {
+              const partyNumber = pIdx + 1;
+              const additional = party.additionalMembers || [];
 
           return (
             <div
@@ -283,7 +313,6 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
                       : 'Contoh: Tuan Pihak 2 dst'
                   }
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 shadow-2xs"
-                  required
                 />
               </div>
 
@@ -430,6 +459,8 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
           )}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

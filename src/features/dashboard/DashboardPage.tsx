@@ -5,20 +5,15 @@ import {
   Calendar,
   Clock,
   CheckCircle2,
-  AlertCircle,
-  TrendingUp,
   FilePlus,
   Layers,
-  FileSpreadsheet,
   ShieldCheck,
   ArrowRight,
-  Sparkles,
   Lock,
-  ChevronRight
 } from 'lucide-react';
 import { calculateLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
 import { fetchAllDeeds } from '../../services/aktaService';
-import { Akta, UserRole } from '../../types';
+import { Akta } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateIndo, formatDateTimeWIB } from '../../utils/dateFormatter';
 import { Button } from '../../components/ui/Button';
@@ -47,7 +42,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   return (
     <div className="space-y-6">
       {/* Executive Hero Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white p-6 sm:p-8 shadow-md">
+      <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-linear-to-br from-slate-900 via-slate-900 to-indigo-950 text-white p-6 sm:p-8 shadow-md">
         {/* Subtle decorative radial glow */}
         <div className="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-1/3 -mb-20 w-60 h-60 bg-indigo-500/10 rounded-full blur-2xl pointer-events-none" />
@@ -64,7 +59,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               </span>
             </div>
 
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight font-display text-white">
+            <h2 className="text-xl sm:text-4xl font-medium font-display text-white">
               Buku Daftar Akta & Repertorium Digital
             </h2>
 
@@ -193,7 +188,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Live Chronology Anchor Bar (SRS Section 1.3 & BR-06) */}
-      <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-r from-slate-50 to-sky-50/30 dark:from-slate-900/90 dark:to-sky-950/20 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-linear-to-r from-slate-50 to-sky-50/30 dark:from-slate-900/90 dark:to-sky-950/20 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-sky-950 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
             <Clock className="w-4 h-4" />

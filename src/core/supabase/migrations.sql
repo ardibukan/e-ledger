@@ -264,6 +264,8 @@ DECLARE
   v_no_akta INT;
   v_id UUID;
   v_diff_minutes NUMERIC;
+  v_existing_max_akta INT;
+  v_existing_max_rep BIGINT;
 BEGIN
   -- 1. KUNCI STATE PENOMORAN DENGAN ROW-LEVEL LOCK (SELECT ... FOR UPDATE)
   SELECT last_waktu_akta, last_number INTO v_last_waktu, v_no_rep 
@@ -287,18 +289,26 @@ BEGIN
   END IF;
 
   -- 3. COUNTER NOMOR AKTA BULANAN (Reset Menjadi 1 pada Bulan Baru - BR-01)
+  -- Auto-realign dengan nomor akta tertinggi yang sudah ada di tabel akta jika counter tertinggal
   INSERT INTO counter_akta_bulanan (periode, last_number) 
   VALUES (v_periode, 0)
   ON CONFLICT (periode) DO NOTHING;
 
+  SELECT COALESCE(MAX(nomor_akta), 0) INTO v_existing_max_akta
+  FROM akta
+  WHERE periode = v_periode;
+
   UPDATE counter_akta_bulanan 
-  SET last_number = last_number + 1, updated_at = now()
+  SET last_number = GREATEST(last_number, v_existing_max_akta) + 1, updated_at = now()
   WHERE periode = v_periode 
   RETURNING last_number INTO v_no_akta;
 
   -- 4. COUNTER NOMOR REPERTORIUM (Kumulatif Tunggal - BR-02)
+  SELECT COALESCE(MAX(nomor_repertorium), 0) INTO v_existing_max_rep
+  FROM akta;
+
   UPDATE counter_repertorium 
-  SET last_number = last_number + 1,
+  SET last_number = GREATEST(last_number, v_existing_max_rep) + 1,
       last_waktu_akta = v_waktu,
       updated_at = now()
   WHERE id = 1 

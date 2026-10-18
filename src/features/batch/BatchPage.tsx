@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Button } from '../../components/ui/Button';
 import { AlertBanner } from '../../components/ui/AlertBanner';
 import { Modal } from '../../components/ui/Modal';
@@ -7,7 +7,15 @@ import { parseExcelOrCsv, downloadSampleExcelTemplate } from '../../utils/excelP
 import { createBatchStaging, commitBatch } from '../../services/batchService';
 import { getStoredCounterRepertorium } from '../../services/migrationService';
 import { AktaInput, BatchLog, BatchStagingRow, BatchCommitResult, BentukDokumen } from '../../types';
-import { formatDateIndoFull, formatDateTimeWIB, getTodayDateString } from '../../utils/dateFormatter';
+import {
+  formatDateIndoFull,
+  formatDateTimeWIB,
+  getTodayDateString,
+  formatDateToId,
+  parseDateIdToIso,
+  sanitizeAndValidateDate,
+  sanitizeTime
+} from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import {
   UploadCloud,
@@ -23,7 +31,8 @@ import {
   ShieldCheck,
   Clock,
   Check,
-  Sparkles
+  Sparkles,
+  Calendar
 } from 'lucide-react';
 
 function autoClassify(nama: string): string {
@@ -35,6 +44,155 @@ function autoClassify(nama: string): string {
   }
   return 'Lainnya / Umum';
 }
+
+/**
+ * Inline Indonesian Date Input (dd-mm-yyyy) with strict calendar validation & sanitization
+ */
+const InlineDateIdInput: React.FC<{
+  value: string; // ISO yyyy-mm-dd
+  onChange: (iso: string) => void;
+}> = ({ value, onChange }) => {
+  const [text, setText] = useState<string>(() => formatDateToId(value));
+  const nativeRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setText(formatDateToId(value));
+  }, [value]);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    let raw = e.target.value.replace(/[^\d-]/g, '');
+    
+    // Auto insert hyphen when user types digits sequentially
+    if (raw.length === 2 && !raw.includes('-')) {
+      raw = `${raw}-`;
+    } else if (raw.length === 5 && raw.split('-').length === 2) {
+      raw = `${raw}-`;
+    }
+    
+    setText(raw);
+
+    // If complete 10 chars (dd-mm-yyyy) or 8 continuous digits, sanitize & validate
+    if (raw.length === 10 || /^\d{8}$/.test(raw.replace(/-/g, ''))) {
+      const sanitized = sanitizeAndValidateDate(raw);
+      if (sanitized.isValid) {
+        onChange(sanitized.iso);
+      }
+    }
+  };
+
+  const handleBlur = () => {
+    if (!text.trim()) {
+      setText(formatDateToId(value));
+      return;
+    }
+    // Strict sanitization: returns guaranteed valid day, month, and year
+    const sanitized = sanitizeAndValidateDate(text);
+    setText(sanitized.ddMmYyyy);
+    onChange(sanitized.iso);
+  };
+
+  return (
+    <div className="flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 shadow-2xs focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/15">
+      <input
+        type="text"
+        placeholder="dd-mm-yyyy"
+        value={text}
+        onChange={handleChange}
+        onBlur={handleBlur}
+        maxLength={10}
+        className="w-full font-mono text-xs text-slate-900 dark:text-slate-100 bg-transparent border-none outline-none focus:ring-0"
+        title="Format tanggal: dd-mm-yyyy (Otomatis divalidasi & disanitasi)"
+      />
+      <input
+        ref={nativeRef}
+        type="date"
+        value={value}
+        onChange={(e) => {
+          if (e.target.value) {
+            const sanitized = sanitizeAndValidateDate(e.target.value);
+            onChange(sanitized.iso);
+            setText(sanitized.ddMmYyyy);
+          }
+        }}
+        className="sr-only"
+        tabIndex={-1}
+      />
+      <button
+        type="button"
+        onClick={() => {
+          try {
+            if (nativeRef.current && typeof (nativeRef.current as any).showPicker === 'function') {
+              (nativeRef.current as any).showPicker();
+            } else {
+              nativeRef.current?.focus();
+            }
+          } catch {
+            nativeRef.current?.click();
+          }
+        }}
+        className="text-slate-400 hover:text-sky-600 p-0.5 cursor-pointer shrink-0"
+        title="Pilih kalender"
+      >
+        <Calendar className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+};
+
+/**
+ * Direct Inline Time Input field without popover
+ * Fast, pure keyboard input with automatic colon formatting and sanitization (00:00 - 23:59)
+ */
+const InlineTimeInput: React.FC<{
+  value: string; // "HH:mm"
+  onChange: (val: string) => void;
+}> = ({ value, onChange }) => {
+  const [text, setText] = useState<string>(() => value || '09:00');
+
+  useEffect(() => {
+    setText(value || '09:00');
+  }, [value]);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    let raw = e.target.value.replace(/[^\d:]/g, '');
+    
+    // Auto insert colon after 2 digits if typing
+    if (raw.length === 2 && !raw.includes(':') && !e.target.value.endsWith(':')) {
+      raw = `${raw}:`;
+    }
+    
+    setText(raw);
+
+    // If complete 5 chars (HH:mm), sanitize and update
+    if (/^\d{2}:\d{2}$/.test(raw)) {
+      const sanitized = sanitizeTime(raw);
+      onChange(sanitized.formatted);
+    }
+  };
+
+  const handleBlur = () => {
+    const sanitized = sanitizeTime(text);
+    setText(sanitized.formatted);
+    onChange(sanitized.formatted);
+  };
+
+  return (
+    <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 shadow-2xs focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/15">
+      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+      <input
+        type="text"
+        placeholder="09:00"
+        value={text}
+        onChange={handleChange}
+        onBlur={handleBlur}
+        maxLength={5}
+        className="w-full font-mono text-xs text-slate-900 dark:text-slate-100 bg-transparent border-none outline-none focus:ring-0"
+        title="Jam Akta (24 Jam WIB, format HH:mm)"
+      />
+      <span className="text-[10px] font-mono text-slate-400 font-semibold shrink-0 select-none">WIB</span>
+    </div>
+  );
+};
 
 export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ onNavigateToRepertorium }) => {
   const { currentUser, activeRole } = useAuth();
@@ -460,8 +618,8 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
               <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
                 <tr>
                   <th className="p-2.5 w-10 text-center">#</th>
-                  <th className="p-2.5 w-36">Tanggal Akta</th>
-                  <th className="p-2.5 w-32">Jam (24 Jam WIB)</th>
+                  <th className="p-2.5 w-44">Tanggal Akta (dd-mm-yyyy)</th>
+                  <th className="p-2.5 w-36">Jam Akta (24 Jam WIB)</th>
                   <th className="p-2.5">Nama / Judul Akta</th>
                   <th className="p-2.5 min-w-[280px]">Para Pihak</th>
                   <th className="p-2.5 w-10"></th>
@@ -472,21 +630,15 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                   <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
                     <td className="p-2.5 text-center font-mono text-slate-400 font-bold">{idx + 1}</td>
                     <td className="p-1.5">
-                      <input
-                        type="date"
+                      <InlineDateIdInput
                         value={row.tanggal_akta}
-                        onChange={(e) => updateInlineRow(idx, 'tanggal_akta', e.target.value)}
-                        className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+                        onChange={(newVal) => updateInlineRow(idx, 'tanggal_akta', newVal)}
                       />
                     </td>
                     <td className="p-1.5">
-                      <input
-                        type="time"
-                        step="60"
+                      <InlineTimeInput
                         value={row.jam_akta}
-                        onChange={(e) => updateInlineRow(idx, 'jam_akta', e.target.value)}
-                        className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
-                        placeholder="HH:mm"
+                        onChange={(newJam) => updateInlineRow(idx, 'jam_akta', newJam)}
                       />
                     </td>
                     <td className="p-1.5">

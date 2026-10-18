@@ -123,7 +123,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onSelectNav(item.key);
                 onCloseMobile();
               }}
-              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-normal transition-all duration-150 text-left ${
+              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-normal transition-all duration-150 text-left ${
                 isActive
                   ? 'bg-linear-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
@@ -164,15 +164,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 tracking-tight font-display">
+              <span className="font-medium text-[20px] text-slate-900 dark:text-slate-100 tracking-tight font-display">
                 E-LEDGER
               </span>
-              <span className="text-[10px] font-black tracking-wide px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+              <span className="text-[10px] font-medium tracking-wide px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                 REKAPTA
               </span>
             </div>
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-38.75">
-              Notaris & PPAT Lia Amalia
+            <p className="text-[10px] font-light tracking-wide text-slate-500 dark:text-slate-400 truncate max-w-38.75">
+              Notaris & PPAT Lia Amalia, S.H.
             </p>
           </div>
         </div>
@@ -205,7 +205,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
             Kota Cirebon
           </span>
-          <span className="font-mono">SRS v1.1 Final</span>
+          <span className="font-mono"></span>
         </div>
       </div>
     </aside>

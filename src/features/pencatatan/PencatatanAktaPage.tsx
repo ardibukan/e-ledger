@@ -278,7 +278,15 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
           {validationError && (
             <AlertBanner
               type="error"
-              title="Pelanggaran Validasi Kronologis (SRS BR-05 / BR-06)"
+              title={
+                validationError.includes('E-KRONO') || validationError.includes('lebih awal') || validationError.includes('Interval')
+                  ? "Pelanggaran Validasi Kronologis (SRS BR-05 / BR-06)"
+                  : validationError.includes('uk_periode_nomor_akta') || validationError.includes('duplicate key')
+                  ? "Duplikasi Nomor Akta (Constraint: uk_periode_nomor_akta)"
+                  : validationError.includes('Supabase Error')
+                  ? "Kesalahan Basis Data Supabase"
+                  : "Validasi Formulir Ditolak"
+              }
               message={validationError}
             />
           )}

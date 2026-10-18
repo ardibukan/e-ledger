@@ -50,6 +50,9 @@ export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[
       const { data, error } = await query;
       if (!error && data) {
         deeds = data as Akta[];
+        if (!filter || Object.keys(filter).length === 0) {
+          saveStoredDeeds(deeds);
+        }
       } else {
         deeds = getStoredDeeds();
       }

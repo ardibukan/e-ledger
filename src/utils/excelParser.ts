@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { AktaInput, BentukDokumen, MonthlyReportMetadata, MonthlyReportRow } from '../types';
+import { parseDateIdToIso } from './dateFormatter';
 
 export function parseExcelOrCsv(file: File): Promise<AktaInput[]> {
   return new Promise((resolve, reject) => {
@@ -15,11 +16,42 @@ export function parseExcelOrCsv(file: File): Promise<AktaInput[]> {
 
         const mapped: AktaInput[] = rawJson.map((row) => {
           // Normalize column headers
-          const tanggal = String(row['Tanggal Akta'] || row['tanggal_akta'] || row['tanggal'] || '').trim();
-          let jam = String(row['Jam Akta'] || row['jam_akta'] || row['jam'] || '').trim();
-          if (jam.length === 5 && !jam.includes(':')) {
-            // handle raw formats if any
+          const rawTanggal = row['Tanggal Akta'] || row['tanggal_akta'] || row['tanggal'] || row['Tanggal'] || '';
+          let tanggal = '';
+
+          if (typeof rawTanggal === 'number') {
+            // Excel serial date number
+            const excelEpoch = new Date(1899, 11, 30);
+            const dateObj = new Date(excelEpoch.getTime() + rawTanggal * 86400000);
+            const yyyy = dateObj.getFullYear();
+            const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const dd = String(dateObj.getDate()).padStart(2, '0');
+            tanggal = `${yyyy}-${mm}-${dd}`;
+          } else {
+            tanggal = parseDateIdToIso(String(rawTanggal).trim());
           }
+
+          const rawJam = row['Jam Akta'] || row['jam_akta'] || row['jam'] || row['Jam'] || '';
+          let jam = '';
+
+          if (typeof rawJam === 'number') {
+            // Excel time decimal (fraction of day)
+            const totalMinutes = Math.round(rawJam * 24 * 60);
+            const h = Math.floor(totalMinutes / 60) % 24;
+            const m = totalMinutes % 60;
+            jam = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+          } else {
+            let s = String(rawJam).trim();
+            if (s.includes(':')) {
+              const parts = s.split(':');
+              jam = `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
+            } else if (s.length === 4 && !s.includes(':')) {
+              jam = `${s.slice(0, 2)}:${s.slice(2)}`;
+            } else {
+              jam = s;
+            }
+          }
+
           const nama = String(row['Nama Akta'] || row['nama_akta'] || row['judul'] || '').trim();
           let jenis = String(row['Jenis Akta'] || row['jenis_akta'] || row['kategori'] || '').trim();
           if (!jenis) {
@@ -70,21 +102,22 @@ export function parseExcelOrCsv(file: File): Promise<AktaInput[]> {
 }
 
 export function downloadSampleExcelTemplate(): void {
+  // Gunakan format tanggal ID dd-mm-yyyy pada template Excel
   const sampleData = [
     {
-      'Tanggal Akta': '2026-10-15',
+      'Tanggal Akta': '15-10-2026',
       'Jam Akta': '09:00',
       'Nama Akta': 'Akta Jual Beli Tanah dan Bangunan No. 4',
       'Para Pihak': '1. Tuan Hendro Cahyono\nNyonya SITI RAHMAWATI\nq.q. PT. JAYA ABADI\n2. Ir. Siti Aminah'
     },
     {
-      'Tanggal Akta': '2026-10-15',
+      'Tanggal Akta': '15-10-2026',
       'Jam Akta': '09:20',
       'Nama Akta': 'Pendirian PT Cirebon Makmur Abadi',
       'Para Pihak': '1. Drs. Supriyanto\nDra. Wahyuni\nq.q. PT. MAKMUR ABADI\n2. Tuan Hartono'
     },
     {
-      'Tanggal Akta': '2026-10-15',
+      'Tanggal Akta': '15-10-2026',
       'Jam Akta': '09:45',
       'Nama Akta': 'Akta Pemberian Hak Tanggungan (APHT) Bank Mandiri',
       'Para Pihak': '1. PT Cirebon Makmur Abadi q.q. Drs. Supriyanto\n2. PT Bank Mandiri (Persero) Tbk'
