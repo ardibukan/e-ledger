@@ -2,6 +2,7 @@ export type AuditAction =
   | 'INSERT' 
   | 'UPDATE' 
   | 'CANCEL' 
+  | 'DELETE'
   | 'BATCH_COMMIT' 
   | 'BATCH_REJECT' 
   | 'ROLE_CHANGE';

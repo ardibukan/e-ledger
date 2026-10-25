@@ -32,6 +32,7 @@ export interface BatchLog {
   invalid_records: number;
   status: BatchStatus;
   error_summary?: Record<string, any> | null;
+  test_run_id?: string | null;
   uploaded_by: string;
   uploaded_by_name?: string;
   uploaded_at: string;

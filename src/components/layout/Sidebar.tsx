@@ -9,6 +9,7 @@ import {
   Database,
   BarChart3,
   Scale,
+  Sparkles,
   ChevronRight
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -36,7 +37,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpenMobile,
   onCloseMobile
 }) => {
-  const { activeRole, currentUser, permissions } = useAuth();
+  const { activeRole, currentUser, permissions, openAuthPage } = useAuth();
 
   const coreNavItems: {
     key: NavItemKey;
@@ -47,7 +48,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }[] = [
     {
       key: 'dashboard',
-      label: 'Dashboard',
+      label: 'Beranda & Metrik',
       icon: <LayoutDashboard className="w-4 h-4" />,
       visible: true
     },
@@ -109,7 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const renderNavGroup = (items: typeof coreNavItems, groupTitle: string) => (
     <div className="space-y-1">
-      <p className="px-3.5 py-1 text-[10px] font-semibold uppercase  tracking-[0.14em] text-muted-foreground">
+      <p className="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
         {groupTitle}
       </p>
       {items
@@ -123,9 +124,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onSelectNav(item.key);
                 onCloseMobile();
               }}
-              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-normal transition-all duration-150 text-left ${
+              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-150 text-left ${
                 isActive
-                  ? 'bg-linear-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
+                  ? 'bg-gradient-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
               }`}
             >
@@ -155,57 +156,62 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   const content = (
-    <aside className="w-64 h-full bg-sidebar dark:bg-slate-900/95 border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col justify-between select-none shadow-xs">
+    <aside className="w-64 h-full bg-white dark:bg-slate-900/95 border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col justify-between select-none shadow-xs">
       <div>
         {/* Brand Bar */}
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-linear-to-br from-slate-900 via-indigo-950 to-sky-900 dark:from-sky-600 dark:to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-sky-900/10">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-950 to-sky-900 dark:from-sky-600 dark:to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-sky-900/10">
             <Scale className="w-5 h-5 text-sky-300 dark:text-white" />
           </div>
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="font-medium text-[20px] text-slate-900 dark:text-slate-100 tracking-tight font-display">
+              <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 tracking-tight font-display">
                 E-LEDGER
               </span>
-              <span className="text-[10px] font-medium tracking-wide px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+              <span className="text-[10px] font-black tracking-wide px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                 REKAPTA
               </span>
             </div>
-            <p className="text-[10px] font-light tracking-wide text-slate-500 dark:text-slate-400 truncate max-w-38.75">
-              Notaris & PPAT Lia Amalia, S.H.
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[155px]">
+              Notaris & PPAT Lia Amalia
             </p>
           </div>
         </div>
 
         {/* Navigation Section */}
         <div className="p-3 space-y-4">
-          {renderNavGroup(coreNavItems, 'WORKSPACE')}
+          {renderNavGroup(coreNavItems, 'Modul Utama')}
           {renderNavGroup(secondaryNavItems, 'Sistem & Regulasi')}
         </div>
       </div>
 
       {/* User Profile Card & Legal Footer */}
       <div className="p-3.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-2.5">
-        <div className="flex items-center gap-2.5 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-          <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 flex items-center justify-center font-bold text-xs uppercase shrink-0">
+        <button
+          type="button"
+          onClick={openAuthPage}
+          className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 shadow-2xs transition-all text-left cursor-pointer group"
+          title="Buka Halaman Autentikasi / Ganti Sesi Akun"
+        >
+          <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 flex items-center justify-center font-bold text-xs uppercase shrink-0 group-hover:bg-sky-200 dark:group-hover:bg-sky-900 transition-colors">
             {currentUser.name.substring(0, 2)}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+            <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
               {currentUser.name}
             </p>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 capitalize">
               Peran: {activeRole.toLowerCase().replace('_', ' ')}
             </p>
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 px-1">
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
             Kota Cirebon
           </span>
-          <span className="font-mono"></span>
+          <span className="font-mono">SRS v1.1 Final</span>
         </div>
       </div>
     </aside>

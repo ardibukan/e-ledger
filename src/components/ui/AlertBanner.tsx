@@ -1,11 +1,12 @@
 import React from 'react';
-import { AlertCircle, CheckCircle2, Info, AlertTriangle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, AlertTriangle, X } from 'lucide-react';
 
 interface AlertBannerProps {
   type?: 'info' | 'success' | 'warning' | 'error';
   title?: string;
   message: string;
   action?: React.ReactNode;
+  onClose?: () => void;
   className?: string;
 }
 
@@ -14,6 +15,7 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
   title,
   message,
   action,
+  onClose,
   className = ''
 }) => {
   const styles = {
@@ -45,6 +47,16 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
         <p className="text-slate-700 dark:text-slate-300">{message}</p>
       </div>
       {action && <div className="shrink-0">{action}</div>}
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          className="shrink-0 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+          aria-label="Tutup notifikasi"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
     </div>
   );
 };

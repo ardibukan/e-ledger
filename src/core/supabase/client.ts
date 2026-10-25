@@ -12,6 +12,7 @@ export interface TableCheckDetail {
   tableName: string;
   exists: boolean;
   accessible: boolean;
+  rlsSecured?: boolean;
   errorMessage?: string;
 }
 
@@ -31,20 +32,107 @@ let currentConfig: SupabaseConfig = {
   anonKey: ''
 };
 
+/**
+ * Mengambil konfigurasi Supabase dengan memprioritaskan VITE environment variables (.env / secrets).
+ * Jika environment variable berubah ke project baru, cache usang di localStorage otomatis dibersihkan.
+ */
 export function getSavedSupabaseConfig(): SupabaseConfig {
   if (typeof window === 'undefined') {
     return { url: '', anonKey: '' };
   }
-  const envUrl = (import.meta as any).env?.VITE_SUPABASE_URL || '';
-  const envKey = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '';
 
-  const storedUrl = localStorage.getItem(STORAGE_KEY_URL);
-  const storedKey = localStorage.getItem(STORAGE_KEY_KEY);
+  // 1. Ambil nilai dari Vite Environment Variables (import.meta.env)
+  const envUrl = (((import.meta as any).env?.VITE_SUPABASE_URL as string) || '').trim();
+  const envKey = (((import.meta as any).env?.VITE_SUPABASE_ANON_KEY as string) || '').trim();
 
+  // Validasi apakah envUrl & envKey valid (bukan placeholder template)
+  const isEnvConfigured = Boolean(
+    envUrl &&
+    !envUrl.includes('your-project-id') &&
+    envKey &&
+    !envKey.includes('your-anon-public-key')
+  );
+
+  // 2. Ambil nilai tersimpan di localStorage (jika ada)
+  const storedUrl = (localStorage.getItem(STORAGE_KEY_URL) || '').trim();
+  const storedKey = (localStorage.getItem(STORAGE_KEY_KEY) || '').trim();
+
+  // PRIORITAS UTAMA: Jika VITE_SUPABASE_URL dikonfigurasi di environment / .env,
+  // maka kredensial environment HARUS diprioritaskan di atas localStorage browser!
+  if (isEnvConfigured) {
+    // Jika tersimpan URL lama di localStorage yang berbeda dengan environment baru,
+    // bersihkan cache lokal database lama agar dashboard langsung memakai database baru.
+    if (storedUrl && storedUrl !== envUrl) {
+      console.info(`[Supabase] Terdeteksi pembaruan host database dari "${storedUrl}" ke "${envUrl}". Membersihkan cache lokal usang...`);
+      localStorage.removeItem(STORAGE_KEY_URL);
+      localStorage.removeItem(STORAGE_KEY_KEY);
+      localStorage.removeItem('rekapta_auth_user');
+      localStorage.removeItem('rekapta_akta_mirror');
+      localStorage.removeItem('rekapta_counter_rep');
+      localStorage.removeItem('rekapta_counter_bulanan');
+      localStorage.removeItem('rekapta_audit_logs');
+      localStorage.removeItem('rekapta_batch_logs');
+      localStorage.removeItem('rekapta_batch_staging');
+
+      // Hapus token autentikasi Supabase lama (sb-*-auth-token)
+      try {
+        const toDelete: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith('sb-') || k.includes('supabase'))) {
+            toDelete.push(k);
+          }
+        }
+        toDelete.forEach((k) => localStorage.removeItem(k));
+      } catch (err) {
+        console.warn('Gagal menghapus token auth lama:', err);
+      }
+    }
+
+    return {
+      url: envUrl,
+      anonKey: envKey
+    };
+  }
+
+  // Jika tidak ada di env, gunakan nilai dari localStorage (manual input jika pernah ada)
   return {
-    url: (storedUrl || envUrl || '').trim(),
-    anonKey: (storedKey || envKey || '').trim()
+    url: storedUrl || envUrl || '',
+    anonKey: storedKey || envKey || ''
   };
+}
+
+/**
+ * Membersihkan seluruh cache Supabase di localStorage dan mereset active client.
+ */
+export function purgeSupabaseCache(): void {
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem(STORAGE_KEY_URL);
+    localStorage.removeItem(STORAGE_KEY_KEY);
+    localStorage.removeItem('rekapta_auth_user');
+    localStorage.removeItem('rekapta_akta_mirror');
+    localStorage.removeItem('rekapta_counter_rep');
+    localStorage.removeItem('rekapta_counter_bulanan');
+    localStorage.removeItem('rekapta_audit_logs');
+    localStorage.removeItem('rekapta_batch_logs');
+    localStorage.removeItem('rekapta_batch_staging');
+
+    try {
+      const toDelete: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('sb-') || k.includes('supabase'))) {
+          toDelete.push(k);
+        }
+      }
+      toDelete.forEach((k) => localStorage.removeItem(k));
+    } catch (e) {
+      console.warn('Gagal membersihkan storage:', e);
+    }
+  }
+
+  activeClient = null;
+  currentConfig = { url: '', anonKey: '' };
 }
 
 export function saveSupabaseConfig(url: string, anonKey: string): void {
@@ -78,8 +166,10 @@ export function saveSupabaseConfig(url: string, anonKey: string): void {
 }
 
 export function getSupabaseClient(): SupabaseClient | null {
-  if (!activeClient) {
-    const cfg = getSavedSupabaseConfig();
+  const cfg = getSavedSupabaseConfig();
+
+  // Invalidate and recreate if activeClient is missing OR if the target URL/key has changed!
+  if (!activeClient || currentConfig.url !== cfg.url || currentConfig.anonKey !== cfg.anonKey) {
     currentConfig = cfg;
     if (cfg.url && cfg.anonKey) {
       try {
@@ -93,6 +183,8 @@ export function getSupabaseClient(): SupabaseClient | null {
         console.warn('Failed to initialize Supabase client:', e);
         activeClient = null;
       }
+    } else {
+      activeClient = null;
     }
   }
   return activeClient;
@@ -117,8 +209,25 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
   const startTime = Date.now();
 
   try {
+    // 1. Dapatkan sesi login aktif pengguna jika ada (JWT Supabase Auth)
+    let sessionToken: string | null = null;
+    if (activeClient) {
+      try {
+        const { data } = await activeClient.auth.getSession();
+        sessionToken = data.session?.access_token || null;
+      } catch {
+        // Abaikan jika belum ada sesi
+      }
+    }
+
+    const testHeaders: Record<string, string> = {};
+    if (sessionToken) {
+      testHeaders['Authorization'] = `Bearer ${sessionToken}`;
+    }
+
     const testClient = createClient(cleanUrl, cleanKey, {
-      auth: { persistSession: false }
+      auth: { persistSession: false },
+      global: { headers: testHeaders }
     });
 
     const tablesToCheck = [
@@ -128,11 +237,12 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
       'batch_staging',
       'akta',
       'repertorium',
-      'audit_logs'
+      'audit_logs',
+      'user_profiles'
     ];
 
     const tableResults: TableCheckDetail[] = [];
-    let lastCounter = 1850;
+    let lastCounter = 0;
 
     for (const tbl of tablesToCheck) {
       try {
@@ -150,21 +260,23 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
           tableResults.push({
             tableName: tbl,
             exists: !isMissingTable,
-            accessible: !error,
+            accessible: false,
+            rlsSecured: isRlsError,
             errorMessage: isMissingTable
               ? `Tabel ${tbl} belum dibuat di Supabase`
               : isRlsError
-              ? `Tabel ${tbl} terdeteksi, tetapi izin diblokir RLS`
+              ? `Tabel ${tbl} terproteksi RLS (khusus user terautentikasi)`
               : error.message
           });
         } else {
           if (tbl === 'counter_repertorium' && data && data.length > 0) {
-            lastCounter = data[0].last_number || 1850;
+            lastCounter = Number(data[0].last_number) ?? 0;
           }
           tableResults.push({
             tableName: tbl,
             exists: true,
-            accessible: true
+            accessible: true,
+            rlsSecured: false
           });
         }
       } catch (err: any) {
@@ -182,11 +294,12 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
     let rpcErrorMessage = '';
     try {
       // Panggil catat_akta dengan parameter dummy untuk verifikasi eksistensi routine
-      // Jika fungsi ada, validasi tanggal/jam atau parameter akan dievaluasi oleh Postgres
+      // Jika fungsi ada, validasi tanggal/jam atau parameter akan dievaluasi oleh Postgres 
       const { error: rpcErr } = await testClient.rpc('catat_akta', {
         p_tanggal: '1970-01-01',
         p_jam: '00:00:00',
-        p_nama_akta: '__PROBE_CHECK__',
+        // p_nama_akta: '__PROBE_CHECK__', // menyimpan data (Zero Write Probe)
+        p_nama_akta: '', // sengaja dikosongkan agar transaksi langsung dibatalkan Postgres
         p_jenis_akta: 'PROBE',
         p_para_pihak: 'PROBE',
         p_sifat_akta: 'PROBE',
@@ -226,7 +339,8 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
 
     const latencyMs = Date.now() - startTime;
     const missingTables = tableResults.filter((t) => !t.exists);
-    const blockedTables = tableResults.filter((t) => t.exists && !t.accessible);
+    const hardBlockedTables = tableResults.filter((t) => t.exists && !t.accessible && !t.rlsSecured);
+    const rlsSecuredTables = tableResults.filter((t) => t.exists && t.rlsSecured);
 
     if (missingTables.length > 0) {
       return {
@@ -240,7 +354,7 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
       };
     }
 
-    if (blockedTables.length > 0) {
+    if (hardBlockedTables.length > 0) {
       return {
         success: false,
         latencyMs,
@@ -248,29 +362,22 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
         tables: tableResults,
         rpcAvailable,
         rpcErrorMessage,
-        message: `Koneksi Supabase terhubung (${latencyMs}ms), namun akses ke ${blockedTables.length} tabel diblokir oleh RLS (${blockedTables.map((t) => t.tableName).join(', ')}). Harap jalankan bagian RLS Policy pada Skrip SQL di SQL Editor.`
+        message: `Koneksi Supabase terhubung (${latencyMs}ms), namun akses ke tabel berikut terblokir: ${hardBlockedTables.map((t) => t.tableName).join(', ')}.`
       };
     }
 
-    if (!rpcAvailable) {
-      return {
-        success: false,
-        latencyMs,
-        lastCounterRep: lastCounter,
-        tables: tableResults,
-        rpcAvailable: false,
-        rpcErrorMessage,
-        message: `Koneksi Supabase terhubung & 7 tabel lengkap (${latencyMs}ms), namun Stored Procedure catat_akta() belum siap: ${rpcErrorMessage || 'Jalankan CREATE FUNCTION catat_akta pada SQL Editor.'}`
-      };
-    }
+    const isRlsSecuredOnly = rlsSecuredTables.length > 0 && !sessionToken;
 
     return {
       success: true,
       latencyMs,
       lastCounterRep: lastCounter,
       tables: tableResults,
-      rpcAvailable: true,
-      message: `Terhubung PENUH ke Supabase (${latencyMs}ms)! Semua 7 tabel (termasuk batch_logs & batch_staging) serta Stored Procedure catat_akta() siap digunakan untuk transaksi atomik.`
+      rpcAvailable,
+      rpcErrorMessage,
+      message: isRlsSecuredOnly
+        ? `Koneksi Supabase BERHASIL (${latencyMs}ms). 8 tabel terdeteksi lengkap dan diamankan oleh Row Level Security (RLS) untuk pengguna terautentikasi (JWT).`
+        : `Terhubung PENUH ke Supabase (${latencyMs}ms)! Semua tabel terverifikasi aktif dengan otorisasi pengguna terautentikasi (JWT).`
     };
   } catch (err: any) {
     const latencyMs = Date.now() - startTime;

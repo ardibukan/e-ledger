@@ -1,6 +1,15 @@
 import * as XLSX from 'xlsx';
 import { AktaInput, BentukDokumen, MonthlyReportMetadata, MonthlyReportRow } from '../types';
-import { parseDateIdToIso } from './dateFormatter';
+import {
+  parseDateIdToIso,
+  sanitizeAndValidateDate,
+  parseExcelDateToIso,
+  parseExcelDateToId,
+  parseExcelTimeToFormat
+} from './dateFormatter';
+import { extractCellValue } from '../services/migrationService';
+
+export { parseExcelDateToIso, parseExcelDateToId, parseExcelTimeToFormat };
 
 export function parseExcelOrCsv(file: File): Promise<AktaInput[]> {
   return new Promise((resolve, reject) => {
@@ -16,44 +25,32 @@ export function parseExcelOrCsv(file: File): Promise<AktaInput[]> {
 
         const mapped: AktaInput[] = rawJson.map((row) => {
           // Normalize column headers
-          const rawTanggal = row['Tanggal Akta'] || row['tanggal_akta'] || row['tanggal'] || row['Tanggal'] || '';
-          let tanggal = '';
+          const rawTanggal = extractCellValue(
+            row,
+            'tanggal_akta',
+            'tanggal',
+            'tgl_akta',
+            'tgl',
+            'date'
+          );
+          const tanggal = parseExcelDateToIso(rawTanggal);
 
-          if (typeof rawTanggal === 'number') {
-            // Excel serial date number
-            const excelEpoch = new Date(1899, 11, 30);
-            const dateObj = new Date(excelEpoch.getTime() + rawTanggal * 86400000);
-            const yyyy = dateObj.getFullYear();
-            const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
-            const dd = String(dateObj.getDate()).padStart(2, '0');
-            tanggal = `${yyyy}-${mm}-${dd}`;
-          } else {
-            tanggal = parseDateIdToIso(String(rawTanggal).trim());
-          }
+          const rawJam = extractCellValue(
+            row,
+            'jam_akta',
+            'jam',
+            'waktu_akta',
+            'waktu',
+            'time'
+          );
+          const jam = parseExcelTimeToFormat(rawJam);
 
-          const rawJam = row['Jam Akta'] || row['jam_akta'] || row['jam'] || row['Jam'] || '';
-          let jam = '';
-
-          if (typeof rawJam === 'number') {
-            // Excel time decimal (fraction of day)
-            const totalMinutes = Math.round(rawJam * 24 * 60);
-            const h = Math.floor(totalMinutes / 60) % 24;
-            const m = totalMinutes % 60;
-            jam = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-          } else {
-            let s = String(rawJam).trim();
-            if (s.includes(':')) {
-              const parts = s.split(':');
-              jam = `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
-            } else if (s.length === 4 && !s.includes(':')) {
-              jam = `${s.slice(0, 2)}:${s.slice(2)}`;
-            } else {
-              jam = s;
-            }
-          }
-
-          const nama = String(row['Nama Akta'] || row['nama_akta'] || row['judul'] || '').trim();
-          let jenis = String(row['Jenis Akta'] || row['jenis_akta'] || row['kategori'] || '').trim();
+          const nama = String(
+            extractCellValue(row, 'nama_akta', 'judul_akta', 'nama', 'judul', 'judulakta') ?? ''
+          ).trim();
+          let jenis = String(
+            extractCellValue(row, 'jenis_akta', 'kategori', 'jenis') ?? ''
+          ).trim();
           if (!jenis) {
             // Auto-classify from nama akta keywords
             const lowerNama = nama.toLowerCase();
@@ -161,5 +158,5 @@ export function exportReportToExcel(metadata: MonthlyReportMetadata, rows: Month
   const ws = XLSX.utils.aoa_to_sheet([...headerInfo, tableHeaders, ...tableData]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, `Rekap_${metadata.periodeBulanTahun.replace(' ', '_')}`);
-  XLSX.writeFile(wb, `Laporan_Repertorium_${metadata.periodeBulanTahun.replace(' ', '_')}.xlsx`);
+  XLSX.writeFile(wb, `Laporan_Notaris_${metadata.periodeBulanTahun.replace(' ', '_')}.xlsx`);
 }

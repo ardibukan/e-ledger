@@ -4,6 +4,7 @@ import { Topbar } from './Topbar';
 import { SupabaseConfigModal } from '../../features/database/SupabaseConfigModal';
 import { SqlScriptModal } from '../../features/database/SqlScriptModal';
 import { ConcurrencyTestModal } from '../../features/testing/ConcurrencyTestModal';
+import { AuthModal } from '../../features/auth/AuthModal';
 import { useSupabaseConfig } from '../../context/SupabaseConfigContext';
 
 interface MainLayoutProps {
@@ -34,7 +35,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors duration-150">
+    <div className="min-h-screen flex bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors duration-150">
       {/* Sidebar Navigation */}
       <Sidebar
         currentNav={currentNav}
@@ -75,6 +76,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
         isOpen={isTestModalOpen}
         onClose={() => setIsTestModalOpen(false)}
       />
+
+      {/* Supabase Auth Login & Register Modal */}
+      <AuthModal />
     </div>
   );
 };

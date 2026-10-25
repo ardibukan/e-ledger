@@ -3,6 +3,7 @@ export type UserRole = 'STAF_INPUT' | 'NOTARIS' | 'ADMIN';
 export interface UserProfile {
   id: string;
   email: string;
+  username?: string;
   name: string;
   role: UserRole;
   isActive: boolean;

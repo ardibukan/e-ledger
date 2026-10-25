@@ -6,10 +6,14 @@ import { DateMaskInput } from '../../components/ui/DateMaskInput';
 import { TimePicker24 } from '../../components/ui/TimePicker24';
 import { PartyBuilder, PartyItem, formatPartiesToLegalString } from './PartyBuilder';
 import { useAuth } from '../../context/AuthContext';
-import { recordSingleAkta, getLastCommittedDeed } from '../../services/aktaService';
-import { getStoredCounterRepertorium, getStoredMonthlyCounters } from '../../services/migrationService';
+import { recordSingleAkta, fetchAllDeeds } from '../../services/aktaService';
+import {
+  fetchTrueCounterRepertorium,
+  fetchTrueMonthlyCounters,
+  getStoredMonthlyCounters
+} from '../../services/migrationService';
 import { validateChronology, combineDateTime } from '../../utils/validationRules';
-import { formatDateIndo, formatDateIndoFull, formatDateTimeWIB, getTodayDateString, getPeriodeMonth } from '../../utils/dateFormatter';
+import { formatDateIndoFull, formatDateTimeWIB, getTodayDateString, getPeriodeMonth } from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import { Akta, BentukDokumen } from '../../types';
 import {
@@ -29,7 +33,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
   const [lastDeed, setLastDeed] = useState<Akta | null>(null);
   const [lastCommittedTimestamp, setLastCommittedTimestamp] = useState<string | null>(null);
   const [nextExpectedAktaNo, setNextExpectedAktaNo] = useState<number>(1);
-  const [nextExpectedRepNo, setNextExpectedRepNo] = useState<number>(1851);
+  const [nextExpectedRepNo, setNextExpectedRepNo] = useState<number>(1);
 
   // Form State: Date strictly defaults to today's date
   const [tanggal, setTanggal] = useState<string>(getTodayDateString());
@@ -46,20 +50,24 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     { id: 'party-2', primaryName: '', additionalMembers: [], hasQq: false, qq: '' }
   ]);
   const [paraPihak, setParaPihak] = useState<string>('');
-
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [successAkta, setSuccessAkta] = useState<Akta | null>(null);
 
-  const refreshLastCommitted = () => {
-    const counter = getStoredCounterRepertorium();
+  const refreshLastCommitted = async () => {
+    // SOT: Ambil counter langsung dari Supabase
+    const counter = await fetchTrueCounterRepertorium();
     setLastCommittedTimestamp(counter.last_waktu_akta);
-    const last = getLastCommittedDeed();
+
+    // Ambil akta terakhir langsung dari database
+    const deeds = await fetchAllDeeds();
+    const sorted = [...deeds].sort((a, b) => b.nomor_repertorium - a.nomor_repertorium);
+    const last = sorted[0] || null;
     setLastDeed(last);
 
     // Calculate expected next numbers
     setNextExpectedRepNo(counter.last_number + 1);
-    const monthly = getStoredMonthlyCounters();
+    const monthly = await fetchTrueMonthlyCounters();
     const curMonthKey = getPeriodeMonth(tanggal || getTodayDateString());
     setNextExpectedAktaNo((monthly[curMonthKey] || 0) + 1);
 
@@ -205,7 +213,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
 
       {/* Success Modal / Banner */}
       {successAkta && (
-        <div className="p-5 rounded-2xl border border-emerald-200 dark:border-emerald-800/80 bg-gradient-to-r from-emerald-50/90 to-teal-50/80 dark:from-emerald-950/40 dark:to-teal-950/30 text-emerald-950 dark:text-emerald-100 shadow-sm space-y-4 animate-in fade-in duration-200">
+        <div className="p-5 rounded-2xl border border-emerald-200 dark:border-emerald-800/80 bg-linear-to-r from-emerald-50/90 to-teal-50/80 dark:from-emerald-950/40 dark:to-teal-950/30 text-emerald-950 dark:text-emerald-100 shadow-sm space-y-4 animate-in fade-in duration-200">
           <div className="flex items-start gap-3.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
               <CheckCircle2 className="w-5 h-5" />
@@ -473,19 +481,19 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800/80 space-y-2 text-xs">
               <div className="flex justify-between items-baseline">
                 <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm">
-                  R-{lastDeed?.nomor_repertorium ?? 1850}
+                  {lastDeed ? `R-${lastDeed.nomor_repertorium}` : (nextExpectedRepNo > 1 ? `R-${nextExpectedRepNo - 1}` : 'Kosong (0)')}
                 </span>
                 <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                  No. {lastDeed?.nomor_akta ?? 84}
+                  {lastDeed ? `No. ${lastDeed.nomor_akta}` : (nextExpectedAktaNo > 1 ? `No. ${nextExpectedAktaNo - 1}` : 'Kosong (0)')}
                 </span>
               </div>
               <p className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                {lastDeed?.nama_akta || 'Akta Penutupan September 2026'}
+                {lastDeed?.nama_akta || 'Belum ada akta tercatat (Basis Data Kosong)'}
               </p>
               <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200/60 dark:border-slate-800">
                 <span>Waktu Committed:</span>
                 <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                  {lastCommittedTimestamp ? formatDateTimeWIB(lastCommittedTimestamp) : '2026-09-30 16:30 WIB'}
+                  {lastCommittedTimestamp ? formatDateTimeWIB(lastCommittedTimestamp) : 'Belum ada data'}
                 </span>
               </div>
             </div>

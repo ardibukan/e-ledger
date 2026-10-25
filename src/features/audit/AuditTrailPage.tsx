@@ -6,7 +6,7 @@ import { Modal } from '../../components/ui/Modal';
 import { useAuth } from '../../context/AuthContext';
 import { fetchAuditLogs } from '../../services/auditService';
 import { AuditLog, AuditAction } from '../../types';
-import { formatDateTimeWIB } from '../../utils/dateFormatter';
+import { formatDateTimeId } from '../../utils/dateFormatter';
 import {
   ShieldAlert,
   Search,
@@ -58,6 +58,7 @@ export const AuditTrailPage: React.FC = () => {
     INSERT: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800',
     UPDATE: 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800',
     CANCEL: 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800',
+    DELETE: 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300 border border-red-200/80 dark:border-red-800',
     BATCH_COMMIT: 'bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200/80 dark:border-purple-800',
     BATCH_REJECT: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800',
     ROLE_CHANGE: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
@@ -112,6 +113,7 @@ export const AuditTrailPage: React.FC = () => {
               { value: 'INSERT', label: 'INSERT (Akta Baru)' },
               { value: 'CANCEL', label: 'CANCEL (Pembatalan)' },
               { value: 'UPDATE', label: 'UPDATE (Koreksi Non-Nomor)' },
+              { value: 'DELETE', label: 'DELETE (Penghapusan Akta)' },
               { value: 'BATCH_COMMIT', label: 'BATCH_COMMIT' },
               { value: 'BATCH_REJECT', label: 'BATCH_REJECT' }
             ]}
@@ -125,7 +127,7 @@ export const AuditTrailPage: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
               <tr>
-                <th className="py-3 px-4 w-44">Waktu (WIB)</th>
+                <th className="py-3 px-4 w-52">Waktu (WIB)</th>
                 <th className="py-3 px-4 w-36">Aksi</th>
                 <th className="py-3 px-4 w-44">Aktor & Peran</th>
                 <th className="py-3 px-4">Identitas Record</th>
@@ -143,8 +145,8 @@ export const AuditTrailPage: React.FC = () => {
               ) : (
                 logs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300 tabular-nums">
-                      {formatDateTimeWIB(log.created_at)}
+                    <td className="py-3 px-4 text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap font-sans font-medium text-[11px]">
+                      {formatDateTimeId(log.created_at, false)}
                     </td>
                     <td className="py-3 px-4 font-sans font-bold">
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] inline-block font-bold tracking-wide ${actionBadgeColors[log.action]}`}>
@@ -190,7 +192,7 @@ export const AuditTrailPage: React.FC = () => {
           isOpen={Boolean(selectedLog)}
           onClose={() => setSelectedLog(null)}
           title={`Snapshot State Audit: ${selectedLog.action} · ${selectedLog.record_identifier || selectedLog.table_name}`}
-          description={`Direkam pada ${formatDateTimeWIB(selectedLog.created_at)} oleh ${selectedLog.actor_name} (${selectedLog.actor_role})`}
+          description={`Direkam pada ${formatDateTimeId(selectedLog.created_at, true)} oleh ${selectedLog.actor_name} (${selectedLog.actor_role})`}
           maxWidth="2xl"
         >
           <div className="space-y-4 text-xs">

@@ -18,6 +18,7 @@ export interface Akta {
   status: AktaStatus;
   alasan_pembatalan?: string | null;
   batch_id?: string | null;
+  test_run_id?: string | null;
   created_by: string;
   created_by_name?: string;
   cancelled_by?: string | null;

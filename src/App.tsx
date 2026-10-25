@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { SupabaseConfigProvider } from './context/SupabaseConfigContext';
 import { MainLayout } from './components/layout/MainLayout';
-import type { NavItemKey } from './components/layout/Sidebar';
+import { NavItemKey } from './components/layout/Sidebar';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { PencatatanAktaPage } from './features/pencatatan/PencatatanAktaPage';
 import { BatchPage } from './features/batch/BatchPage';
@@ -12,10 +12,11 @@ import { LaporanBulananPage } from './features/laporan/LaporanBulananPage';
 import { AuditTrailPage } from './features/audit/AuditTrailPage';
 import { MigrasiDataPage } from './features/migrasi/MigrasiDataPage';
 import { AnalitikPage } from './features/analitik/AnalitikPage';
-// import { AuthPages } from './components/layout/AuthPages';
+import { AuthPages } from './features/auth/AuthPages';
 
 function AppContent() {
   const [currentNav, setCurrentNav] = useState<NavItemKey>('dashboard');
+  const { isAuthenticated, isAuthPageOpen, closeAuthPage } = useAuth();
 
   // Keyboard navigation shortcuts
   useEffect(() => {
@@ -42,6 +43,21 @@ function AppContent() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  // Display the dedicated full-screen AuthPage if not authenticated or explicitly opened
+  if (!isAuthenticated || isAuthPageOpen) {
+    return (
+      <AuthPages
+        onAuthSuccess={() => {
+          closeAuthPage();
+        }}
+        onBackToApp={() => {
+          closeAuthPage();
+        }}
+        canBackToApp={isAuthenticated}
+      />
+    );
+  }
 
   return (
     <MainLayout currentNav={currentNav} onSelectNav={setCurrentNav}>

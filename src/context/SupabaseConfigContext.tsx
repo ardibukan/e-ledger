@@ -3,6 +3,7 @@ import {
   getSavedSupabaseConfig,
   saveSupabaseConfig,
   testSupabaseConnection,
+  purgeSupabaseCache,
   ConnectionTestResult
 } from '../core/supabase/client';
 
@@ -20,6 +21,7 @@ interface SupabaseConfigContextType {
   saveAndConnect: (url: string, anonKey: string) => Promise<boolean>;
   disconnect: () => void;
   testConnection: (url: string, anonKey: string) => Promise<ConnectionTestResult>;
+  purgeAndRefresh: () => Promise<void>;
 }
 
 const SupabaseConfigContext = createContext<SupabaseConfigContextType | undefined>(undefined);
@@ -91,6 +93,25 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
     return res;
   };
 
+  const purgeAndRefresh = async () => {
+    setStatus('connecting');
+    setStatusMessage('Membersihkan cache lokal dan menyinkronkan dengan environment...');
+    purgeSupabaseCache();
+    const fresh = getSavedSupabaseConfig();
+    setUrl(fresh.url);
+    setAnonKey(fresh.anonKey);
+    if (fresh.url && fresh.anonKey) {
+      const res = await testSupabaseConnection(fresh.url, fresh.anonKey);
+      setLastTestResult(res);
+      setStatus(res.success ? 'connected' : 'error');
+      setStatusMessage(res.message);
+    } else {
+      setLastTestResult(null);
+      setStatus('disconnected');
+      setStatusMessage('Cache lokal dibersihkan. Menggunakan penyimpanan lokal.');
+    }
+  };
+
   return (
     <SupabaseConfigContext.Provider
       value={{
@@ -104,7 +125,8 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
         closeConfigModal: () => setIsConfigModalOpen(false),
         saveAndConnect,
         disconnect,
-        testConnection
+        testConnection,
+        purgeAndRefresh
       }}
     >
       {children}

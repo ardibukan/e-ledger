@@ -1,14 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '../../components/ui/Button';
-import { Select } from '../../components/ui/Select';
 import { fetchAllDeeds } from '../../services/aktaService';
 import { generateOfficialReportPdf } from '../../services/exportService';
 import { exportReportToExcel } from '../../utils/excelParser';
-import { formatDateIndo } from '../../utils/dateFormatter';
+import { formatDateIndo, formatPeriodeNama, parseDateIdToIso, BULAN_INDO } from '../../utils/dateFormatter';
 import { formatSpelledPage } from '../../utils/spellNumber';
 import { NOTARY_OFFICE_CONFIG } from '../../core/config/constants';
 import { MonthlyReportMetadata, MonthlyReportRow, Akta } from '../../types';
 import { useAuth } from '../../context/AuthContext';
+import { getSupabaseClient } from '../../core/supabase/client';
 import {
   FileSpreadsheet,
   FileDown,
@@ -18,40 +18,171 @@ import {
   FileText,
   Building,
   UserCheck,
-  Scale
+  Scale,
+  RefreshCw,
+  Database,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
+  Layers
 } from 'lucide-react';
 
-export const LaporanBulananPage: React.FC = () => {
+export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = ({ onNavigateToCatat }) => {
   const { activeRole } = useAuth();
-  const [selectedMonth, setSelectedMonth] = useState<string>('2026-10');
+
+  // Scalable period selection state: Year & Month
+  const [selectedYear, setSelectedYear] = useState<string>('2026');
+  const [selectedMonthNum, setSelectedMonthNum] = useState<number>(10);
+  const selectedMonth = `${selectedYear}-${String(selectedMonthNum).padStart(2, '0')}`;
+
+  const [allDeeds, setAllDeeds] = useState<Akta[]>([]);
   const [deeds, setDeeds] = useState<Akta[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [lastSyncTime, setLastSyncTime] = useState<string>('');
+  const [isSupabaseActive, setIsSupabaseActive] = useState<boolean>(false);
+  const hasInitializedRef = useRef<boolean>(false);
 
-  const availableMonths = [
-    { value: '2026-10', label: 'Oktober 2026 (Periode Berjalan)' },
-    { value: '2026-09', label: 'September 2026 (Periode Migrasi Awal)' },
-    { value: '2026-11', label: 'November 2026' }
-  ];
+  // Load all deeds and filter by selectedMonth
+  const loadData = async (manualSync = false) => {
+    if (manualSync) {
+      setIsSyncing(true);
+    } else {
+      setIsLoading(true);
+    }
 
-  const monthNames: Record<string, string> = {
-    '2026-09': 'September 2026',
-    '2026-10': 'Oktober 2026',
-    '2026-11': 'November 2026'
+    try {
+      const client = getSupabaseClient();
+      setIsSupabaseActive(Boolean(client));
+
+      const data = await fetchAllDeeds();
+      setAllDeeds(data);
+
+      filterDeedsForMonth(data, selectedMonth);
+      setLastSyncTime(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    } catch (err) {
+      console.error('Error loading month report data:', err);
+    } finally {
+      setIsLoading(false);
+      setIsSyncing(false);
+    }
   };
 
-  const loadMonthData = async () => {
-    setIsLoading(true);
-    const all = await fetchAllDeeds();
-    const filtered = all
-      .filter(d => d.tanggal_akta.startsWith(selectedMonth))
+  const filterDeedsForMonth = (sourceDeeds: Akta[], monthStr: string) => {
+    if (!monthStr) {
+      setDeeds([]);
+      return;
+    }
+    const filtered = sourceDeeds
+      .filter(d => {
+        const iso = parseDateIdToIso(d.tanggal_akta);
+        const p1 = iso && iso.length >= 7 ? iso.substring(0, 7) : '';
+        const p2 = d.periode ? d.periode.substring(0, 7) : '';
+        return p1 === monthStr || p2 === monthStr;
+      })
       .sort((a, b) => a.nomor_repertorium - b.nomor_repertorium);
     setDeeds(filtered);
-    setIsLoading(false);
   };
 
   useEffect(() => {
-    loadMonthData();
-  }, [selectedMonth]);
+    loadData();
+  }, []);
+
+  // When selectedMonth changes, re-filter deeds
+  useEffect(() => {
+    if (selectedMonth && allDeeds.length > 0) {
+      filterDeedsForMonth(allDeeds, selectedMonth);
+    }
+  }, [selectedMonth, allDeeds]);
+
+  // Scalable aggregation by Year and Month from real database deeds
+  const { availableYears, yearStats, periodsWithData } = useMemo(() => {
+    const yearMap: Record<string, { total: number; months: Record<number, number> }> = {};
+    const periodMap: Record<string, number> = {};
+
+    allDeeds.forEach(d => {
+      const iso = parseDateIdToIso(d.tanggal_akta);
+      const pKey = iso && iso.length >= 7 ? iso.substring(0, 7) : (d.periode ? d.periode.substring(0, 7) : '');
+      if (pKey && /^\d{4}-\d{2}$/.test(pKey)) {
+        periodMap[pKey] = (periodMap[pKey] || 0) + 1;
+        const [yStr, mStr] = pKey.split('-');
+        const m = parseInt(mStr, 10);
+        if (!yearMap[yStr]) {
+          yearMap[yStr] = {
+            total: 0,
+            months: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0 }
+          };
+        }
+        yearMap[yStr].total += 1;
+        yearMap[yStr].months[m] = (yearMap[yStr].months[m] || 0) + 1;
+      }
+    });
+
+    // Ensure 2026 is present as default baseline year
+    const currentYearStr = '2026';
+    if (!yearMap[currentYearStr]) {
+      yearMap[currentYearStr] = {
+        total: 0,
+        months: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0 }
+      };
+    }
+
+    const availableYears = Object.keys(yearMap).sort((a, b) => b.localeCompare(a));
+    const periodsWithData = Object.keys(periodMap)
+      .sort((a, b) => b.localeCompare(a))
+      .map(pKey => ({
+        value: pKey,
+        label: `${formatPeriodeNama(pKey)} (${periodMap[pKey]} Akta Tercatat)`,
+        count: periodMap[pKey]
+      }));
+
+    return {
+      availableYears,
+      yearStats: yearMap,
+      periodsWithData
+    };
+  }, [allDeeds]);
+
+  // On first data load, automatically select the most recent period that has deeds
+  useEffect(() => {
+    if (periodsWithData.length > 0 && !hasInitializedRef.current) {
+      hasInitializedRef.current = true;
+      const latest = periodsWithData[0].value; // e.g. '2026-10' or '2026-12'
+      const [y, m] = latest.split('-');
+      setSelectedYear(y);
+      setSelectedMonthNum(parseInt(m, 10));
+    }
+  }, [periodsWithData]);
+
+  // Stepper controls for continuous sequential audit
+  const handlePrevMonth = () => {
+    if (selectedMonthNum > 1) {
+      setSelectedMonthNum(prev => prev - 1);
+    } else {
+      const prevYear = String(parseInt(selectedYear, 10) - 1);
+      setSelectedYear(prevYear);
+      setSelectedMonthNum(12);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (selectedMonthNum < 12) {
+      setSelectedMonthNum(prev => prev + 1);
+    } else {
+      const nextYear = String(parseInt(selectedYear, 10) + 1);
+      setSelectedYear(nextYear);
+      setSelectedMonthNum(1);
+    }
+  };
+
+  const handleQuickJump = (periodVal: string) => {
+    if (periodVal && periodVal.includes('-')) {
+      const [y, m] = periodVal.split('-');
+      setSelectedYear(y);
+      setSelectedMonthNum(parseInt(m, 10));
+    }
+  };
 
   const totalAkta = deeds.length;
   const totalAktif = deeds.filter(d => d.status === 'AKTIF').length;
@@ -62,7 +193,7 @@ export const LaporanBulananPage: React.FC = () => {
   const lastAkta = deeds.length > 0 ? deeds[deeds.length - 1].nomor_akta : 0;
 
   const metadata: MonthlyReportMetadata = {
-    periodeBulanTahun: monthNames[selectedMonth] || selectedMonth,
+    periodeBulanTahun: formatPeriodeNama(selectedMonth),
     periodeDate: `${selectedMonth}-01`,
     namaNotaris: NOTARY_OFFICE_CONFIG.fullName,
     jabatan: NOTARY_OFFICE_CONFIG.roleTitle,
@@ -95,30 +226,51 @@ export const LaporanBulananPage: React.FC = () => {
     exportReportToExcel(metadata, reportRows);
   };
 
+  const currentYearTotal = yearStats[selectedYear]?.total || 0;
+
   return (
     <div className="space-y-6 max-w-6xl">
       {/* Title & Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
-            Laporan Bulanan Repertorium (Kemenkumham)
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
+              Laporan Bulanan Repertorium (Kemenkumham)
+            </h2>
+            <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full flex items-center gap-1 border ${isSupabaseActive
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/60 dark:border-emerald-800/60'
+                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/60 dark:border-amber-800/60'
+              }`}>
+              <Database className="w-3 h-3" />
+              <span>{isSupabaseActive ? 'Supabase Live' : 'Penyimpanan Lokal'}</span>
+            </span>
+          </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Format resmi sesuai UUJN (Kata Pengantar, 5 Kolom Baku, Ejaan Halaman & Tanda Tangan Notaris di Halaman Terakhir).
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Button
-            size="md"
+            size="sm"
+            variant="outline"
+            onClick={() => loadData(true)}
+            isLoading={isSyncing}
+            icon={<RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />}
+            title="Segarkan data dari database Supabase"
+          >
+            Sinkronkan Data
+          </Button>
+          <Button
+            size="sm"
             variant="outline"
             onClick={handleDownloadExcel}
             icon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
           >
-            Unduh Excel (.xlsx)
+            Unduh Excel
           </Button>
           <Button
-            size="md"
+            size="sm"
             variant="gradient"
             onClick={handleDownloadPdf}
             icon={<FileDown className="w-4 h-4" />}
@@ -128,25 +280,154 @@ export const LaporanBulananPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Selector & Metric Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-            Pilih Periode Laporan:
-          </label>
-          <select
-            value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-          >
-            {availableMonths.map(m => (
-              <option key={m.value} value={m.value}>{m.label}</option>
-            ))}
-          </select>
+      {/* Scalable Multi-Tier Period Navigation Panel (Tahun & Grid 12 Bulan) */}
+      <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-4">
+        {/* Tier 1: Year Selector Tabs & Summary */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mr-1">
+              <Calendar className="w-3.5 h-3.5 text-sky-600" />
+              Tahun:
+            </span>
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 max-w-full">
+              {availableYears.map(yr => {
+                const yrTotal = yearStats[yr]?.total || 0;
+                const isYrActive = selectedYear === yr;
+                return (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => setSelectedYear(yr)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${isYrActive
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-sm ring-2 ring-slate-900/10 dark:ring-slate-100/20'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      }`}
+                  >
+                    <span>{yr}</span>
+                    <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded-md ${isYrActive
+                        ? 'bg-white/20 text-white dark:bg-slate-900/20 dark:text-slate-900'
+                        : yrTotal > 0
+                          ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-slate-200/60 dark:bg-slate-700 text-slate-400'
+                      }`}>
+                      {yrTotal} Akta
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 self-end sm:self-center">
+            {/* Quick Jumper Dropdown for Direct Access */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-slate-400 hidden md:inline">Lompat Cepat:</span>
+              <select
+                value={selectedMonth}
+                onChange={(e) => handleQuickJump(e.target.value)}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
+                title="Lompat langsung ke periode dengan data akta"
+              >
+                {periodsWithData.length === 0 ? (
+                  <option value="2026-10">Oktober 2026 (0 Akta)</option>
+                ) : (
+                  periodsWithData.map(p => (
+                    <option key={p.value} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
         </div>
 
+        {/* Tier 2: 12-Month Interactive Grid for Selected Year */}
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+              Pilih Bulan Laporan — Tahun {selectedYear} ({currentYearTotal} Total Akta)
+            </span>
+            <span className="text-[11px] font-mono text-slate-400">
+              {lastSyncTime ? `Sinkron: ${lastSyncTime}` : ''}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2">
+            {BULAN_INDO.map((namaBulan, idx) => {
+              const mNum = idx + 1;
+              const isSelected = selectedMonthNum === mNum;
+              const count = yearStats[selectedYear]?.months[mNum] || 0;
+              return (
+                <button
+                  key={mNum}
+                  type="button"
+                  onClick={() => setSelectedMonthNum(mNum)}
+                  className={`p-2.5 rounded-xl text-left border transition-all cursor-pointer flex flex-col justify-between min-h-[64px] ${isSelected
+                      ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 dark:border-sky-500 shadow-xs ring-2 ring-sky-500/25'
+                      : count > 0
+                        ? 'bg-white dark:bg-slate-900 border-emerald-300 dark:border-emerald-800 hover:border-emerald-500'
+                        : 'bg-slate-50/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                    }`}
+                >
+                  <span className={`text-xs ${isSelected
+                      ? 'text-sky-700 dark:text-sky-300 font-extrabold'
+                      : count > 0
+                        ? 'text-slate-900 dark:text-slate-100 font-bold'
+                        : 'text-slate-500 dark:text-slate-400 font-medium'
+                    }`}>
+                    {namaBulan}
+                  </span>
+
+                  <span className={`text-[10px] font-mono mt-1 font-semibold ${isSelected
+                      ? 'text-sky-700 dark:text-sky-300 font-bold'
+                      : count > 0
+                        ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                        : 'text-slate-400 dark:text-slate-600'
+                    }`}>
+                    {count > 0 ? `${count} Akta` : 'Nihil'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Tier 3: Sequential Auditor Stepper (1-Click Audit Navigation) */}
+        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={handlePrevMonth}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span>Bulan Sebelumnya</span>
+          </button>
+
+          <div className="text-center">
+            <span className="text-[11px] text-slate-400 uppercase font-semibold tracking-wider block">
+              Periode Aktif Terpilih:
+            </span>
+            <span className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-display">
+              {formatPeriodeNama(selectedMonth)} · <span className={totalAkta > 0 ? 'text-emerald-600 dark:text-emerald-400 font-mono' : 'text-slate-400 font-mono'}>{totalAkta} Akta</span>
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleNextMonth}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+          >
+            <span>Bulan Berikutnya</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Metric Cards for Active Month */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <span className="text-xs font-semibold text-slate-500">Volume Akta Periode</span>
+          <span className="text-xs font-semibold text-slate-500">Volume Akta ({formatPeriodeNama(selectedMonth)})</span>
           <p className="text-2xl font-extrabold font-display text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
             {totalAkta} Akta
           </p>
@@ -156,7 +437,7 @@ export const LaporanBulananPage: React.FC = () => {
         </div>
 
         <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <span className="text-xs font-semibold text-slate-500">Rentang Nomor Akta</span>
+          <span className="text-xs font-semibold text-slate-500">Rentang Nomor Akta Bulanan</span>
           <p className="text-xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
             {firstAkta > 0 ? `No. ${firstAkta} s/d ${lastAkta}` : 'Nihil'}
           </p>
@@ -233,8 +514,14 @@ export const LaporanBulananPage: React.FC = () => {
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono">
               {deeds.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-10 text-center text-slate-400 font-sans">
-                    Nihil pada periode ini.
+                  <td colSpan={5} className="py-12 px-6 text-center text-slate-400 font-sans">
+                    <FileText className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+                    <p className="font-semibold text-sm text-slate-600 dark:text-slate-400">
+                      Nihil / Belum Ada Akta Tercatat pada Bulan {metadata.periodeBulanTahun}
+                    </p>
+                    <p className="text-xs text-slate-400 max-w-md mx-auto mt-1 leading-relaxed">
+                      Sesuai ketentuan UUJN &amp; aturan sistem notaris (BR-01), saat akta pertama pada periode ini dicatat, sistem akan otomatis menetapkan <strong>Nomor Akta Bulanan mulai dari No. 1</strong>, sedangkan Nomor Repertorium akan terus melanjutkan urutan kumulatif tanpa terputus.
+                    </p>
                   </td>
                 </tr>
               ) : (

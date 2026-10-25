@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
-import { Input } from '../../components/ui/Input';
 import { AlertBanner } from '../../components/ui/AlertBanner';
 import { useSupabaseConfig } from '../../context/SupabaseConfigContext';
 import { ConnectionTestResult } from '../../core/supabase/client';
@@ -13,8 +12,11 @@ import {
   ExternalLink,
   Zap,
   Check,
-  AlertTriangle,
-  Server
+  Server,
+  Lock,
+  RefreshCw,
+  FileCode2,
+  RotateCcw
 } from 'lucide-react';
 
 interface SupabaseConfigModalProps {
@@ -34,85 +36,71 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
     status,
     statusMessage,
     lastTestResult,
-    saveAndConnect,
-    disconnect,
-    testConnection
+    testConnection,
+    purgeAndRefresh
   } = useSupabaseConfig();
 
-  const [inputUrl, setInputUrl] = useState(url);
-  const [inputKey, setInputKey] = useState(anonKey);
   const [isLoading, setIsLoading] = useState(false);
+  const [isPurging, setIsPurging] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(lastTestResult);
   const [localFeedback, setLocalFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Sync state when opened
   React.useEffect(() => {
     if (isOpen) {
-      setInputUrl(url);
-      setInputKey(anonKey);
       setTestResult(lastTestResult);
       setLocalFeedback(null);
     }
-  }, [isOpen, url, anonKey, lastTestResult]);
+  }, [isOpen, lastTestResult]);
 
-  const handleTestOnly = async () => {
-    if (!inputUrl.trim() || !inputKey.trim()) {
-      setLocalFeedback({
-        type: 'error',
-        message: 'Mohon isi Supabase Project URL dan Anon Public API Key terlebih dahulu.'
-      });
-      return;
-    }
-
+  const handleRunConnectionTest = async () => {
     setIsLoading(true);
     setLocalFeedback(null);
-    const res = await testConnection(inputUrl, inputKey);
-    setIsLoading(false);
-    setTestResult(res);
-
-    setLocalFeedback({
-      type: res.success ? 'success' : 'error',
-      message: res.message
-    });
+    try {
+      const res = await testConnection(url, anonKey);
+      setTestResult(res);
+      setLocalFeedback({
+        type: res.success ? 'success' : 'error',
+        message: res.message
+      });
+    } catch (err: any) {
+      setLocalFeedback({
+        type: 'error',
+        message: err?.message || 'Gagal menjalankan uji koneksi ke host Supabase.'
+      });
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleSave = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!inputUrl.trim() || !inputKey.trim()) {
-      setLocalFeedback({
-        type: 'error',
-        message: 'Mohon isi Project URL dan Anon Key.'
-      });
-      return;
-    }
-
-    setIsLoading(true);
+  const handlePurgeAndRefresh = async () => {
+    setIsPurging(true);
     setLocalFeedback(null);
-    const success = await saveAndConnect(inputUrl, inputKey);
-    setIsLoading(false);
-
-    if (success) {
+    try {
+      await purgeAndRefresh();
       setLocalFeedback({
         type: 'success',
-        message: 'Kredensial berhasil disimpan dan koneksi Supabase Cloud aktif!'
+        message: 'Cache database lokal berhasil dibersihkan! Dashboard kini tersinkronisasi penuh dengan environment VITE terbaru.'
       });
-      setTimeout(() => {
-        onClose();
-      }, 1000);
-    } else {
+    } catch (err: any) {
       setLocalFeedback({
         type: 'error',
-        message: 'Gagal terhubung ke host Supabase. Silakan periksa Project URL dan Anon Key.'
+        message: err?.message || 'Gagal membersihkan cache lokal.'
       });
+    } finally {
+      setIsPurging(false);
     }
   };
+
+  const maskedUrl = url ? url.replace(/^(https?:\/\/[^.]+).*/, '$1.supabase.co') : 'Belum Dikonfigurasi di Environment';
+  const hasKey = Boolean(anonKey);
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Konfigurasi Basis Data Supabase (PostgreSQL Cloud)"
-      description="Hubungkan aplikasi secara live ke Supabase untuk nomor akta, nomor repertorium R-, dan batch commit atomik."
+      title="Uji Koneksi Basis Data Supabase (PostgreSQL Cloud)"
+      description="Pemeriksaan status konektivitas, RLS, integritas 7 tabel inti, dan ketersediaan stored procedure."
       maxWidth="xl"
     >
       <div className="space-y-4">
@@ -140,40 +128,32 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
           </div>
         </div>
 
-        {/* Database setup instructions */}
-        <div className="p-3 bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/80 rounded-xl text-xs space-y-1.5 text-slate-700 dark:text-slate-300">
-          <p className="font-semibold text-sky-950 dark:text-sky-200 flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            Langkah Cepat Setup Supabase:
+        {/* Security Best-Practice Info (No manual URL/token inputs in UI) */}
+        <div className="p-3 rounded-xl border border-emerald-200/90 dark:border-emerald-800/80 bg-emerald-50/50 dark:bg-emerald-950/20 text-xs space-y-2">
+          <div className="flex items-center gap-2 font-semibold text-emerald-900 dark:text-emerald-300">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Konfigurasi Aman (Sesuai Best Practice Keamanan Data)</span>
+          </div>
+          <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed">
+            Kredensial URL &amp; Public Anon Key Supabase dikelola secara aman melalui environment variable (
+            <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 font-mono text-[10px]">.env / .env.example</code>
+            ). Tidak ada inputan teks token/kredensial pada antarmuka peramban untuk mencegah kebocoran data.
           </p>
-          <ol className="list-decimal pl-4 space-y-1 text-slate-600 dark:text-slate-400">
-            <li>
-              Buka proyek Supabase Anda di{' '}
-              <a
-                href="https://supabase.com/dashboard"
-                target="_blank"
-                rel="noreferrer"
-                className="text-sky-600 dark:text-sky-400 underline inline-flex items-center gap-0.5 font-medium"
-              >
-                supabase.com/dashboard <ExternalLink className="w-3 h-3" />
-              </a>
-            </li>
-            <li>
-              Jalankan skrip migrasi SQL lengkap pada menu <strong>SQL Editor</strong> di Supabase (wajib mencakup 7 tabel &amp; stored procedure).
-            </li>
-            <li>Salin Project URL dan Anon Public Key ke formulir di bawah.</li>
-          </ol>
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenSqlModal();
-              }}
-              className="text-xs font-semibold text-sky-700 dark:text-sky-300 hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              &rarr; Buka Skrip SQL Migrasi Lengkap (7 Tabel, RLS, &amp; catat_akta)
-            </button>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 font-mono text-[11px]">
+            <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+              <span className="block text-[10px] text-slate-400 uppercase font-sans font-semibold mb-0.5">Project Host URL:</span>
+              <span className="text-slate-800 dark:text-slate-200 font-medium truncate block">
+                {maskedUrl}
+              </span>
+            </div>
+            <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+              <span className="block text-[10px] text-slate-400 uppercase font-sans font-semibold mb-0.5">Anon Public Key:</span>
+              <span className="text-slate-800 dark:text-slate-200 font-medium flex items-center gap-1.5">
+                <Lock className="w-3 h-3 text-emerald-500" />
+                {hasKey ? 'Terkonfigurasi Aman (VITE_SUPABASE_ANON_KEY)' : 'Belum Dikonfigurasi'}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -194,7 +174,7 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
                   <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                 )}
                 <span>
-                  {testResult.success ? 'Hasil Uji Koneksi Live: Lolos Penuh' : 'Hasil Uji Koneksi Live: Ditemukan Masalah'}
+                  {testResult.success ? 'Hasil Uji Koneksi Live: Berhasil Terhubung' : 'Hasil Uji Koneksi Live: Ditemukan Kendala'}
                 </span>
               </div>
               {testResult.latencyMs !== undefined && (
@@ -206,11 +186,11 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
 
             <p className="leading-relaxed">{testResult.message}</p>
 
-            {/* Checklist of 7 tables */}
+            {/* Checklist of 8 tables */}
             {testResult.tables && testResult.tables.length > 0 && (
               <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
                 <span className="font-semibold text-[11px] block uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                  Pemeriksaan 7 Tabel Database:
+                  Pemeriksaan Tabel Database &amp; Skema:
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {testResult.tables.map((t) => (
@@ -223,9 +203,13 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
                         <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold">
                           <Check className="w-3 h-3" /> OK
                         </span>
+                      ) : t.exists && t.rlsSecured ? (
+                        <span className="text-amber-600 dark:text-amber-400 flex items-center gap-1 font-medium text-[10px]" title="Tabel aktif & diamankan RLS untuk user login">
+                          <ShieldCheck className="w-3 h-3" /> Terproteksi RLS
+                        </span>
                       ) : (
                         <span className="text-rose-600 dark:text-rose-400 font-bold">
-                          {!t.exists ? 'Tidak Ada' : 'Diblokir RLS'}
+                          {!t.exists ? 'Tidak Ada' : 'Akses Ditolak'}
                         </span>
                       )}
                     </div>
@@ -249,21 +233,6 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
                 {testResult.rpcAvailable ? '✓ Terpasang & Siap Eksekusi' : '✗ Belum Terpasang'}
               </span>
             </div>
-
-            {/* 1-Click Save if tested successfully */}
-            {testResult.success && status !== 'connected' && (
-              <div className="pt-2 border-t border-emerald-300 dark:border-emerald-800 flex justify-end">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => handleSave()}
-                  isLoading={isLoading}
-                  icon={<Zap className="w-3.5 h-3.5" />}
-                >
-                  Simpan &amp; Terapkan Koneksi Sekarang
-                </Button>
-              </div>
-            )}
           </div>
         )}
 
@@ -271,56 +240,52 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
           <AlertBanner type={localFeedback.type} message={localFeedback.message} />
         )}
 
-        {/* Credentials Form */}
-        <form onSubmit={handleSave} className="space-y-3">
-          <Input
-            label="Supabase Project URL"
-            placeholder="https://xyzcompany.supabase.co"
-            value={inputUrl}
-            onChange={(e) => setInputUrl(e.target.value)}
-            helperText="Temukan di Supabase: Project Settings &rarr; API &rarr; Project URL"
-            required
-          />
+        {/* Modal Actions */}
+        <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenSqlModal();
+            }}
+            className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileCode2 className="w-3.5 h-3.5" />
+            <span>Lihat Skrip SQL Migrasi (7 Tabel &amp; RLS)</span>
+          </button>
 
-          <Input
-            label="Supabase Anon Public API Key"
-            placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-            type="password"
-            value={inputKey}
-            onChange={(e) => setInputKey(e.target.value)}
-            helperText="Temukan di Supabase: Project Settings &rarr; API &rarr; Project API Keys (anon public)"
-            required
-          />
-
-          <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
-            <div>
-              {status === 'connected' && (
-                <button
-                  type="button"
-                  onClick={disconnect}
-                  className="text-xs text-rose-600 hover:text-rose-700 font-medium cursor-pointer"
-                >
-                  Putus Sambungan
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleTestOnly}
-                isLoading={isLoading}
-                icon={<Server className="w-3.5 h-3.5" />}
-              >
-                Uji Koneksi
-              </Button>
-              <Button type="submit" variant="primary" size="sm" isLoading={isLoading}>
-                Simpan &amp; Sambungkan
-              </Button>
-            </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handlePurgeAndRefresh}
+              isLoading={isPurging}
+              icon={<RotateCcw className={`w-3.5 h-3.5 ${isPurging ? 'animate-spin' : ''}`} />}
+              title="Bersihkan cache lokal dan muat ulang kredensial environment (.env / secrets)"
+            >
+              Sinkronkan &amp; Bersihkan Cache
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onClose}
+            >
+              Tutup
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={handleRunConnectionTest}
+              isLoading={isLoading}
+              icon={<RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
+            >
+              Uji Koneksi Supabase Sekarang
+            </Button>
           </div>
-        </form>
+        </div>
       </div>
     </Modal>
   );

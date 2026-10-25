@@ -49,18 +49,33 @@ export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[
 
       const { data, error } = await query;
       if (!error && data) {
-        deeds = data as Akta[];
+        deeds = (data as any[]).map((d) => ({
+          ...d,
+          jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
+          waktu_akta: d.waktu_akta
+            ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
+            : `${d.tanggal_akta}T${d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'}`
+        })) as Akta[];
         if (!filter || Object.keys(filter).length === 0) {
           saveStoredDeeds(deeds);
         }
       } else {
-        deeds = getStoredDeeds();
+        deeds = getStoredDeeds().map((d) => ({
+          ...d,
+          jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'
+        }));
       }
     } catch {
-      deeds = getStoredDeeds();
+      deeds = getStoredDeeds().map((d) => ({
+        ...d,
+        jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'
+      }));
     }
   } else {
-    deeds = getStoredDeeds();
+    deeds = getStoredDeeds().map((d) => ({
+      ...d,
+      jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'
+    }));
   }
 
   // Filter in memory for local responsiveness & fallback
@@ -191,6 +206,14 @@ export async function recordSingleAkta(
         errorCode: 'E-SUPABASE-FAIL'
       };
     }
+  } else {
+    // Single Source of Truth (SOT) Enforcement:
+    // User explicitly mandated: Block numbering transactions until Supabase is validly connected
+    return {
+      success: false,
+      error: 'Transaksi penomoran diblokir: Supabase belum terhubung. Sebagai Single Source of Truth (SOT), penomoran wajib dialokasikan langsung melalui PostgreSQL untuk mencegah race condition. Harap sambungkan Supabase terlebih dahulu di bilah status Basis Data.',
+      errorCode: 'E-SOT-BLOCKED'
+    };
   }
 
   // Local Transactional Engine (Accurately mirrors PostgreSQL Stored Procedure catat_akta)
@@ -280,8 +303,8 @@ export async function cancelAkta(
   actorName: string,
   actorRole: UserRole
 ): Promise<{ success: boolean; error?: string }> {
-  if (actorRole !== 'NOTARIS') {
-    return { success: false, error: 'Akses ditolak: Hanya Pejabat Notaris yang berwenang membatalkan akta resmi (FR-10).' };
+  if (actorRole !== 'NOTARIS' && actorRole !== 'ADMIN') {
+    return { success: false, error: 'Akses ditolak: Hanya Pejabat Notaris atau Administrator yang berwenang membatalkan akta resmi (FR-10).' };
   }
 
   if (!reason || !reason.trim()) {
@@ -290,51 +313,128 @@ export async function cancelAkta(
 
   const deeds = getStoredDeeds();
   const targetIndex = deeds.findIndex(d => d.id === aktaId);
-  if (targetIndex === -1) {
-    return { success: false, error: 'Data akta tidak ditemukan.' };
-  }
+  const target = targetIndex !== -1 ? deeds[targetIndex] : null;
 
-  const target = deeds[targetIndex];
-  if (target.status === 'BATAL') {
+  if (target && target.status === 'BATAL') {
     return { success: false, error: 'Akta ini sudah dibatalkan sebelumnya.' };
   }
 
-  const beforeState = { ...target };
-  const updated: Akta = {
-    ...target,
-    status: 'BATAL',
-    alasan_pembatalan: reason.trim(),
-    cancelled_by: `user-${actorRole.toLowerCase()}`,
-    cancelled_by_name: actorName,
-    updated_at: new Date().toISOString()
-  };
+  // Sinkronisasi ke Supabase menggunakan Stored Function / RPC (SECURITY DEFINER)
+  // Memungkinkan pembatalan akta secara aman saat tabel akta dibatasi hanya SELECT
+  // Menggunakan skema aman berbasis auth.jwt() tanpa passing parameter aktor dari klien
+  const client = getSupabaseClient();
+  if (client) {
+    try {
+      const rpcPayload = {
+        p_id: aktaId,
+        p_alasan: reason.trim()
+      };
 
-  deeds[targetIndex] = updated;
-  saveStoredDeeds(deeds);
+      let rpcSuccess = false;
+      let lastErrorMessage = '';
 
-  // Record audit log
-  saveAuditLog(
-    actorName,
-    actorRole,
-    'CANCEL',
-    'akta',
-    updated.id,
-    `Akta No. ${updated.nomor_akta} / R-${updated.nomor_repertorium}`,
-    beforeState,
-    {
+      // 1. Panggil RPC batalkan_akta (skema JWT: p_id dan p_alasan)
+      const { data, error: rpcError } = await client.rpc('batalkan_akta', rpcPayload);
+
+      if (!rpcError) {
+        rpcSuccess = true;
+      } else {
+        lastErrorMessage = rpcError.message;
+
+        // Coba alias cancel_akta jika fungsi batalkan_akta belum ada
+        if (rpcError.message.includes('schema cache') || rpcError.message.includes('does not exist')) {
+          const { error: aliasErr } = await client.rpc('cancel_akta', rpcPayload);
+          if (!aliasErr) {
+            rpcSuccess = true;
+          } else {
+            // Coba payload dengan legacy parameter jika versi fungsi lama terpasang
+            const legacyPayload = {
+              p_id: aktaId,
+              p_alasan: reason.trim(),
+              p_actor_name: actorName,
+              p_actor_role: actorRole
+            };
+            const { error: legacyErr } = await client.rpc('batalkan_akta', legacyPayload);
+            if (!legacyErr) {
+              rpcSuccess = true;
+            }
+          }
+        }
+      }
+
+      if (!rpcSuccess) {
+        // Diagnosis pesan error yang informatif
+        const isSchemaCacheError =
+          lastErrorMessage.toLowerCase().includes('schema cache') ||
+          lastErrorMessage.toLowerCase().includes('pgrst202');
+
+        if (isSchemaCacheError) {
+          return {
+            success: false,
+            error: `Fungsi "public.batalkan_akta" belum terdeteksi di cache Supabase (PGRST202). Solusi: Jalankan "GRANT EXECUTE ON FUNCTION public.batalkan_akta TO anon, authenticated, service_role;" dan "NOTIFY pgrst, 'reload schema';" pada SQL Editor Supabase.`
+          };
+        }
+
+        return {
+          success: false,
+          error: `Database menolak pembatalan akta: ${lastErrorMessage}`
+        };
+      }
+
+      // Sinkronisasi status ke tabel repertorium jika ada
+      try {
+        await client.from('repertorium').update({ status: 'BATAL' }).eq('akta_id', aktaId);
+      } catch {
+        // Abaikan jika tabel repertorium dihandle langsung oleh trigger / fungsi database
+      }
+    } catch (err: any) {
+      console.error('Exception saat membatalkan akta:', err);
+      return {
+        success: false,
+        error: `Kesalahan jaringan saat membatalkan akta: ${err?.message || 'Database tidak merespons.'}`
+      };
+    }
+  }
+
+  // Sinkronisasi ke local storage mirror HANYA setelah database berhasil
+  if (target && targetIndex !== -1) {
+    const beforeState = { ...target };
+    const updated: Akta = {
+      ...target,
       status: 'BATAL',
       alasan_pembatalan: reason.trim(),
-      cancelled_by_name: actorName
-    }
-  );
+      cancelled_by_name: actorName,
+      updated_at: new Date().toISOString()
+    };
+
+    deeds[targetIndex] = updated;
+    saveStoredDeeds(deeds);
+
+    // Record audit log
+    saveAuditLog(
+      actorName,
+      actorRole,
+      'CANCEL',
+      'akta',
+      updated.id,
+      `Akta No. ${updated.nomor_akta} / R-${updated.nomor_repertorium}`,
+      beforeState,
+      {
+        status: 'BATAL',
+        alasan_pembatalan: reason.trim(),
+        cancelled_by_name: actorName
+      }
+    );
+  }
 
   return { success: true };
 }
 
 /**
  * Non-numbering field correction (FR-07, BR-15)
- * Staf input can only edit their own deed; Notaris can edit all.
+ * Notaris and Admin have full edit rights. Staf Input can edit their own deeds.
  * Number, repertorium, date, and time cannot be modified!
+ * Menggunakan PostgreSQL Stored Function koreksi_akta (SECURITY DEFINER)
  */
 export async function correctAkta(
   aktaId: string,
@@ -344,61 +444,239 @@ export async function correctAkta(
     para_pihak?: string;
     sifat_akta?: string;
     bentuk_dokumen?: BentukDokumen;
+    status?: 'AKTIF' | 'BATAL';
   },
   actorName: string,
   actorRole: UserRole
 ): Promise<{ success: boolean; error?: string }> {
-  if (actorRole === 'ADMIN') {
-    return { success: false, error: 'Admin tidak berwenang mengoreksi data akta (BR-16).' };
+  const deeds = getStoredDeeds();
+  const targetIndex = deeds.findIndex(d => d.id === aktaId);
+  const target = targetIndex !== -1 ? deeds[targetIndex] : null;
+
+  // RBAC check: Staf Input can only edit deeds they created
+  if (actorRole === 'STAF_INPUT' && target) {
+    if (target.created_by_name && target.created_by_name !== actorName) {
+      return { 
+        success: false, 
+        error: `Akses ditolak: Staf Input hanya dapat mengoreksi data pada akta miliknya sendiri. Akta ini dibuat oleh ${target.created_by_name}.` 
+      };
+    }
+  }
+
+  // Sinkronisasi perubahan ke Supabase menggunakan Stored Function / RPC koreksi_akta (SECURITY DEFINER)
+  // Memungkinkan pengeditan data akta secara aman meskipun tabel akta dibatasi hanya SELECT
+  const client = getSupabaseClient();
+  if (client) {
+    try {
+      const namaVal = (updates.nama_akta !== undefined ? updates.nama_akta : (target?.nama_akta ?? '')).trim();
+      const jenisVal = updates.jenis_akta || target?.jenis_akta || 'Lainnya / Umum';
+      const pihakVal = (updates.para_pihak !== undefined ? updates.para_pihak : (target?.para_pihak ?? '')).trim();
+      const sifatVal = (updates.sifat_akta !== undefined ? updates.sifat_akta : (target?.sifat_akta || namaVal)).trim();
+      const bentukVal = updates.bentuk_dokumen || target?.bentuk_dokumen || 'Minuta';
+      const statusVal = updates.status || target?.status || 'AKTIF';
+
+      const rpcPayload = {
+        p_id: aktaId,
+        p_nama_akta: namaVal,
+        p_jenis_akta: jenisVal,
+        p_para_pihak: pihakVal,
+        p_sifat_akta: sifatVal,
+        p_bentuk_dokumen: bentukVal,
+        p_status: statusVal,
+      };
+
+      let rpcSuccess = false;
+      let lastErrorMessage = '';
+
+      // 1. Panggil RPC utama: koreksi_akta (skema JWT modern: identitas aktor diambil otomatis dari auth.jwt())
+      const { data, error: rpcError } = await client.rpc('koreksi_akta', rpcPayload);
+
+      if (!rpcError) {
+        rpcSuccess = true;
+      } else {
+        lastErrorMessage = rpcError.message;
+
+        // Coba alias update_akta jika database memakai nama fungsi alternatif
+        if (rpcError.message.includes('schema cache') || rpcError.message.includes('does not exist')) {
+          const { error: aliasErr } = await client.rpc('update_akta', rpcPayload);
+          if (!aliasErr) {
+            rpcSuccess = true;
+          } else {
+            // Coba payload legacy jika ada fungsi versi lama yang membutuhkan p_actor_name
+            const legacyPayload = {
+              ...rpcPayload,
+              p_actor_name: actorName,
+              p_actor_role: actorRole
+            };
+            const { error: legacyErr } = await client.rpc('koreksi_akta', legacyPayload);
+            if (!legacyErr) {
+              rpcSuccess = true;
+            }
+          }
+        }
+      }
+
+      if (!rpcSuccess) {
+        const isSchemaCacheError =
+          lastErrorMessage.toLowerCase().includes('schema cache') ||
+          lastErrorMessage.toLowerCase().includes('pgrst202');
+
+        if (isSchemaCacheError) {
+          return {
+            success: false,
+            error: `Fungsi "public.koreksi_akta" belum terdeteksi di cache PostgREST Supabase (PGRST202). Solusi: Jalankan "GRANT EXECUTE ON FUNCTION public.koreksi_akta TO anon, authenticated, service_role;" dan "NOTIFY pgrst, 'reload schema';" pada SQL Editor Supabase.`
+          };
+        }
+
+        return {
+          success: false,
+          error: `Database menolak koreksi akta: ${lastErrorMessage}`
+        };
+      }
+
+      // Sinkronisasi juga ke tabel repertorium jika ada perubahan terkait
+      try {
+        const repPayload: Record<string, any> = {};
+        if (updates.nama_akta !== undefined) repPayload.nama_akta = updates.nama_akta.trim();
+        if (updates.para_pihak !== undefined) repPayload.para_pihak = updates.para_pihak.trim();
+        if (updates.status !== undefined) repPayload.status = updates.status;
+        if (Object.keys(repPayload).length > 0) {
+          await client.from('repertorium').update(repPayload).eq('akta_id', aktaId);
+        }
+      } catch {
+        // abaikan
+      }
+    } catch (err: any) {
+      console.error('Exception saat update akta ke Supabase:', err);
+      return {
+        success: false,
+        error: `Kesalahan jaringan saat memperbarui Supabase: ${err?.message || 'Gagal menghubungi database.'}`
+      };
+    }
+  }
+
+  // Sinkronisasi ke local storage mirror HANYA setelah database berhasil
+  if (target && targetIndex !== -1) {
+    const beforeState = { ...target };
+    const updated: Akta = {
+      ...target,
+      nama_akta: updates.nama_akta !== undefined ? updates.nama_akta.trim() : target.nama_akta,
+      jenis_akta: updates.jenis_akta || target.jenis_akta,
+      para_pihak: updates.para_pihak !== undefined ? updates.para_pihak.trim() : target.para_pihak,
+      sifat_akta: updates.sifat_akta !== undefined ? updates.sifat_akta.trim() : target.sifat_akta,
+      bentuk_dokumen: updates.bentuk_dokumen || target.bentuk_dokumen,
+      status: updates.status || target.status,
+      updated_at: new Date().toISOString()
+    };
+
+    deeds[targetIndex] = updated;
+    saveStoredDeeds(deeds);
+
+    // Record audit log
+    saveAuditLog(
+      actorName,
+      actorRole,
+      'UPDATE',
+      'akta',
+      updated.id,
+      `Akta No. ${updated.nomor_akta} / R-${updated.nomor_repertorium}`,
+      beforeState,
+      updates
+    );
+  }
+
+  return { success: true };
+}
+
+/**
+ * Penghapusan akta dari Buku Repertorium (Admin & Notaris)
+ * Menghapus data dari Supabase (jika terhubung), membersihkan dari local storage mirror,
+ * dan mencatat ke immutable audit logs.
+ */
+export async function deleteAkta(
+  aktaId: string,
+  actorName: string,
+  actorRole: UserRole,
+  deleteReason?: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  if (actorRole !== 'ADMIN' && actorRole !== 'NOTARIS') {
+    return {
+      success: false,
+      error: 'Akses ditolak: Hanya Administrator atau Notaris yang memiliki wewenang untuk menghapus akta.'
+    };
   }
 
   const deeds = getStoredDeeds();
   const targetIndex = deeds.findIndex(d => d.id === aktaId);
   if (targetIndex === -1) {
-    return { success: false, error: 'Data akta tidak ditemukan.' };
+    return { success: false, error: 'Data akta tidak ditemukan pada sistem.' };
   }
 
   const target = deeds[targetIndex];
+  const beforeState = { ...target };
 
-  // RBAC check: Staf Input can only edit deeds they created
-  if (actorRole === 'STAF_INPUT') {
-    if (target.created_by_name && target.created_by_name !== actorName) {
-      return { 
-        success: false, 
-        error: `Akses ditolak: Staf Input hanya dapat mengoreksi data pada akta miliknya sendiri (BR-16). Akta ini dibuat oleh ${target.created_by_name}.` 
+  // 1. Hapus dari Supabase jika terhubung
+  const client = getSupabaseClient();
+  if (client) {
+    try {
+      const { data, error: dbError } = await client
+        .from('akta')
+        .delete()
+        .eq('id', aktaId)
+        .select();
+
+      if (dbError) {
+        console.error('Supabase delete error:', dbError);
+        return {
+          success: false,
+          error: `Supabase menolak penghapusan akta: ${dbError.message} (Kode: ${dbError.code || 'DB_ERROR'}).`
+        };
+      }
+
+      if (!data || data.length === 0) {
+        return {
+          success: false,
+          error: 'Penghapusan tidak berpengaruh pada database Supabase (0 baris terhapus). Kemungkinan diblokir oleh trigger atau kebijakan RLS.'
+        };
+      }
+
+      // Hapus dari tabel repertorium jika ada korelasi
+      try {
+        await client.from('repertorium').delete().eq('id', aktaId);
+      } catch {
+        // abaikan jika tidak ada tabel terpisah
+      }
+    } catch (err: any) {
+      return {
+        success: false,
+        error: `Kesalahan koneksi saat menghapus akta: ${err?.message || 'Gagal berkomunikasi dengan basis data.'}`
       };
     }
   }
 
-  if (target.status === 'BATAL') {
-    return { success: false, error: 'Akta yang berstatus BATAL tidak dapat dikoreksi.' };
-  }
+  // 2. Hapus dari local storage mirror
+  const updatedDeeds = deeds.filter(d => d.id !== aktaId);
+  saveStoredDeeds(updatedDeeds);
 
-  const beforeState = { ...target };
-  const updated: Akta = {
-    ...target,
-    nama_akta: updates.nama_akta?.trim() || target.nama_akta,
-    jenis_akta: updates.jenis_akta || target.jenis_akta,
-    para_pihak: updates.para_pihak?.trim() || target.para_pihak,
-    sifat_akta: updates.sifat_akta?.trim() || target.sifat_akta,
-    bentuk_dokumen: updates.bentuk_dokumen || target.bentuk_dokumen,
-    updated_at: new Date().toISOString()
-  };
-
-  deeds[targetIndex] = updated;
-  saveStoredDeeds(deeds);
-
-  // Record audit log
+  // 3. Catat ke Audit Trail (Append-only)
   saveAuditLog(
     actorName,
     actorRole,
-    'UPDATE',
+    'DELETE',
     'akta',
-    updated.id,
-    `Akta No. ${updated.nomor_akta} / R-${updated.nomor_repertorium}`,
+    target.id,
+    `Akta No. ${target.nomor_akta} / R-${target.nomor_repertorium}`,
     beforeState,
-    updates
+    {
+      deleted_at: new Date().toISOString(),
+      deleted_by_name: actorName,
+      deleted_by_role: actorRole,
+      alasan_penghapusan: deleteReason || 'Dihapus dari Buku Repertorium'
+    }
   );
 
-  return { success: true };
+  return {
+    success: true,
+    message: `Akta No. ${target.nomor_akta} (R-${target.nomor_repertorium}) "${target.nama_akta}" berhasil dihapus dari Buku Repertorium.`
+  };
 }

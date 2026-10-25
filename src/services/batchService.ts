@@ -4,6 +4,7 @@ import { getPeriodeMonth } from '../utils/dateFormatter';
 import { saveAuditLog } from './auditService';
 import { getSupabaseClient } from '../core/supabase/client';
 import { generateUUID } from '../utils/uuid';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   getStoredDeeds,
   saveStoredDeeds,
@@ -37,7 +38,8 @@ export function createBatchStaging(
   filename: string,
   rawRows: AktaInput[],
   actorName: string,
-  actorRole: UserRole
+  actorRole: UserRole,
+  testRunId?: string
 ): {
   batchLog: BatchLog;
   stagingRows: BatchStagingRow[];
@@ -78,6 +80,7 @@ export function createBatchStaging(
     valid_records: validCount,
     invalid_records: invalidCount,
     status: validation.isAllValid ? 'VALIDATED' : 'STAGED',
+    test_run_id: testRunId || null,
     error_summary: validation.isAllValid
       ? null
       : {
@@ -109,6 +112,49 @@ export function createBatchStaging(
 }
 
 /**
+ * Menyimpan data staging batch_logs dan baris batch_staging secara fisik ke Supabase PostgreSQL
+ */
+export async function stageBatchToSupabase(
+  client: SupabaseClient,
+  batchLog: BatchLog,
+  stagingRows: BatchStagingRow[]
+): Promise<void> {
+  // 1. Simpan header batch_logs
+  const { error: batchErr } = await client.from('batch_logs').upsert({
+    id: batchLog.id,
+    batch_code: batchLog.batch_code,
+    filename: batchLog.filename,
+    total_records: batchLog.total_records,
+    valid_records: batchLog.valid_records,
+    invalid_records: batchLog.invalid_records,
+    status: batchLog.status,
+    error_summary: batchLog.error_summary || null,
+    test_run_id: batchLog.test_run_id || null,
+    uploaded_by_name: batchLog.uploaded_by_name || 'System',
+    uploaded_at: batchLog.uploaded_at
+  });
+  if (batchErr && batchErr.code !== '23505') {
+    console.warn('stageBatchToSupabase batch_logs notice:', batchErr.message);
+  }
+
+  // 2. Simpan setiap baris batch_staging
+  if (stagingRows.length > 0) {
+    const rowsToInsert = stagingRows.map((r) => ({
+      id: r.id,
+      batch_id: batchLog.id,
+      row_no: r.row_no,
+      data: r.data,
+      validation_status: r.validation_status,
+      validation_message: r.validation_message || null
+    }));
+    const { error: stagingErr } = await client.from('batch_staging').upsert(rowsToInsert);
+    if (stagingErr) {
+      console.warn('stageBatchToSupabase batch_staging notice:', stagingErr.message);
+    }
+  }
+}
+
+/**
  * Stage 3: Atomic Commit (FR-06, BR-08)
  * All-or-nothing: if 1 row has validation violation, entire batch is rejected
  * without partial commit to ledger or counter increments.
@@ -117,10 +163,30 @@ export async function commitBatch(
   batchLog: BatchLog,
   stagingRows: BatchStagingRow[],
   actorName: string,
-  actorRole: UserRole
+  actorRole: UserRole,
+  clientOverride?: SupabaseClient
 ): Promise<BatchCommitResult> {
+  const client = clientOverride || getSupabaseClient();
+
   // Pre-condition: check quota (BR-15 max 20 akta per batch)
   if (stagingRows.length > 20) {
+    if (client) {
+      await client.from('batch_logs').upsert({
+        id: batchLog.id,
+        batch_code: batchLog.batch_code,
+        filename: batchLog.filename,
+        total_records: stagingRows.length,
+        valid_records: 0,
+        invalid_records: stagingRows.length,
+        status: 'REJECTED',
+        test_run_id: batchLog.test_run_id || null,
+        error_summary: {
+          error: 'Kuota melebihi batas maksimal 20 akta per batch (BR-15).'
+        },
+        uploaded_by_name: actorName,
+        uploaded_at: batchLog.uploaded_at || new Date().toISOString()
+      });
+    }
     return {
       success: false,
       batch_id: batchLog.id,
@@ -138,6 +204,30 @@ export async function commitBatch(
       l.id === batchLog.id ? { ...l, status: 'REJECTED' as const } : l
     );
     saveStoredBatchLogs(updatedLogs);
+
+    if (client) {
+      await client.from('batch_logs').upsert({
+        id: batchLog.id,
+        batch_code: batchLog.batch_code,
+        filename: batchLog.filename,
+        total_records: stagingRows.length,
+        valid_records: stagingRows.filter((r) => r.validation_status === 'VALID').length,
+        invalid_records: stagingRows.filter((r) => r.validation_status === 'INVALID').length,
+        status: 'REJECTED',
+        test_run_id: batchLog.test_run_id || null,
+        error_summary: {
+          invalidCount: stagingRows.filter((r) => r.validation_status === 'INVALID').length,
+          errors: stagingRows
+            .filter((r) => r.validation_status === 'INVALID')
+            .map((r) => ({
+              row_no: r.row_no,
+              message: r.validation_message || 'Data tidak valid'
+            }))
+        },
+        uploaded_by_name: actorName,
+        uploaded_at: batchLog.uploaded_at || new Date().toISOString()
+      });
+    }
 
     saveAuditLog(
       actorName,
@@ -167,13 +257,11 @@ export async function commitBatch(
     return timeA - timeB;
   });
 
-  const client = getSupabaseClient();
-
   // === SUPABASE ACTIVE PERSISTENCE ===
   if (client) {
     try {
       // 1. Simpan header batch_logs ke Supabase
-      const { error: batchInsertErr } = await client.from('batch_logs').insert({
+      const { error: batchInsertErr } = await client.from('batch_logs').upsert({
         id: batchLog.id,
         batch_code: batchLog.batch_code,
         filename: batchLog.filename,
@@ -181,8 +269,9 @@ export async function commitBatch(
         valid_records: sortedStaging.length,
         invalid_records: 0,
         status: 'STAGED',
+        test_run_id: batchLog.test_run_id || null,
         uploaded_by_name: actorName,
-        uploaded_at: new Date().toISOString()
+        uploaded_at: batchLog.uploaded_at || new Date().toISOString()
       });
 
       if (batchInsertErr && batchInsertErr.code !== '23505') {
@@ -208,6 +297,17 @@ export async function commitBatch(
         };
       }
 
+      // Pastikan baris batch_staging tersimpan di database
+      const stagingToUpsert = sortedStaging.map((r) => ({
+        id: r.id,
+        batch_id: batchLog.id,
+        row_no: r.row_no,
+        data: r.data,
+        validation_status: r.validation_status,
+        validation_message: r.validation_message || null
+      }));
+      await client.from('batch_staging').upsert(stagingToUpsert);
+
       // 2. Commit setiap baris secara berurutan melalui stored procedure atomik catat_akta di Supabase
       const committedSupabaseDeeds: Akta[] = [];
       let firstRep = 0;
@@ -219,7 +319,9 @@ export async function commitBatch(
         const item = sortedStaging[i];
         const data = item.data;
 
-        const { data: rpcRows, error: rpcErr } = await client.rpc('catat_akta', {
+        // Gunakan admin_test_catat_akta jika ada test_run_id agar tagging test_run_id terisolasi
+        const rpcName = batchLog.test_run_id ? 'admin_test_catat_akta' : 'catat_akta';
+        const rpcParams: Record<string, any> = {
           p_tanggal: data.tanggal_akta,
           p_jam: data.jam_akta.length === 5 ? `${data.jam_akta}:00` : data.jam_akta,
           p_nama_akta: data.nama_akta,
@@ -230,7 +332,12 @@ export async function commitBatch(
           p_actor_name: actorName,
           p_actor_role: actorRole,
           p_batch_id: batchLog.id
-        });
+        };
+        if (batchLog.test_run_id) {
+          rpcParams.p_test_run_id = batchLog.test_run_id;
+        }
+
+        const { data: rpcRows, error: rpcErr } = await client.rpc(rpcName, rpcParams);
 
         if (rpcErr || !rpcRows || rpcRows.length === 0) {
           const errMsg = rpcErr?.message || `Gagal mengeksekusi catat_akta pada baris #${item.row_no}`;
@@ -266,6 +373,7 @@ export async function commitBatch(
           bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
           status: 'AKTIF',
           batch_id: batchLog.id,
+          test_run_id: batchLog.test_run_id || null,
           created_by: `user-${actorRole.toLowerCase()}`,
           created_by_name: actorName,
           created_at: new Date().toISOString(),
@@ -291,6 +399,7 @@ export async function commitBatch(
         table_name: 'batch_logs',
         record_id: batchLog.id,
         record_identifier: `Commit Batch ${batchLog.batch_code} (${committedSupabaseDeeds.length} Akta, R-${firstRep} - R-${lastRep})`,
+        test_run_id: batchLog.test_run_id || null,
         ip_address: '127.0.0.1',
         created_at: new Date().toISOString()
       });
@@ -327,6 +436,15 @@ export async function commitBatch(
         message: `Terjadi kesalahan saat menyimpan batch ke Supabase: ${err?.message || 'Periksa koneksi database Anda.'}`
       };
     }
+  } else {
+    // SOT Blockade
+    return {
+      success: false,
+      batch_id: batchLog.id,
+      batch_code: batchLog.batch_code,
+      committed_count: 0,
+      message: 'Komit batch diblokir: Supabase belum terhubung. Sebagai Single Source of Truth (SOT), nomor akta massal wajib dialokasikan langsung oleh PostgreSQL untuk mencegah nomor ganda/race condition. Sambungkan Supabase di menu Basis Data terlebih dahulu.'
+    };
   }
 
   // === LOCAL TRANSACTION ENGINE FALLBACK ===

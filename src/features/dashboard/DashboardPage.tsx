@@ -5,15 +5,20 @@ import {
   Calendar,
   Clock,
   CheckCircle2,
+  AlertCircle,
+  TrendingUp,
   FilePlus,
   Layers,
+  FileSpreadsheet,
   ShieldCheck,
   ArrowRight,
+  Sparkles,
   Lock,
+  ChevronRight
 } from 'lucide-react';
-import { calculateLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
+import { calculateLedgerMetrics, fetchLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
 import { fetchAllDeeds } from '../../services/aktaService';
-import { Akta } from '../../types';
+import { Akta, UserRole } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateIndo, formatDateTimeWIB } from '../../utils/dateFormatter';
 import { Button } from '../../components/ui/Button';
@@ -26,13 +31,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const { activeRole, currentUser } = useAuth();
   const [metrics, setMetrics] = useState<LedgerMetrics | null>(null);
   const [recentDeeds, setRecentDeeds] = useState<Akta[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const loadData = async () => {
-    const m = calculateLedgerMetrics();
-    setMetrics(m);
-    const deeds = await fetchAllDeeds({ userRole: activeRole });
-    const sorted = [...deeds].sort((a, b) => b.nomor_repertorium - a.nomor_repertorium);
-    setRecentDeeds(sorted.slice(0, 6));
+    setIsLoading(true);
+    try {
+      // SOT: Ambil metrik & counter langsung dari Supabase
+      const m = await fetchLedgerMetrics();
+      setMetrics(m);
+      const deeds = await fetchAllDeeds({ userRole: activeRole });
+      const sorted = [...deeds].sort((a, b) => b.nomor_repertorium - a.nomor_repertorium);
+      setRecentDeeds(sorted.slice(0, 6));
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -42,7 +54,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   return (
     <div className="space-y-6">
       {/* Executive Hero Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-linear-to-br from-slate-900 via-slate-900 to-indigo-950 text-white p-6 sm:p-8 shadow-md">
+      <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white p-6 sm:p-8 shadow-md">
         {/* Subtle decorative radial glow */}
         <div className="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-1/3 -mb-20 w-60 h-60 bg-indigo-500/10 rounded-full blur-2xl pointer-events-none" />
@@ -52,14 +64,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-sky-200 backdrop-blur-xs border border-white/10">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Sistem Notaris Aktif (WIB)
+                Workspace
               </span>
               <span className="text-xs text-slate-300">
                 Masuk sebagai: <strong className="text-white">{currentUser.name}</strong>
               </span>
             </div>
 
-            <h2 className="text-xl sm:text-4xl font-medium font-display text-white">
+            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight font-display text-white">
               Buku Daftar Akta & Repertorium Digital
             </h2>
 
@@ -141,11 +153,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-extrabold font-display tabular-nums text-slate-900 dark:text-slate-100">
-              No. {metrics?.nomorAktaTerakhirBulanIni ?? 0}
+              {metrics && metrics.nomorAktaTerakhirBulanIni > 0
+                ? `No. ${metrics.nomorAktaTerakhirBulanIni}`
+                : '0'}
             </span>
           </div>
           <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500">
-            <span>Reset ke No. 1 tiap bulan (BR-01)</span>
+            <span>{metrics && metrics.nomorAktaTerakhirBulanIni > 0 ? 'Reset ke No. 1 tiap bulan (BR-01)' : 'Tabel counter_akta_bulanan kosong (0)'}</span>
           </div>
         </div>
 
@@ -159,11 +173,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-extrabold font-display tabular-nums text-emerald-600 dark:text-emerald-400">
-              R-{metrics?.nomorRepertoriumTerakhir ?? 1850}
+              {metrics && metrics.nomorRepertoriumTerakhir > 0
+                ? `R-${metrics.nomorRepertoriumTerakhir}`
+                : metrics?.nomorRepertoriumTerakhir === 0
+                ? '0 (Kosong)'
+                : '-'}
             </span>
           </div>
           <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500">
-            <span>Indeks tunggal tidak pernah reset (BR-02)</span>
+            <span>{metrics && metrics.nomorRepertoriumTerakhir > 0 ? 'Indeks tunggal tidak pernah reset (BR-02)' : 'Tabel counter_repertorium bernilai 0'}</span>
           </div>
         </div>
 
@@ -188,7 +206,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Live Chronology Anchor Bar (SRS Section 1.3 & BR-06) */}
-      <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-linear-to-r from-slate-50 to-sky-50/30 dark:from-slate-900/90 dark:to-sky-950/20 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-r from-slate-50 to-sky-50/30 dark:from-slate-900/90 dark:to-sky-950/20 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-sky-950 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
             <Clock className="w-4 h-4" />
@@ -203,7 +221,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               </span>
             </div>
             <p className="font-mono text-xs text-slate-600 dark:text-slate-300 mt-0.5 tabular-nums">
-              {metrics?.waktuAktaTerakhir ? formatDateTimeWIB(metrics.waktuAktaTerakhir) : 'Belum ada data'}
+              {metrics?.waktuAktaTerakhir ? formatDateTimeWIB(metrics.waktuAktaTerakhir) : 'Belum ada data akta committed (Kosong)'}
             </p>
           </div>
         </div>

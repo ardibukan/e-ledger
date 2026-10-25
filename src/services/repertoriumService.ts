@@ -1,6 +1,12 @@
-import { RepertoriumRecord, UserRole } from '../types';
-import { getStoredDeeds, getStoredCounterRepertorium } from './migrationService';
+import { RepertoriumRecord, UserRole, Akta } from '../types';
+import {
+  getStoredDeeds,
+  saveStoredDeeds,
+  getStoredCounterRepertorium,
+  saveStoredCounterRepertorium
+} from './migrationService';
 import { formatDateIndo } from '../utils/dateFormatter';
+import { getSupabaseClient } from '../core/supabase/client';
 
 export interface LedgerMetrics {
   totalAktaBulanIni: number;
@@ -14,12 +20,118 @@ export interface LedgerMetrics {
   gapCount: number;
 }
 
+/**
+ * Single Source of Truth (SOT) Asynchronous Ledger Metrics
+ * Queries live Supabase PostgreSQL tables:
+ * - counter_repertorium
+ * - counter_akta_bulanan
+ * - akta
+ * Accurately handles clean-slate (0 / empty database) without inserting fake defaults.
+ */
+export async function fetchLedgerMetrics(targetMonthPrefix?: string): Promise<LedgerMetrics> {
+  const client = getSupabaseClient();
+  const currentMonthStr = targetMonthPrefix || new Date().toISOString().substring(0, 7); // 'YYYY-MM'
+
+  if (client) {
+    try {
+      // 1. Ambil counter repertorium kumulatif dari tabel counter_repertorium
+      const { data: repRow, error: repErr } = await client
+        .from('counter_repertorium')
+        .select('*')
+        .eq('id', 1)
+        .maybeSingle();
+
+      const nomorRep = !repErr && repRow ? Number(repRow.last_number) || 0 : 0;
+      let waktuAkta: string | null = (!repErr && repRow?.last_waktu_akta) ? repRow.last_waktu_akta : null;
+
+      // 2. Ambil data akta dari tabel akta untuk menghitung metrik & kontinuitas
+      const { data: deedsData } = await client
+        .from('akta')
+        .select('id, nomor_akta, nomor_repertorium, tanggal_akta, jam_akta, waktu_akta, status, created_at, committed_at')
+        .order('nomor_repertorium', { ascending: true });
+
+      const deeds: Akta[] = (deedsData as any[]) || [];
+      // Simpan ke mirror lokal agar responsif saat offline
+      saveStoredDeeds(deeds);
+
+      // Jika waktuAkta di tabel counter masih null tetapi sudah ada akta yang commit, ambil dari akta terakhir
+      if (!waktuAkta && deeds.length > 0) {
+        const sortedDesc = [...deeds].sort((a, b) => b.nomor_repertorium - a.nomor_repertorium);
+        waktuAkta = sortedDesc[0].committed_at || sortedDesc[0].waktu_akta || `${sortedDesc[0].tanggal_akta}T${sortedDesc[0].jam_akta}:00`;
+      }
+
+      // 3. Ambil counter akta bulanan dari counter_akta_bulanan
+      const { data: monthRow } = await client
+        .from('counter_akta_bulanan')
+        .select('last_number')
+        .eq('periode', `${currentMonthStr}-01`)
+        .maybeSingle();
+
+      const deedsInMonth = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith(currentMonthStr));
+      const totalAktif = deedsInMonth.filter(d => d.status === 'AKTIF').length;
+      const totalBatal = deedsInMonth.filter(d => d.status === 'BATAL').length;
+
+      let maxAktaMonth = monthRow ? Number(monthRow.last_number) || 0 : 0;
+      if (maxAktaMonth === 0 && deedsInMonth.length > 0) {
+        const nums = deedsInMonth.map(d => d.nomor_akta);
+        maxAktaMonth = Math.max(...nums);
+      }
+
+      // 4. Periksa kontinuitas nomor repertorium
+      const sortedRep = [...deeds].sort((a, b) => a.nomor_repertorium - b.nomor_repertorium);
+      let duplicateCount = 0;
+      let gapCount = 0;
+      const seenReps = new Set<number>();
+      for (let i = 0; i < sortedRep.length; i++) {
+        const num = sortedRep[i].nomor_repertorium;
+        if (seenReps.has(num)) {
+          duplicateCount++;
+        }
+        seenReps.add(num);
+        if (i > 0) {
+          const prev = sortedRep[i - 1].nomor_repertorium;
+          if (num - prev > 1) {
+            gapCount += (num - prev - 1);
+          }
+        }
+      }
+
+      const metrics: LedgerMetrics = {
+        totalAktaBulanIni: deedsInMonth.length,
+        nomorAktaTerakhirBulanIni: maxAktaMonth,
+        nomorRepertoriumTerakhir: nomorRep,
+        waktuAktaTerakhir: waktuAkta,
+        totalAktif,
+        totalBatal,
+        isContinuous: duplicateCount === 0 && gapCount === 0,
+        duplicateCount,
+        gapCount
+      };
+
+      // Sinkronkan state counter ke penyimpanan lokal
+      saveStoredCounterRepertorium({
+        id: 1,
+        last_number: nomorRep,
+        last_waktu_akta: waktuAkta,
+        updated_at: new Date().toISOString()
+      });
+
+      return metrics;
+    } catch (err) {
+      console.warn('Gagal membaca metrik ledger dari Supabase, beralih ke cache lokal:', err);
+    }
+  }
+
+  // Fallback lokal jika belum terhubung
+  return calculateLedgerMetrics(targetMonthPrefix);
+}
+
 export function calculateLedgerMetrics(targetMonthPrefix?: string): LedgerMetrics {
   const deeds = getStoredDeeds();
   const counterRep = getStoredCounterRepertorium();
   
   const currentMonthStr = targetMonthPrefix || new Date().toISOString().substring(0, 7); // 'YYYY-MM'
-  const deedsInMonth = deeds.filter(d => d.tanggal_akta.startsWith(currentMonthStr));
+  const deedsInMonth = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith(currentMonthStr));
 
   const totalAktif = deedsInMonth.filter(d => d.status === 'AKTIF').length;
   const totalBatal = deedsInMonth.filter(d => d.status === 'BATAL').length;
