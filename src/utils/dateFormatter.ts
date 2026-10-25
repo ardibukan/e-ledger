@@ -103,14 +103,17 @@ export function parseExcelDateToId(rawDate: any): string {
 }
 
 /**
- * Safely parses any Excel time value (fraction, Date object, or text string) to HH:mm
+ * Safely parses any Excel time value (fraction, Date object, or text string) to HH:mm.
+ * Mendukung format waktu titik (13.00, 13.00.00, 09.30) maupun format titik dua (22:00, 22:00:00, 09:30).
  */
 export function parseExcelTimeToFormat(rawJam: any): string {
   if (rawJam === null || rawJam === undefined || rawJam === '') {
     return '10:00';
   }
 
+  // 1. Numeric Excel time
   if (typeof rawJam === 'number') {
+    // 1a. Serial fraction of a 24h day (e.g., 0.5416667 for 13:00, 0.9166667 for 22:00)
     if (rawJam >= 0 && rawJam < 1) {
       try {
         const parsed = XLSX.SSF.parse_date_code(rawJam);
@@ -124,28 +127,62 @@ export function parseExcelTimeToFormat(rawJam: any): string {
         return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
       }
     } else if (rawJam >= 1 && rawJam <= 24) {
-      return `${String(Math.floor(rawJam)).padStart(2, '0')}:00`;
+      // 1b. Number entered as hours with optional decimal (e.g. 13 for 13:00, 13.3 for 13.30, 22 for 22:00)
+      const h = Math.floor(rawJam);
+      const dec = Number((rawJam - h).toFixed(4));
+      if (dec === 0) {
+        return `${String(h).padStart(2, '0')}:00`;
+      }
+      // When 13.30 is entered into an unformatted Excel cell, Excel stores 13.3 (dec = 0.3 -> 30 mins)
+      const minFromDec = Math.round(dec * 100);
+      if (minFromDec < 60) {
+        return `${String(h).padStart(2, '0')}:${String(minFromDec).padStart(2, '0')}`;
+      }
+      const m = Math.round(dec * 60);
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     } else if (rawJam >= 100 && rawJam <= 2400) {
+      // 1c. Military / 4-digit notation (e.g. 1300 -> 13:00, 930 -> 09:30)
       const s = String(Math.floor(rawJam)).padStart(4, '0');
       return `${s.slice(0, 2)}:${s.slice(2)}`;
     }
   }
 
+  // 2. JavaScript Date object
   if (rawJam instanceof Date) {
     const h = String(rawJam.getUTCHours()).padStart(2, '0');
     const m = String(rawJam.getUTCMinutes()).padStart(2, '0');
     return `${h}:${m}`;
   }
 
+  // 3. String representation
   let s = String(rawJam).trim();
-  if (s.includes('.')) {
-    s = s.replace('.', ':');
-  }
+  // Strip common prefix/suffixes (e.g. "pukul", "jam", "WIB", "WITA", "WIT")
+  s = s.replace(/^(pukul|jam)\s*/i, '');
+  s = s.replace(/\s*(wib|wita|wit)$/i, '').trim();
+
+  // Gantikan semua pemisah titik menjadi titik dua (misal: "13.00" -> "13:00", "22.00" -> "22:00", "13.00.00" -> "13:00:00")
+  s = s.replace(/\./g, ':');
+
   if (s.includes(':')) {
-    const parts = s.split(':');
-    return `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
-  } else if (s.length === 4 && !s.includes(':')) {
-    return `${s.slice(0, 2)}:${s.slice(2)}`;
+    const parts = s.split(':').map((p) => p.trim());
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    const validH = isNaN(h) ? 10 : Math.min(23, Math.max(0, h));
+    const validM = isNaN(m) ? 0 : Math.min(59, Math.max(0, m));
+    return `${String(validH).padStart(2, '0')}:${String(validM).padStart(2, '0')}`;
+  } else if (/^\d{3,4}$/.test(s)) {
+    if (s.length === 3) {
+      const h = parseInt(s.slice(0, 1), 10) || 0;
+      const m = parseInt(s.slice(1), 10) || 0;
+      return `${String(Math.min(23, Math.max(0, h))).padStart(2, '0')}:${String(Math.min(59, Math.max(0, m))).padStart(2, '0')}`;
+    } else {
+      const h = parseInt(s.slice(0, 2), 10) || 0;
+      const m = parseInt(s.slice(2, 4), 10) || 0;
+      return `${String(Math.min(23, Math.max(0, h))).padStart(2, '0')}:${String(Math.min(59, Math.max(0, m))).padStart(2, '0')}`;
+    }
+  } else if (/^\d{1,2}$/.test(s)) {
+    const h = parseInt(s, 10) || 0;
+    return `${String(Math.min(23, Math.max(0, h))).padStart(2, '0')}:00`;
   }
 
   return s || '10:00';
@@ -272,40 +309,74 @@ export function formatDateToId(dateStr: string | null | undefined): string {
 }
 
 /**
- * Sanitizes time input (HH:mm) between 00:00 and 23:59
+ * Sanitizes time input supporting both colon (HH:mm) and dot (HH.mm) formats
+ * between 00:00 and 23:59.
+ * Contoh input yang didukung: "13.00", "22:00", "09.30", "09:30", "13.00.00", "1300", "13.00 WIB".
  */
-export function sanitizeTime(rawTime: string | null | undefined): { isValid: boolean; formatted: string; hours: number; minutes: number } {
-  if (!rawTime) return { isValid: false, formatted: '09:00', hours: 9, minutes: 0 };
-  let s = String(rawTime).trim().replace(/[^\d:]/g, '');
-  
-  let h = 9;
-  let m = 0;
+export function sanitizeTime(rawTime: string | null | undefined): {
+  isValid: boolean;
+  formatted: string;
+  hours: number;
+  minutes: number;
+  error?: string;
+} {
+  if (rawTime === null || rawTime === undefined || String(rawTime).trim() === '') {
+    return { isValid: false, formatted: '09:00', hours: 9, minutes: 0, error: 'Waktu belum diisi' };
+  }
+
+  let s = String(rawTime).trim();
+  s = s.replace(/^(pukul|jam)\s*/i, '');
+  s = s.replace(/\s*(wib|wita|wit)$/i, '').trim();
+
+  // Gantikan pemisah titik menjadi titik dua (misal: "13.00" -> "13:00", "22.00" -> "22:00")
+  s = s.replace(/\./g, ':');
+
+  let h = -1;
+  let m = -1;
 
   if (s.includes(':')) {
-    const parts = s.split(':');
-    h = parseInt(parts[0], 10) || 0;
-    m = parseInt(parts[1], 10) || 0;
-  } else if (s.length >= 3) {
-    // e.g. 930 -> 09:30 or 1430 -> 14:30
-    if (s.length === 3) {
-      h = parseInt(s.slice(0, 1), 10) || 0;
-      m = parseInt(s.slice(1), 10) || 0;
-    } else {
-      h = parseInt(s.slice(0, 2), 10) || 0;
-      m = parseInt(s.slice(2, 4), 10) || 0;
+    const parts = s.split(':').map((p) => p.trim());
+    if (parts.length >= 2 && parts[0] !== '' && parts[1] !== '') {
+      const parsedH = parseInt(parts[0], 10);
+      const parsedM = parseInt(parts[1], 10);
+      if (!isNaN(parsedH) && !isNaN(parsedM)) {
+        h = parsedH;
+        m = parsedM;
+      }
     }
-  } else if (s.length > 0) {
-    h = parseInt(s, 10) || 0;
+  } else if (/^\d{3,4}$/.test(s)) {
+    if (s.length === 3) {
+      h = parseInt(s.slice(0, 1), 10);
+      m = parseInt(s.slice(1), 10);
+    } else {
+      h = parseInt(s.slice(0, 2), 10);
+      m = parseInt(s.slice(2, 4), 10);
+    }
+  } else if (/^\d{1,2}$/.test(s)) {
+    h = parseInt(s, 10);
     m = 0;
   }
 
-  // Clamp hours 0-23
-  if (h < 0) h = 0;
-  if (h > 23) h = 23;
+  if (h === -1 || m === -1 || isNaN(h) || isNaN(m)) {
+    return {
+      isValid: false,
+      formatted: '09:00',
+      hours: 9,
+      minutes: 0,
+      error: `Format waktu tidak dikenali: "${rawTime}". Gunakan format 13.00 atau 22:00`
+    };
+  }
 
-  // Clamp minutes 0-59
-  if (m < 0) m = 0;
-  if (m > 59) m = 59;
+  // Validate hours range 0-23 and minutes range 0-59
+  if (h < 0 || h > 23 || m < 0 || m > 59) {
+    return {
+      isValid: false,
+      formatted: `${String(Math.min(23, Math.max(0, h))).padStart(2, '0')}:${String(Math.min(59, Math.max(0, m))).padStart(2, '0')}`,
+      hours: h,
+      minutes: m,
+      error: `Nilai jam (${h}) atau menit (${m}) di luar batas wajar (00:00 s/d 23:59)`
+    };
+  }
 
   const formatted = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   return {

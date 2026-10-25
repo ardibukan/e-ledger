@@ -159,7 +159,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             </span>
           </div>
           <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500">
-            <span>{metrics && metrics.nomorAktaTerakhirBulanIni > 0 ? 'Reset ke No. 1 tiap bulan (BR-01)' : 'Tabel counter_akta_bulanan kosong (0)'}</span>
+            <span>
+              {metrics && metrics.nomorAktaTerakhirBulanIni > 0
+                ? 'Reset ke No. 1 tiap bulan (BR-01)'
+                : `Reset 1 Oktober · Nomor Terakhir di September (${metrics?.counterAktaSeptember ?? 0})`}
+            </span>
           </div>
         </div>
 

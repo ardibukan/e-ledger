@@ -8,9 +8,11 @@ import { createBatchStaging, commitBatch } from '../../services/batchService';
 import { getStoredCounterRepertorium } from '../../services/migrationService';
 import { AktaInput, BatchLog, BatchStagingRow, BatchCommitResult, BentukDokumen } from '../../types';
 import {
+  formatDateIndoFull,
   formatDateTimeWIB,
   getTodayDateString,
   formatDateToId,
+  parseDateIdToIso,
   sanitizeAndValidateDate,
   sanitizeTime
 } from '../../utils/dateFormatter';
@@ -20,10 +22,15 @@ import {
   FileSpreadsheet,
   CheckCircle2,
   XCircle,
+  AlertTriangle,
   Download,
   Plus,
   Trash2,
+  Layers,
+  ArrowRight,
+  ShieldCheck,
   Clock,
+  Check,
   Sparkles,
   Calendar
 } from 'lucide-react';
@@ -147,17 +154,17 @@ const InlineTimeInput: React.FC<{
   }, [value]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let raw = e.target.value.replace(/[^\d:]/g, '');
+    let raw = e.target.value.replace(/[^\d:.]/g, '');
     
-    // Auto insert colon after 2 digits if typing
-    if (raw.length === 2 && !raw.includes(':') && !e.target.value.endsWith(':')) {
+    // Auto insert colon after 2 digits if typing pure numbers
+    if (raw.length === 2 && !raw.includes(':') && !raw.includes('.') && !e.target.value.endsWith(':') && !e.target.value.endsWith('.')) {
       raw = `${raw}:`;
     }
     
     setText(raw);
 
-    // If complete 5 chars (HH:mm), sanitize and update
-    if (/^\d{2}:\d{2}$/.test(raw)) {
+    // If complete 5 chars (HH:mm or HH.mm), sanitize and update
+    if (/^\d{2}[:.]\d{2}$/.test(raw)) {
       const sanitized = sanitizeTime(raw);
       onChange(sanitized.formatted);
     }
@@ -614,7 +621,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                   <th className="p-2.5 w-44">Tanggal Akta (dd-mm-yyyy)</th>
                   <th className="p-2.5 w-36">Jam Akta (24 Jam WIB)</th>
                   <th className="p-2.5">Nama / Judul Akta</th>
-                  <th className="p-2.5 min-w-70">Para Pihak</th>
+                  <th className="p-2.5 min-w-[280px]">Para Pihak</th>
                   <th className="p-2.5 w-10"></th>
                 </tr>
               </thead>

@@ -3,7 +3,9 @@ import {
   getStoredDeeds,
   saveStoredDeeds,
   getStoredCounterRepertorium,
-  saveStoredCounterRepertorium
+  saveStoredCounterRepertorium,
+  getStoredMonthlyCounters,
+  saveStoredMonthlyCounters
 } from './migrationService';
 import { formatDateIndo } from '../utils/dateFormatter';
 import { getSupabaseClient } from '../core/supabase/client';
@@ -18,6 +20,7 @@ export interface LedgerMetrics {
   isContinuous: boolean;
   duplicateCount: number;
   gapCount: number;
+  counterAktaSeptember: number;
 }
 
 /**
@@ -60,21 +63,44 @@ export async function fetchLedgerMetrics(targetMonthPrefix?: string): Promise<Le
         waktuAkta = sortedDesc[0].committed_at || sortedDesc[0].waktu_akta || `${sortedDesc[0].tanggal_akta}T${sortedDesc[0].jam_akta}:00`;
       }
 
-      // 3. Ambil counter akta bulanan dari counter_akta_bulanan
-      const { data: monthRow } = await client
+      // 3. Ambil counter akta bulanan dari counter_akta_bulanan (SOT Supabase)
+      const { data: allMonthRows } = await client
         .from('counter_akta_bulanan')
-        .select('last_number')
-        .eq('periode', `${currentMonthStr}-01`)
-        .maybeSingle();
+        .select('periode, last_number');
+
+      const monthlyMap: Record<string, number> = {};
+      if (allMonthRows) {
+        for (const row of allMonthRows) {
+          monthlyMap[row.periode] = Number(row.last_number) || 0;
+        }
+      }
+
+      // Sinkronkan juga dari penyimpanan lokal jika ada nilai
+      const storedMonthly = getStoredMonthlyCounters();
+      for (const [k, v] of Object.entries(storedMonthly)) {
+        if (monthlyMap[k] === undefined) {
+          monthlyMap[k] = v;
+        }
+      }
+      saveStoredMonthlyCounters(monthlyMap);
 
       const deedsInMonth = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith(currentMonthStr));
       const totalAktif = deedsInMonth.filter(d => d.status === 'AKTIF').length;
       const totalBatal = deedsInMonth.filter(d => d.status === 'BATAL').length;
 
-      let maxAktaMonth = monthRow ? Number(monthRow.last_number) || 0 : 0;
+      let maxAktaMonth = monthlyMap[`${currentMonthStr}-01`] || 0;
       if (maxAktaMonth === 0 && deedsInMonth.length > 0) {
         const nums = deedsInMonth.map(d => d.nomor_akta);
         maxAktaMonth = Math.max(...nums);
+      }
+
+      // Ambil counter akta September 2026 (periode 2026-09-01)
+      let counterSept = monthlyMap['2026-09-01'] || 0;
+      if (counterSept === 0) {
+        const deedsInSept = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith('2026-09'));
+        if (deedsInSept.length > 0) {
+          counterSept = Math.max(...deedsInSept.map(d => d.nomor_akta));
+        }
       }
 
       // 4. Periksa kontinuitas nomor repertorium
@@ -105,7 +131,8 @@ export async function fetchLedgerMetrics(targetMonthPrefix?: string): Promise<Le
         totalBatal,
         isContinuous: duplicateCount === 0 && gapCount === 0,
         duplicateCount,
-        gapCount
+        gapCount,
+        counterAktaSeptember: counterSept
       };
 
       // Sinkronkan state counter ke penyimpanan lokal
@@ -129,6 +156,7 @@ export async function fetchLedgerMetrics(targetMonthPrefix?: string): Promise<Le
 export function calculateLedgerMetrics(targetMonthPrefix?: string): LedgerMetrics {
   const deeds = getStoredDeeds();
   const counterRep = getStoredCounterRepertorium();
+  const monthly = getStoredMonthlyCounters();
   
   const currentMonthStr = targetMonthPrefix || new Date().toISOString().substring(0, 7); // 'YYYY-MM'
   const deedsInMonth = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith(currentMonthStr));
@@ -137,7 +165,18 @@ export function calculateLedgerMetrics(targetMonthPrefix?: string): LedgerMetric
   const totalBatal = deedsInMonth.filter(d => d.status === 'BATAL').length;
 
   const monthAktaNumbers = deedsInMonth.map(d => d.nomor_akta);
-  const maxAktaMonth = monthAktaNumbers.length > 0 ? Math.max(...monthAktaNumbers) : 0;
+  let maxAktaMonth = monthly[`${currentMonthStr}-01`] || 0;
+  if (maxAktaMonth === 0 && monthAktaNumbers.length > 0) {
+    maxAktaMonth = Math.max(...monthAktaNumbers);
+  }
+
+  let counterSept = monthly['2026-09-01'] || 0;
+  if (counterSept === 0) {
+    const deedsInSept = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith('2026-09'));
+    if (deedsInSept.length > 0) {
+      counterSept = Math.max(...deedsInSept.map(d => d.nomor_akta));
+    }
+  }
 
   // Check continuity on repertorium
   const sortedRep = [...deeds].sort((a, b) => a.nomor_repertorium - b.nomor_repertorium);
@@ -169,7 +208,8 @@ export function calculateLedgerMetrics(targetMonthPrefix?: string): LedgerMetric
     totalBatal,
     isContinuous: duplicateCount === 0 && gapCount === 0,
     duplicateCount,
-    gapCount
+    gapCount,
+    counterAktaSeptember: counterSept
   };
 }
 

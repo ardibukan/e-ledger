@@ -1,10 +1,11 @@
-import { Akta, CounterRepertorium, UserRole } from '../types';
+import { Akta, CounterRepertorium, CounterAktaBulanan, UserRole } from '../types';
 import { INITIAL_MIGRATION_BASELINE, MOCK_SEPTEMBER_2026_DEEDS } from '../core/config/constants';
 import { saveAuditLog } from './auditService';
 import { getSupabaseClient } from '../core/supabase/client';
 import {
   sanitizeAndValidateDate,
   sanitizeTime,
+  formatDateToId,
   parseExcelDateToIso,
   parseExcelDateToId,
   parseExcelTimeToFormat
@@ -201,14 +202,14 @@ export function seedInitialMigrationBaseline(actorName = 'Admin', actorRole: Use
 
   const counterRep: CounterRepertorium = {
     id: 1,
-    last_number: INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumSeptember,
+    last_number: INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus,
     last_waktu_akta: INITIAL_MIGRATION_BASELINE.lastDeedTimestamp,
     updated_at: new Date().toISOString()
   };
   saveStoredCounterRepertorium(counterRep);
 
   const monthlyCounters = {
-    '2026-09-01': INITIAL_MIGRATION_BASELINE.lastNumberAktaSeptember
+    '2026-08-01': INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus
   };
   saveStoredMonthlyCounters(monthlyCounters);
 
@@ -218,7 +219,7 @@ export function seedInitialMigrationBaseline(actorName = 'Admin', actorRole: Use
     'INSERT',
     'akta_migration',
     'migration-september-2026',
-    'Migrasi Data Awal Periode September 2026 (84 Akta, Repertorium Terakhir 1850)',
+    'Migrasi Data Awal Periode September 2026 (Bulan Agustus 537 Akta, Repertorium Terakhir 95073)',
     null,
     {
       importedCount: deeds.length,
@@ -230,7 +231,7 @@ export function seedInitialMigrationBaseline(actorName = 'Admin', actorRole: Use
   return {
     totalImported: deeds.length,
     lastRepNo: counterRep.last_number,
-    lastAktaNo: INITIAL_MIGRATION_BASELINE.lastNumberAktaSeptember
+    lastAktaNo: INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus
   };
 }
 
@@ -375,7 +376,7 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
 
     // Validate date with leap-year and calendar sanitizer
     const dateParsed = sanitizeAndValidateDate(tanggalIso || tanggalStr);
-    const timeParsed = sanitizeTime(jamStr);
+    const timeParsed = sanitizeTime(jamStr || String(rawJam ?? ''));
 
     const issues: string[] = [];
     if (isNaN(repNo) || repNo <= 0) {
@@ -387,19 +388,22 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
     if (!dateParsed.isValid) {
       issues.push(`Tanggal tidak valid: "${tanggalStr}" (${dateParsed.error || 'format tanggal tidak sesuai dd-mm-yyyy'})`);
     }
+    if (!timeParsed.isValid) {
+      issues.push(`Format jam akta tidak valid: "${rawJam}" (${timeParsed.error || 'gunakan format 13.00 atau 22:00'})`);
+    }
 
     // Penanganan Para Pihak sama seperti Batch Akta: wajib diisi & tidak boleh kosong
     if (!rawPihak || rawPihak === '-' || rawPihak.length < 2) {
       issues.push('Kolom Para Pihak wajib diisi (tidak boleh kosong atau tanda strip)');
     }
 
-    // BR-14: Periksa duplikasi identitas akta (tanggal + nama akta + para pihak) sama seperti Batch Akta
-    if (dateParsed.isValid && rawNama && rawPihak) {
-      const identityKey = `${dateParsed.iso}|${rawNama.toLowerCase().trim()}|${rawPihak.toLowerCase().trim()}`;
-      if (seenIdentities.has(identityKey)) {
-        issues.push('E-DUP-01: Akta duplikat terdeteksi pada baris lain dengan tanggal, nama akta, dan para pihak yang sama (BR-14).');
+    // E-DUP-01: Cek duplikasi akta berdasarkan waktu akta (tanpa merujuk judul maupun para pihak)
+    if (dateParsed.isValid && timeParsed.isValid) {
+      const timeIdentityKey = `${dateParsed.iso}|${timeParsed.formatted}`;
+      if (seenIdentities.has(timeIdentityKey)) {
+        issues.push(`E-DUP-01: Akta duplikat terdeteksi pada baris lain dengan tanggal dan jam akta yang sama (${dateParsed.iso} ${timeParsed.formatted}).`);
       } else {
-        seenIdentities.add(identityKey);
+        seenIdentities.add(timeIdentityKey);
       }
     }
 
@@ -423,7 +427,7 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
       nomor_repertorium: isNaN(repNo) ? 0 : repNo,
       nomor_akta: isNaN(aktaNo) ? 0 : aktaNo,
       tanggal_akta: validIsoDate,
-      jam_akta: timeParsed.formatted || jamStr || '10:00',
+      jam_akta: timeParsed.formatted,
       nama_akta: rawNama,
       para_pihak: rawPihak,
       sifat_akta: rawSifat,
@@ -439,7 +443,7 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
     if (row.validationStatus === 'VALID') {
       if (seenReps.has(row.nomor_repertorium)) {
         row.validationStatus = 'INVALID';
-        row.validationMessage = `Duplikasi nomor repertorium R-${row.nomor_repertorium} di dalam file migrasi.`;
+        row.validationMessage = `E-DUP-01: Duplikasi nomor repertorium R-${row.nomor_repertorium} di dalam file migrasi.`;
       } else {
         seenReps.add(row.nomor_repertorium);
       }
@@ -487,11 +491,14 @@ export async function commitPhysicalDeedMigration(
   }
 
   // Find latest deed timestamp
-  const sortedByTime = [...validRows].sort((a, b) =>
-    `${a.tanggal_akta} ${a.jam_akta}`.localeCompare(`${b.tanggal_akta} ${b.jam_akta}`)
-  );
+  const sortedByTime = [...validRows].sort((a, b) => {
+    const timeA = String(a.jam_akta || '10:00').replace(/\./g, ':');
+    const timeB = String(b.jam_akta || '10:00').replace(/\./g, ':');
+    return `${a.tanggal_akta} ${timeA}`.localeCompare(`${b.tanggal_akta} ${timeB}`);
+  });
   const latestDeed = sortedByTime[sortedByTime.length - 1];
-  const lastWaktuStr = `${latestDeed.tanggal_akta} ${latestDeed.jam_akta}:00`;
+  const cleanLatestJam = String(latestDeed.jam_akta || '10:00').replace(/\./g, ':');
+  const lastWaktuStr = `${latestDeed.tanggal_akta} ${cleanLatestJam.length === 5 ? cleanLatestJam + ':00' : cleanLatestJam}`;
 
   // Compute maximum nomor_akta per monthly period
   const monthlyMaxMap: Record<string, number> = {};
@@ -505,8 +512,17 @@ export async function commitPhysicalDeedMigration(
   if (client) {
     try {
       // 1. Invoke stored procedure migrasi_batch_akta in Supabase
+      // Pastikan semua waktu dinormalisasi (baik input titik 13.00 maupun titik dua 22:00)
+      const sanitizedRowsForRpc = validRows.map((r) => {
+        const cleanJam = String(r.jam_akta || '10:00').replace(/\./g, ':');
+        return {
+          ...r,
+          jam_akta: cleanJam
+        };
+      });
+
       const { error } = await client.rpc('migrasi_batch_akta', {
-        p_deeds: validRows,
+        p_deeds: sanitizedRowsForRpc,
         p_actor_name: actorName,
         p_actor_role: actorRole
       });
@@ -515,24 +531,28 @@ export async function commitPhysicalDeedMigration(
         console.warn('[Migrasi] RPC migrasi_batch_akta returned notice/error, attempting direct table fallback:', error.message);
         
         // Direct table upsert fallback
-        const aktaInserts = validRows.map((r) => ({
-          nomor_akta: r.nomor_akta,
-          periode: r.tanggal_akta.substring(0, 7) + '-01',
-          nomor_repertorium: r.nomor_repertorium,
-          tanggal_akta: r.tanggal_akta,
-          jam_akta: r.jam_akta,
-          waktu_akta: `${r.tanggal_akta} ${r.jam_akta}:00`,
-          nama_akta: r.nama_akta,
-          jenis_akta: 'Migrasi Akta Fisik',
-          para_pihak: r.para_pihak,
-          sifat_akta: r.sifat_akta,
-          bentuk_dokumen: 'Minuta',
-          status: r.status,
-          created_by_name: actorName,
-          created_at: new Date().toISOString(),
-          committed_at: new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        }));
+        const aktaInserts = validRows.map((r) => {
+          const normJam = String(r.jam_akta || '10:00').replace(/\./g, ':');
+          const fullJam = normJam.length === 5 ? `${normJam}:00` : normJam;
+          return {
+            nomor_akta: r.nomor_akta,
+            periode: r.tanggal_akta.substring(0, 7) + '-01',
+            nomor_repertorium: r.nomor_repertorium,
+            tanggal_akta: r.tanggal_akta,
+            jam_akta: fullJam,
+            waktu_akta: `${r.tanggal_akta} ${fullJam}`,
+            nama_akta: r.nama_akta,
+            jenis_akta: 'Migrasi Akta Fisik',
+            para_pihak: r.para_pihak,
+            sifat_akta: r.sifat_akta,
+            bentuk_dokumen: 'Minuta',
+            status: r.status,
+            created_by_name: actorName,
+            created_at: new Date().toISOString(),
+            committed_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          };
+        });
 
         const { data: insertedAkta, error: insertErr } = await client
           .from('akta')
@@ -692,50 +712,50 @@ export async function commitPhysicalDeedMigration(
 export function generatePhysicalDeedTemplateBlob(): Blob {
   const templateData = [
     {
-      'Nomor Repertorium': 1846,
-      'Nomor Akta': 101,
-      'Tanggal Akta (dd-mm-yyyy)': '28-09-2026',
-      'Jam Akta (HH:mm)': '10:00',
+      'Nomor Repertorium': 95074,
+      'Nomor Akta': 1,
+      'Tanggal Akta (dd-mm-yyyy)': '01-09-2026',
+      'Jam Akta (HH:mm / HH.mm)': '09:00',
       'Nama Akta': 'Akta Jual Beli Tanah',
       'Para Pihak': 'Hendra Suwandi (Penjual) dan Bambang Prakoso (Pembeli)',
       'Sifat Akta': 'Peralihan Hak',
       'Status': 'AKTIF'
     },
     {
-      'Nomor Repertorium': 1847,
-      'Nomor Akta': 102,
-      'Tanggal Akta (dd-mm-yyyy)': '28-09-2026',
-      'Jam Akta (HH:mm)': '11:15',
+      'Nomor Repertorium': 95075,
+      'Nomor Akta': 2,
+      'Tanggal Akta (dd-mm-yyyy)': '01-09-2026',
+      'Jam Akta (HH:mm / HH.mm)': '10.30',
       'Nama Akta': 'Akta Sewa Menyewa Bangunan',
       'Para Pihak': 'PT Citra Graha Cirebon dan Ir. Ridwan Hakim',
       'Sifat Akta': 'Sewa Menyewa',
       'Status': 'AKTIF'
     },
     {
-      'Nomor Repertorium': 1848,
-      'Nomor Akta': 103,
-      'Tanggal Akta (dd-mm-yyyy)': '29-09-2026',
-      'Jam Akta (HH:mm)': '09:30',
-      'Nama Akta': 'Akta Pendirian PT Megah Abadi',
+      'Nomor Repertorium': 95076,
+      'Nomor Akta': 3,
+      'Tanggal Akta (dd-mm-yyyy)': '02-09-2026',
+      'Jam Akta (HH:mm / HH.mm)': '13.00',
+      'Nama Akta': 'Akta Pendirian PT Cirebon Makmur Abadi',
       'Para Pihak': 'Agus Santoso dan Rina Indrawati',
       'Sifat Akta': 'Pendirian PT',
       'Status': 'AKTIF'
     },
     {
-      'Nomor Repertorium': 1849,
-      'Nomor Akta': 104,
-      'Tanggal Akta (dd-mm-yyyy)': '29-09-2026',
-      'Jam Akta (HH:mm)': '14:00',
+      'Nomor Repertorium': 95077,
+      'Nomor Akta': 4,
+      'Tanggal Akta (dd-mm-yyyy)': '02-09-2026',
+      'Jam Akta (HH:mm / HH.mm)': '14:15',
       'Nama Akta': 'Akta Perjanjian Kredit',
-      'Para Pihak': 'Bank Mandiri Persero dan CV Berkah Mandiri',
+      'Para Pihak': 'PT Bank Mandiri (Persero) Tbk dan CV Berkah Mandiri',
       'Sifat Akta': 'Perjanjian Jaminan',
       'Status': 'AKTIF'
     },
     {
-      'Nomor Repertorium': 1850,
-      'Nomor Akta': 105,
-      'Tanggal Akta (dd-mm-yyyy)': '30-09-2026',
-      'Jam Akta (HH:mm)': '16:30',
+      'Nomor Repertorium': 95078,
+      'Nomor Akta': 5,
+      'Tanggal Akta (dd-mm-yyyy)': '03-09-2026',
+      'Jam Akta (HH:mm / HH.mm)': '22:00',
       'Nama Akta': 'Akta Kuasa Membebankan Hak Tanggungan (SKMHT)',
       'Para Pihak': 'Surya Darmawan dan PT Bank Central Asia Tbk',
       'Sifat Akta': 'SKMHT',

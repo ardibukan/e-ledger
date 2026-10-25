@@ -729,14 +729,39 @@ BEGIN
   -- Kunci counter repertorium
   PERFORM 1 FROM public.counter_repertorium WHERE id = 1 FOR UPDATE;
 
+  -- PENGURUTAN DI DALAM DATABASE (ORDER BY tanggal_akta + jam_akta ASC)
+  -- Mendukung input format waktu titik (13.00) maupun titik dua (22:00)
   FOR v_item IN 
     SELECT value FROM jsonb_array_elements(p_deeds)
-    ORDER BY ((value->>'tanggal_akta')::date + COALESCE((value->>'jam_akta')::time, '12:00:00'::time)) ASC
+    ORDER BY (
+      (value->>'tanggal_akta')::date + 
+      COALESCE(
+        CASE 
+          WHEN NULLIF(REGEXP_REPLACE(TRIM(COALESCE(value->>'jam_akta', '')), '[^\d.:]', '', 'g'), '') IS NULL THEN '12:00:00'::time
+          WHEN REGEXP_REPLACE(TRIM(COALESCE(value->>'jam_akta', '')), '[^\d.:]', '', 'g') ~ '^\d{4}$' THEN
+            (SUBSTRING(REGEXP_REPLACE(TRIM(COALESCE(value->>'jam_akta', '')), '[^\d.:]', '', 'g') FROM 1 FOR 2) || ':' || 
+             SUBSTRING(REGEXP_REPLACE(TRIM(COALESCE(value->>'jam_akta', '')), '[^\d.:]', '', 'g') FROM 3 FOR 2))::time
+          ELSE REPLACE(REGEXP_REPLACE(TRIM(COALESCE(value->>'jam_akta', '')), '[^\d.:]', '', 'g'), '.', ':')::time
+        END,
+        '12:00:00'::time
+      )
+    ) ASC
   LOOP
     v_nomor_rep := (v_item->>'nomor_repertorium')::BIGINT;
     v_nomor_akta := (v_item->>'nomor_akta')::INT;
     v_tanggal := (v_item->>'tanggal_akta')::DATE;
-    v_jam := COALESCE((v_item->>'jam_akta')::TIME, '12:00:00'::TIME);
+    
+    -- Penanganan fleksibel waktu titik (13.00) maupun titik dua (22:00)
+    v_jam := COALESCE(
+      CASE 
+        WHEN NULLIF(REGEXP_REPLACE(TRIM(COALESCE(v_item->>'jam_akta', '')), '[^\d.:]', '', 'g'), '') IS NULL THEN '12:00:00'::time
+        WHEN REGEXP_REPLACE(TRIM(COALESCE(v_item->>'jam_akta', '')), '[^\d.:]', '', 'g') ~ '^\d{4}$' THEN
+          (SUBSTRING(REGEXP_REPLACE(TRIM(COALESCE(v_item->>'jam_akta', '')), '[^\d.:]', '', 'g') FROM 1 FOR 2) || ':' || 
+           SUBSTRING(REGEXP_REPLACE(TRIM(COALESCE(v_item->>'jam_akta', '')), '[^\d.:]', '', 'g') FROM 3 FOR 2))::time
+        ELSE REPLACE(REGEXP_REPLACE(TRIM(COALESCE(v_item->>'jam_akta', '')), '[^\d.:]', '', 'g'), '.', ':')::time
+      END,
+      '12:00:00'::time
+    );
     v_cur_waktu := v_tanggal + v_jam;
     v_periode := date_trunc('month', v_tanggal)::DATE;
     v_nama_akta := COALESCE(v_item->>'nama_akta', 'Akta Migrasi Fisik');

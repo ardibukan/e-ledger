@@ -495,16 +495,16 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
             <thead className="bg-slate-100/80 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border-b border-slate-300 dark:border-slate-700 font-bold">
               <tr>
                 <th className="p-3 border-r border-slate-300 dark:border-slate-700 text-center w-20">
-                  No. Urut<br />(Repertorium)
+                  No. Urut
                 </th>
                 <th className="p-3 border-r border-slate-300 dark:border-slate-700 text-center w-20">
-                  No. Bulanan<br />(Akta)
+                  No. Bulanan
                 </th>
                 <th className="p-3 border-r border-slate-300 dark:border-slate-700 w-32 text-center">
                   Tanggal Akta
                 </th>
                 <th className="p-3 border-r border-slate-300 dark:border-slate-700">
-                  Sifat Akta (Judul Akta)
+                  Sifat Akta
                 </th>
                 <th className="p-3">
                   Nama Penghadap dan/atau yang Diwakili/Kuasa

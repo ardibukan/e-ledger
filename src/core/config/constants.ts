@@ -11,11 +11,11 @@ export const NOTARY_OFFICE_CONFIG = {
 };
 
 export const INITIAL_MIGRATION_BASELINE = {
-  periodMonth: 'September 2026',
-  periodDate: '2026-09-01',
-  lastNumberAktaSeptember: 84, // Akta terakhir September 2026 adalah nomor 84
-  lastNumberRepertoriumSeptember: 1850, // Repertorium kumulatif per akhir Sept adalah 1850
-  lastDeedTimestamp: '2026-09-30T16:30:00', // Waktu akta terakhir bulan September
+  periodMonth: 'Agustus 2026',
+  periodDate: '2026-08-01',
+  lastNumberAktaAgustus: 537, // Akta terakhir bulan Agustus 2026 adalah nomor 537
+  lastNumberRepertoriumAgustus: 95073, // Repertorium kumulatif per 31 Agustus 2026 adalah 95073
+  lastDeedTimestamp: '2026-08-31T16:30:00', // Waktu akta terakhir bulan Agustus 2026
 };
 
 export const DEFAULT_DEED_CATEGORIES = [
@@ -28,14 +28,14 @@ export const DEFAULT_DEED_CATEGORIES = [
 
 export const MOCK_SEPTEMBER_2026_DEEDS: Akta[] = [
   {
-    id: 'seed-sep-82',
-    nomor_akta: 82,
+    id: 'seed-sep-01',
+    nomor_akta: 1,
     periode: '2026-09-01',
-    nomor_repertorium: 1848,
-    tanggal_akta: '2026-09-30',
-    jam_akta: '14:00',
-    waktu_akta: '2026-09-30T14:00:00',
-    nama_akta: 'Akta Jual Beli Tanah No. 82',
+    nomor_repertorium: 95074,
+    tanggal_akta: '2026-09-01',
+    jam_akta: '09:00',
+    waktu_akta: '2026-09-01T09:00:00',
+    nama_akta: 'Akta Jual Beli Tanah No. 1',
     jenis_akta: 'Peralihan Hak/Pertanahan',
     para_pihak: 'Drs. Hendro Wibowo (Penjual) dan Hj. Nurhasanah (Pembeli)',
     sifat_akta: 'Jual Beli',
@@ -43,18 +43,18 @@ export const MOCK_SEPTEMBER_2026_DEEDS: Akta[] = [
     status: 'AKTIF',
     created_by: 'system-migration',
     created_by_name: 'Admin Migrasi',
-    created_at: '2026-09-30T14:00:00Z',
-    committed_at: '2026-09-30T14:00:00Z',
-    updated_at: '2026-09-30T14:00:00Z'
+    created_at: '2026-09-01T09:00:00Z',
+    committed_at: '2026-09-01T09:00:00Z',
+    updated_at: '2026-09-01T09:00:00Z'
   },
   {
-    id: 'seed-sep-83',
-    nomor_akta: 83,
+    id: 'seed-sep-02',
+    nomor_akta: 2,
     periode: '2026-09-01',
-    nomor_repertorium: 1849,
-    tanggal_akta: '2026-09-30',
-    jam_akta: '15:15',
-    waktu_akta: '2026-09-30T15:15:00',
+    nomor_repertorium: 95075,
+    tanggal_akta: '2026-09-01',
+    jam_akta: '10:30',
+    waktu_akta: '2026-09-01T10:30:00',
     nama_akta: 'Pendirian CV Sumber Berkah Cirebon',
     jenis_akta: 'Badan Usaha/Organisasi',
     para_pihak: 'Achmad Fauzi dan Linda Kusuma',
@@ -63,18 +63,18 @@ export const MOCK_SEPTEMBER_2026_DEEDS: Akta[] = [
     status: 'AKTIF',
     created_by: 'system-migration',
     created_by_name: 'Admin Migrasi',
-    created_at: '2026-09-30T15:15:00Z',
-    committed_at: '2026-09-30T15:15:00Z',
-    updated_at: '2026-09-30T15:15:00Z'
+    created_at: '2026-09-01T10:30:00Z',
+    committed_at: '2026-09-01T10:30:00Z',
+    updated_at: '2026-09-01T10:30:00Z'
   },
   {
-    id: 'seed-sep-84',
-    nomor_akta: 84,
+    id: 'seed-sep-03',
+    nomor_akta: 3,
     periode: '2026-09-01',
-    nomor_repertorium: 1850,
-    tanggal_akta: '2026-09-30',
-    jam_akta: '16:30',
-    waktu_akta: '2026-09-30T16:30:00',
+    nomor_repertorium: 95076,
+    tanggal_akta: '2026-09-02',
+    jam_akta: '13:00',
+    waktu_akta: '2026-09-02T13:00:00',
     nama_akta: 'Akta Perjanjian Kredit dan APHT Bank Mandiri',
     jenis_akta: 'Jaminan/Perbankan',
     para_pihak: 'PT Pelita Cirebon Energi (Debitur) dan PT Bank Mandiri (Persero) Tbk (Kreditur)',
@@ -83,8 +83,8 @@ export const MOCK_SEPTEMBER_2026_DEEDS: Akta[] = [
     status: 'AKTIF',
     created_by: 'system-migration',
     created_by_name: 'Admin Migrasi',
-    created_at: '2026-09-30T16:30:00Z',
-    committed_at: '2026-09-30T16:30:00Z',
-    updated_at: '2026-09-30T16:30:00Z'
+    created_at: '2026-09-02T13:00:00Z',
+    committed_at: '2026-09-02T13:00:00Z',
+    updated_at: '2026-09-02T13:00:00Z'
   }
 ];

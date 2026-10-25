@@ -78,8 +78,8 @@ const [pendingAction, setPendingAction] =
 
   const actionLabels: Record<PendingAction, string> = {
     reset: 'Reset Total Database ke 0',
-    baseline: 'Set Counter ke R-1850',
-    mock: 'Muat 3 Mock Data Uji'
+    baseline: 'Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)',
+    mock: 'Muat 3 Mock Data Uji (September 2026)'
   };
 
   // Mock data hanya boleh dimuat oleh ADMIN.
@@ -396,8 +396,8 @@ console.info('[UI] Tombol Reset Total Database ke 0 diklik', {
   }
 };
 
-const handleSetBaseline1850 = async () => {
-  const action = 'Set Counter ke R-1850';
+const handleSetBaselineAgustus = async () => {
+  const action = 'Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)';
   let stage = 'Validasi otorisasi';
 
   const fail = (message: string) => {
@@ -423,7 +423,7 @@ const handleSetBaseline1850 = async () => {
     return;
   }
 
-console.info('[UI] Tombol Set Counter ke R-1850 diklik', {
+console.info('[UI] Tombol Set Counter ke Akhir Agustus 2026 (R-95073) diklik', {
   activeRole,
   supabaseStatus
 });
@@ -435,7 +435,7 @@ console.info('[UI] Tombol Set Counter ke R-1850 diklik', {
     action,
     stage,
     'running',
-    'Memulai penyetelan baseline.'
+    'Memulai penyetelan baseline akhir Agustus 2026.'
   );
 
   try {
@@ -449,11 +449,11 @@ console.info('[UI] Tombol Set Counter ke R-1850 diklik', {
     );
 
     const { data, error } = await client.rpc('set_repertorium_baseline', {
-      p_last_number: INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumSeptember,
+      p_last_number: INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus,
       p_last_waktu_akta: INITIAL_MIGRATION_BASELINE.lastDeedTimestamp,
-      p_monthly_period: '2026-09-01',
+      p_monthly_period: '2026-08-01',
       p_monthly_last_number:
-        INITIAL_MIGRATION_BASELINE.lastNumberAktaSeptember
+        INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus
     });
 
     if (error) {
@@ -470,10 +470,10 @@ console.info('[UI] Tombol Set Counter ke R-1850 diklik', {
 
     if (
       Number(data.counter?.last_number) !==
-        INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumSeptember ||
+        INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus ||
       Number(data.monthly_counter?.last_number) !==
-        INITIAL_MIGRATION_BASELINE.lastNumberAktaSeptember ||
-      data.monthly_counter?.periode !== '2026-09-01'
+        INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus ||
+      data.monthly_counter?.periode !== '2026-08-01'
     ) {
       throw new Error(
         `Nilai baseline yang dikembalikan tidak sesuai: ${JSON.stringify(data)}`
@@ -498,9 +498,9 @@ console.info('[UI] Tombol Set Counter ke R-1850 diklik', {
     await refreshCounters();
 
     const message =
-      'Baseline fisik berhasil disetel: Repertorium R-1850, ' +
-      'waktu akta terakhir 30 September 2026 pukul 16:30, ' +
-      'dan counter September nomor 84. Tidak ada data mock yang dibuat.';
+      'Baseline fisik berhasil disetel: Repertorium R-95073, ' +
+      'waktu akta terakhir 31 Agustus 2026 pukul 16:30, ' +
+      'dan counter akta Agustus nomor 537. Sistem siap menerima migrasi berkas fisik September 2026 (mulai dari R-95074).';
 
     setFeedback({ type: 'success', message });
     setActionDiagnostic(action, 'Selesai', 'success', message);
@@ -779,8 +779,8 @@ const cancelPendingAction = () => {
 
   const labels: Record<PendingAction, string> = {
     reset: 'Reset Total Database ke 0',
-    baseline: 'Set Counter ke R-1850',
-    mock: 'Muat 3 Mock Data Uji'
+    baseline: 'Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)',
+    mock: 'Muat 3 Mock Data Uji (September 2026)'
   };
 
   const action = labels[pendingAction];
@@ -808,7 +808,7 @@ const confirmPendingAction = async () => {
   if (action === 'reset') {
     await handleResetToZero();
   } else if (action === 'baseline') {
-    await handleSetBaseline1850();
+    await handleSetBaselineAgustus();
   } else {
     await handleReseed();
   }
@@ -854,16 +854,16 @@ const confirmPendingAction = async () => {
         {pendingAction === 'reset'
           ? 'Konfirmasi Reset Total Database ke 0'
           : pendingAction === 'baseline'
-            ? 'Konfirmasi Set Counter ke R-1850'
-            : 'Konfirmasi Muat 3 Mock Data Uji'}
+            ? 'Konfirmasi Set Counter ke Akhir Agustus 2026 (R-95073)'
+            : 'Konfirmasi Muat 3 Mock Data Uji (September 2026)'}
       </h2>
 
       <p style={{ lineHeight: 1.6 }}>
         {pendingAction === 'reset'
           ? 'PERINGATAN: operasi ini akan mereset data pada database pengujian. Semua data yang ditargetkan dapat terhapus. Pastikan database operasional tidak sedang digunakan.'
           : pendingAction === 'baseline'
-            ? 'Operasi ini akan menyetel counter repertorium ke R-1850 dan counter September ke 84. Fungsi baseline harus menolak pelaksanaan jika data transaksi masih ada.'
-            : 'Operasi ini akan mencoba memasukkan tiga data uji ke Supabase. Jika nomor repertorium sudah ada, proses harus ditolak untuk mencegah duplikasi.'}
+            ? 'Operasi ini akan menyetel counter repertorium ke R-95073, counter akta bulan Agustus 2026 ke nomor 537, dan waktu akta terakhir ke 31 Agustus 2026 pukul 16:30 WIB. Ini mempersiapkan sistem untuk migrasi berkas fisik bulan September 2026 (mulai dari R-95074).'
+            : 'Operasi ini akan mencoba memasukkan tiga data uji September 2026 (R-95074 s/d R-95076) ke Supabase. Jika nomor repertorium sudah ada, proses harus ditolak untuk mencegah duplikasi.'}
       </p>
 
       <div
@@ -1069,7 +1069,9 @@ const confirmPendingAction = async () => {
             {isParsing ? 'Membaca dan memvalidasi berkas...' : 'Klik untuk memilih atau seret berkas ke sini'}
           </p>
           <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
-            {uploadedFileName ? `Berkas terpilih: ${uploadedFileName}` : 'Format yang didukung: Excel (.xlsx, .xls) atau CSV'}
+            {uploadedFileName
+              ? `Berkas terpilih: ${uploadedFileName} — waktu otomatis dinormalisasi (13.00 & 22:00)`
+              : 'Format didukung: Excel (.xlsx, .xls) atau CSV. Format waktu fleksibel: titik (13.00) maupun titik dua (22:00).'}
           </p>
         </div>
 
@@ -1316,7 +1318,7 @@ const confirmPendingAction = async () => {
             Aksi Kontrol Titik Awal &amp; Reset Basis Data
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Disediakan opsi untuk mereset sistem bersih dari 0, atau menyelaraskan counter fisik R-1850 tanpa memuat data tiruan.
+            Disediakan opsi untuk mereset sistem bersih dari 0, atau menyelaraskan counter fisik akhir Agustus 2026 (R-95073, Akta 537) sebagai persiapan migrasi berkas fisik September 2026.
           </p>
         </div>
 
@@ -1342,7 +1344,7 @@ const confirmPendingAction = async () => {
             className="text-xs text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900 hover:bg-emerald-50 dark:hover:bg-emerald-950"
           >
             <Check className="w-3.5 h-3.5 mr-1.5" />
-            <span>Set Counter Titik Awal ke R-1850</span>
+            <span>Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)</span>
           </Button>
 
           <Button
@@ -1354,7 +1356,7 @@ const confirmPendingAction = async () => {
             className="text-xs text-slate-600 dark:text-slate-400"
           >
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-            <span>Muat 3 Mock Data Uji</span>
+            <span>Muat 3 Mock Data Uji (September 2026)</span>
           </Button>
         </div>
       </div>

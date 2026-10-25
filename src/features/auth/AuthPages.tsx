@@ -280,9 +280,8 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
               muted
               loop
               playsInline
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ease-in-out ${
-                activeSlide === index ? 'opacity-40' : 'opacity-0'
-              }`}
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ease-in-out ${activeSlide === index ? 'opacity-40' : 'opacity-0'
+                }`}
               src={slide.videoUrl}
             />
           ))}
@@ -334,11 +333,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
               {CAROUSEL_SLIDES.map((slide, index) => (
                 <div
                   key={slide.id}
-                  className={`transition-all duration-500 ${
-                    activeSlide === index
-                      ? 'opacity-100 relative z-10'
-                      : 'opacity-0 absolute inset-0 pointer-events-none z-0'
-                  }`}
+                  className={`transition-all duration-500 ${activeSlide === index
+                    ? 'opacity-100 relative z-10'
+                    : 'opacity-0 absolute inset-0 pointer-events-none z-0'
+                    }`}
                 >
                   <h2 className="text-[2.35rem] font-medium text-white mb-3 tracking-tighter leading-[1.1] text-reveal-up drop-shadow-lg">
                     {slide.title}
@@ -362,11 +360,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                   aria-label={`Pindah ke slide ${index + 1}`}
                 >
                   <div
-                    className={`h-1.5 rounded-full transition-all duration-500 shadow-sm ${
-                      activeSlide === index
-                        ? 'w-10 bg-blue-500'
-                        : 'w-2 bg-slate-500/50 group-hover:bg-slate-400'
-                    }`}
+                    className={`h-1.5 rounded-full transition-all duration-500 shadow-sm ${activeSlide === index
+                      ? 'w-10 bg-blue-500'
+                      : 'w-2 bg-slate-500/50 group-hover:bg-slate-400'
+                      }`}
                   />
                 </button>
               ))}
@@ -376,6 +373,22 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
 
         {/* PANEL KANAN: Flexbox Layout Tegak (flex flex-col h-full) */}
         <div className="w-full lg:w-[45%] h-full flex flex-col bg-white dark:bg-[#0A0A0A] relative z-10 overflow-hidden">
+
+          {/* Mobile Branding Header */}
+          <div className="lg:hidden absolute top-4 left-6 z-30 flex items-center gap-2.5">
+            <div className="w-10 h-10 bg-slate-900 dark:bg-white rounded-xl flex items-center justify-center shadow-md shadow-slate-900/20">
+              <Scale className="w-5 h-5 text-white dark:text-slate-900" />
+            </div>
+
+            <div className="text-left">
+              <span className="font-sans text-xl font-bold tracking-tight text-slate-900 dark:text-white block">
+                Rekapta.
+              </span>
+              <span className="text-[10px] text-slate-400 font-medium">
+                Kantor Notaris &amp; PPAT Lia Amalia, S.H.
+              </span>
+            </div>
+          </div>
 
           <div className="absolute top-0 right-0 w-96 h-96 bg-blue-500/10 rounded-full blur-[100px] pointer-events-none -translate-y-1/2 translate-x-1/3 z-0" />
           <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-500/10 rounded-full blur-[100px] pointer-events-none translate-y-1/3 -translate-x-1/3 z-0" />
@@ -413,11 +426,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
           </div>
 
           {/* 2. Area Scroll Form (flex-1 mengisi sisa ruang, overflow-y-auto aktif) */}
-          <div className="flex-1 overflow-y-auto custom-scrollbar px-6 sm:px-12 md:px-16 lg:px-20 py-6 relative z-20">
+          <div className="flex-1 overflow-y-auto custom-scrollbar px-6 sm:px-12 md:px-16 lg:px-20 py-20 relative z-20">
             <div className="w-full max-w-[430px] mx-auto space-y-6">
 
               {/* Mobile Branding Header */}
-              <div className="flex lg:hidden items-center justify-center gap-2.5 mb-2">
+              {/* <div className="flex lg:hidden items-center justify-center gap-2.5 mb-2">
                 <div className="w-10 h-10 bg-slate-900 dark:bg-white rounded-xl flex items-center justify-center shadow-md shadow-slate-900/20">
                   <Scale className="w-5 h-5 text-white dark:text-slate-900" />
                 </div>
@@ -429,7 +442,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                     Kantor Notaris &amp; PPAT Lia Amalia, S.H.
                   </span>
                 </div>
-              </div>
+              </div> */}
 
               {/* Headline */}
               <div className="space-y-1.5 text-center lg:text-left">
@@ -532,7 +545,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                           required
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
-                          placeholder="Sesuai KTP/SK"
+                          placeholder="Nama lengkap Anda"
                           className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
                         />
                       </div>
@@ -548,11 +561,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                             key={r}
                             type="button"
                             onClick={() => setRole(r)}
-                            className={`py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                              role === r
-                                ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-600/20'
-                                : 'bg-white dark:bg-[#111] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
-                            }`}
+                            className={`py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${role === r
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-600/20'
+                              : 'bg-white dark:bg-[#111] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
+                              }`}
                           >
                             {r.replace('_', ' ')}
                           </button>
@@ -581,7 +593,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                     <label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                       Kata Sandi
                     </label>
-                    {isLogin && (
+                    {isLogin && !isSupabaseActive && (
                       <span className="text-[11px] font-medium text-slate-400">
                         Default: Notaris123!
                       </span>
@@ -650,13 +662,12 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Ulangi kata sandi"
-                        className={`w-full pl-3.5 pr-11 py-2.5 bg-slate-50 dark:bg-[#111] border rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none transition-all shadow-2xs placeholder-slate-400 ${
-                          confirmPassword.length > 0
-                            ? isPasswordMatch
-                              ? 'border-emerald-500 focus:ring-1 focus:ring-emerald-500'
-                              : 'border-red-500 focus:ring-1 focus:ring-red-500'
-                            : 'border-slate-200 dark:border-slate-800 focus:border-blue-600 focus:ring-1 focus:ring-blue-600'
-                        }`}
+                        className={`w-full pl-3.5 pr-11 py-2.5 bg-slate-50 dark:bg-[#111] border rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none transition-all shadow-2xs placeholder-slate-400 ${confirmPassword.length > 0
+                          ? isPasswordMatch
+                            ? 'border-emerald-500 focus:ring-1 focus:ring-emerald-500'
+                            : 'border-red-500 focus:ring-1 focus:ring-red-500'
+                          : 'border-slate-200 dark:border-slate-800 focus:border-blue-600 focus:ring-1 focus:ring-blue-600'
+                          }`}
                       />
                       <button
                         type="button"

@@ -12,10 +12,11 @@ export interface ValidationCheckResult {
 }
 
 /**
- * Combines date ('YYYY-MM-DD') and time ('HH:MM' or 'HH:MM:SS') into ISO-like string
+ * Combines date ('YYYY-MM-DD') and time ('HH:mm', 'HH.mm', or 'HH:mm:ss') into ISO-like string
  */
 export function combineDateTime(date: string, time: string): string {
-  const cleanTime = time.length === 5 ? `${time}:00` : time;
+  const normTime = String(time || '').trim().replace(/\./g, ':');
+  const cleanTime = normTime.length === 5 ? `${normTime}:00` : normTime;
   return `${date}T${cleanTime}`;
 }
 
@@ -152,15 +153,16 @@ export function validateBatchRows(
       continue;
     }
 
-    // BR-14: Check duplicate identity in same batch
-    const identityKey = `${data.tanggal_akta}|${data.nama_akta.trim().toLowerCase()}|${data.para_pihak.trim().toLowerCase()}`;
+    // E-DUP-01: Cek duplikasi waktu akta dalam satu batch (tanpa merujuk judul maupun para pihak)
+    const normalizedTime = (data.jam_akta || '').trim().replace(/\./g, ':');
+    const identityKey = `${data.tanggal_akta}|${normalizedTime}`;
     if (seenIdentities.has(identityKey)) {
       rowResults.push({
         rowNo,
         result: {
           valid: false,
           code: 'E-DUP-01',
-          message: `E-DUP-01: Akta duplikat terdeteksi pada baris lain dengan tanggal, nama akta, dan para pihak yang sama (BR-14).`
+          message: `E-DUP-01: Akta duplikat terdeteksi pada baris lain dengan tanggal dan jam akta yang sama (${data.tanggal_akta} ${data.jam_akta}).`
         }
       });
       continue;
