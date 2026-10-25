@@ -61,7 +61,21 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   onBackToApp,
   canBackToApp = false
 }) => {
-  const { login, register, isAuthenticated, currentUser } = useAuth();
+  const authContext = useAuth();
+  const { login, register, isAuthenticated, currentUser } = authContext;
+
+  // Deteksi status koneksi Supabase dari Env dan AuthContext
+  const hasEnvSupabase = Boolean(
+    import.meta.env?.VITE_SUPABASE_URL && import.meta.env?.VITE_SUPABASE_ANON_KEY
+  );
+  const isSupabaseActive =
+    hasEnvSupabase ||
+    Boolean(
+      (authContext as any)?.isSupabaseConnected ??
+      (authContext as any)?.isSupabaseConfigured ??
+      (authContext as any)?.supabase
+    );
+
   const { theme, toggleTheme } = useTheme();
 
   const [isLogin, setIsLogin] = useState(true);
@@ -127,7 +141,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
     resetForm();
   };
 
-  // Quick fill helper for the 3 registered actors
   const handleQuickFill = (emailVal: string, defaultUsername: string, defaultName: string, roleVal: UserRole) => {
     if (isLogin) {
       setIdentifier(emailVal);
@@ -211,7 +224,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   return (
     <>
       <style>{`
-        /* Text Reveal Animation */
         .text-reveal-up {
           animation: revealUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
@@ -220,7 +232,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
           to { opacity: 1; transform: translateY(0); }
         }
 
-        /* Float & Bounce Animation for Glass Icons */
         @keyframes floatBounce1 {
           0%, 100% { transform: translate(0, 0) rotate(0deg); }
           33% { transform: translate(15px, -25px) rotate(8deg); }
@@ -242,7 +253,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
         .animate-glass-4 { animation: floatBounce1 14s infinite ease-in-out reverse; }
         .animate-glass-5 { animation: floatBounce2 18s infinite ease-in-out reverse; }
 
-        /* Custom Scrollbar for Form Area */
         .custom-scrollbar::-webkit-scrollbar {
           width: 6px;
         }
@@ -258,13 +268,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
         }
       `}</style>
 
-      {/* Main Container - Strict Viewport Height */}
+      {/* Container Utama Viewport */}
       <div className="flex h-screen w-full bg-white dark:bg-[#0A0A0A] font-sans overflow-hidden transition-colors">
 
-        {/* LEFT PANEL: Sticky Video Banner (55% width, non-scrollable) */}
+        {/* PANEL KIRI: Banner Video (Desktop Only) */}
         <div className="hidden lg:flex lg:w-[55%] h-full relative bg-slate-900 overflow-hidden flex-col justify-between p-12 z-0 select-none">
-
-          {/* Video Backgrounds */}
           {CAROUSEL_SLIDES.map((slide, index) => (
             <video
               key={slide.id}
@@ -279,35 +287,27 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
             />
           ))}
 
-          {/* Floating Glassmorphism Icons (E-Ledger Concept) */}
           <div className="absolute inset-0 z-10 pointer-events-none overflow-hidden">
-            {/* Top Right */}
             <div className="absolute top-[15%] right-[10%] p-4 bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl animate-glass-1 shadow-2xl shadow-sky-900/50">
               <ShieldCheck className="w-8 h-8 text-sky-300" />
             </div>
-            {/* Middle Left */}
             <div className="absolute top-[40%] left-[15%] p-3 bg-white/5 backdrop-blur-sm border border-white/10 rounded-xl animate-glass-2 shadow-xl shadow-blue-900/40">
               <FileLock2 className="w-6 h-6 text-blue-300" />
             </div>
-            {/* Center Right */}
             <div className="absolute top-[55%] right-[20%] p-5 bg-indigo-500/20 backdrop-blur-lg border border-indigo-300/30 rounded-[2rem] animate-glass-3 shadow-2xl shadow-indigo-900/50">
               <DatabaseZap className="w-10 h-10 text-indigo-300" />
             </div>
-            {/* Bottom Left */}
             <div className="absolute bottom-[25%] left-[10%] p-3.5 bg-white/10 backdrop-blur-md border border-white/20 rounded-full animate-glass-4 shadow-lg shadow-sky-900/30">
               <LockKeyhole className="w-5 h-5 text-sky-200" />
             </div>
-            {/* Top Center */}
             <div className="absolute top-[25%] left-[45%] p-2.5 bg-blue-500/10 backdrop-blur-sm border border-blue-300/20 rounded-lg animate-glass-5">
               <SearchCode className="w-4 h-4 text-blue-200" />
             </div>
           </div>
 
-          {/* Gradient Overlays */}
           <div className="absolute inset-0 bg-gradient-to-b from-slate-950/60 via-transparent to-slate-950/90 z-10" />
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-blue-900/30 via-transparent to-transparent z-10" />
 
-          {/* Logo Brand (Top relative) */}
           <div className="relative z-20 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center border border-white/20 shadow-lg">
@@ -329,7 +329,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
             </div>
           </div>
 
-          {/* Carousel Text Copy (Bottom relative) */}
           <div className="relative z-20 w-full max-w-xl flex flex-col justify-end">
             <div className="relative mb-6">
               {CAROUSEL_SLIDES.map((slide, index) => (
@@ -354,7 +353,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
               ))}
             </div>
 
-            {/* Pagination Dots */}
             <div className="flex items-center gap-3 pt-2">
               {CAROUSEL_SLIDES.map((_, index) => (
                 <button
@@ -376,15 +374,14 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
           </div>
         </div>
 
-        {/* RIGHT PANEL: Scrollable Form Area with Flex-Centered Layout */}
-        <div className="w-full lg:w-[45%] h-full overflow-y-auto overflow-x-hidden bg-white dark:bg-[#0A0A0A] relative custom-scrollbar flex flex-col z-10">
+        {/* PANEL KANAN: Flexbox Layout Tegak (flex flex-col h-full) */}
+        <div className="w-full lg:w-[45%] h-full flex flex-col bg-white dark:bg-[#0A0A0A] relative z-10 overflow-hidden">
 
-          {/* Decorative Background Blurs */}
-          <div className="absolute top-0 right-0 w-96 h-96 bg-blue-500/10 rounded-full blur-[100px] pointer-events-none -translate-y-1/2 translate-x-1/3" />
-          <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-500/10 rounded-full blur-[100px] pointer-events-none translate-y-1/3 -translate-x-1/3" />
+          <div className="absolute top-0 right-0 w-96 h-96 bg-blue-500/10 rounded-full blur-[100px] pointer-events-none -translate-y-1/2 translate-x-1/3 z-0" />
+          <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-500/10 rounded-full blur-[100px] pointer-events-none translate-y-1/3 -translate-x-1/3 z-0" />
 
-          {/* Top Actions: Theme Toggle & Back to Dashboard */}
-          <div className="relative z-30 flex items-center justify-between px-6 sm:px-10 pt-6">
+          {/* 1. Header Aksi Atas (Fixed) */}
+          <div className="shrink-0 relative z-30 flex items-center justify-between px-6 sm:px-10 pt-6 pb-2">
             <div className="flex items-center gap-2">
               {canBackToApp && onBackToApp && (
                 <button
@@ -415,9 +412,9 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
             </button>
           </div>
 
-          {/* Centered Content Wrapper */}
-          <div className="flex-1 flex flex-col justify-center px-6 sm:px-12 md:px-16 lg:px-20 py-8 min-h-max relative z-20">
-            <div className="w-full max-w-[430px] mx-auto space-y-7">
+          {/* 2. Area Scroll Form (flex-1 mengisi sisa ruang, overflow-y-auto aktif) */}
+          <div className="flex-1 overflow-y-auto custom-scrollbar px-6 sm:px-12 md:px-16 lg:px-20 py-6 relative z-20">
+            <div className="w-full max-w-[430px] mx-auto space-y-6">
 
               {/* Mobile Branding Header */}
               <div className="flex lg:hidden items-center justify-center gap-2.5 mb-2">
@@ -446,52 +443,54 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                 </p>
               </div>
 
-              {/* 3 Aktor Utama yang Terdaftar di Supabase Auth */}
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#121212] border border-slate-200/80 dark:border-slate-800/80">
-                <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-2 font-medium">
-                  <span className="flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-                    <span>3 Aktor Terdaftar di Supabase Auth:</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400">1-Klik Isi Form</span>
+              {/* Blok 3 Aktor Demo: HANYA MUNCUL JIKA SUPABASE TIDAK AKTIF */}
+              {!isSupabaseActive && (
+                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#121212] border border-slate-200/80 dark:border-slate-800/80">
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-2 font-medium">
+                    <span className="flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5 text-sky-500" />
+                      <span>3 Aktor Demo:</span>
+                    </span>
+                    <span className="text-[10px] text-slate-400">1-Klik Isi Form</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickFill('staf.input@rekapta.legal', 'staf_input', 'Ardiansyah (Staf Input)', 'STAF_INPUT')}
+                      className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
+                    >
+                      <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
+                        Staf Input
+                      </div>
+                      <div className="text-[9px] text-slate-400 truncate">staf_input</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleQuickFill('notaris.lia@rekapta.legal', 'notaris_lia', 'Lia Amalia, S.H.', 'NOTARIS')}
+                      className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
+                    >
+                      <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
+                        Notaris
+                      </div>
+                      <div className="text-[9px] text-slate-400 truncate">notaris_lia</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleQuickFill('admin.it@rekapta.legal', 'admin_it', 'Admin Teknis IT', 'ADMIN')}
+                      className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
+                    >
+                      <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
+                        Admin IT
+                      </div>
+                      <div className="text-[9px] text-slate-400 truncate">admin_it</div>
+                    </button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleQuickFill('staf.input@rekapta.legal', 'staf_input', 'Ardiansyah (Staf Input)', 'STAF_INPUT')}
-                    className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
-                  >
-                    <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
-                      Staf Input
-                    </div>
-                    <div className="text-[9px] text-slate-400 truncate">staf_input</div>
-                  </button>
+              )}
 
-                  <button
-                    type="button"
-                    onClick={() => handleQuickFill('notaris.lia@rekapta.legal', 'notaris_lia', 'Lia Amalia, S.H.', 'NOTARIS')}
-                    className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
-                  >
-                    <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
-                      Notaris
-                    </div>
-                    <div className="text-[9px] text-slate-400 truncate">notaris_lia</div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleQuickFill('admin.it@rekapta.legal', 'admin_it', 'Admin Teknis IT', 'ADMIN')}
-                    className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
-                  >
-                    <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
-                      Admin IT
-                    </div>
-                    <div className="text-[9px] text-slate-400 truncate">admin_it</div>
-                  </button>
-                </div>
-              </div>
-
-              {/* Notifications */}
+              {/* Notifikasi Pesan */}
               {errorMessage && (
                 <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300 shadow-xs animate-in fade-in">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -505,7 +504,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                 </div>
               )}
 
-              {/* Form Content */}
+              {/* Form Input */}
               <form onSubmit={isLogin ? handleLogin : handleSignUp} className="space-y-4">
 
                 {!isLogin && (
@@ -608,7 +607,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                   </div>
                 </div>
 
-                {/* Complex Password Validation Bar in Register mode */}
+                {/* Validasi Sandi (Mode Daftar) */}
                 {!isLogin && password.length > 0 && (
                   <div className="space-y-2.5 pt-1">
                     <div className="flex gap-1 h-1.5 px-1">
@@ -620,65 +619,20 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                       ))}
                     </div>
                     <div className="grid grid-cols-2 gap-y-1 text-[10px] sm:text-[11px] px-1">
-                      <div
-                        className={`flex items-center gap-1.5 ${
-                          pwdReqs.length ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'
-                        }`}
-                      >
-                        {pwdReqs.length ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />
-                        )}{' '}
-                        Min. 8 Karakter
+                      <div className={`flex items-center gap-1.5 ${pwdReqs.length ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        {pwdReqs.length ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Min. 8 Karakter
                       </div>
-                      <div
-                        className={`flex items-center gap-1.5 ${
-                          pwdReqs.upper ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'
-                        }`}
-                      >
-                        {pwdReqs.upper ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />
-                        )}{' '}
-                        Huruf Kapital
+                      <div className={`flex items-center gap-1.5 ${pwdReqs.upper ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        {pwdReqs.upper ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Huruf Kapital
                       </div>
-                      <div
-                        className={`flex items-center gap-1.5 ${
-                          pwdReqs.lower ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'
-                        }`}
-                      >
-                        {pwdReqs.lower ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />
-                        )}{' '}
-                        Huruf Kecil
+                      <div className={`flex items-center gap-1.5 ${pwdReqs.lower ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        {pwdReqs.lower ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Huruf Kecil
                       </div>
-                      <div
-                        className={`flex items-center gap-1.5 ${
-                          pwdReqs.number ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'
-                        }`}
-                      >
-                        {pwdReqs.number ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />
-                        )}{' '}
-                        Kombinasi Angka
+                      <div className={`flex items-center gap-1.5 ${pwdReqs.number ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        {pwdReqs.number ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Kombinasi Angka
                       </div>
-                      <div
-                        className={`flex items-center gap-1.5 ${
-                          pwdReqs.special ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'
-                        }`}
-                      >
-                        {pwdReqs.special ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />
-                        )}{' '}
-                        Simbol Spesial
+                      <div className={`flex items-center gap-1.5 ${pwdReqs.special ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        {pwdReqs.special ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Simbol Spesial
                       </div>
                     </div>
                   </div>
@@ -726,8 +680,8 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                 </button>
               </form>
 
-              {/* Bottom Actions & Mode Toggle */}
-              <div className="flex flex-col items-center gap-4 pt-3 pb-2">
+              {/* Toggle Mode */}
+              <div className="flex flex-col items-center gap-4 pt-1 pb-2">
                 <p className="text-xs text-slate-600 dark:text-slate-400">
                   {isLogin ? 'Belum memiliki akun? ' : 'Sudah memiliki akun? '}
                   <button
@@ -738,14 +692,18 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                     {isLogin ? 'Daftar sekarang' : 'Log in'}
                   </button>
                 </p>
-
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 text-center max-w-[320px] leading-relaxed">
-                  Dengan masuk, Anda tunduk pada Kebijakan Privasi dan Protokol Keamanan E-Ledger Rekapta. Enkripsi TLS 1.3 &amp; RLS PostgreSQL aktif.
-                </p>
               </div>
 
             </div>
           </div>
+
+          {/* 3. Footer (shrink-0 menempel alami di paling bawah tanpa floating) */}
+          <div className="shrink-0 relative z-30 w-full px-6 py-3.5 bg-slate-50/50 dark:bg-[#0A0A0A] border-t border-slate-200/60 dark:border-slate-800/60">
+            <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 text-center max-w-sm mx-auto leading-relaxed font-normal">
+              Dengan masuk, Anda tunduk pada Kebijakan Privasi dan Protokol Keamanan E-Ledger Rekapta. Enkripsi TLS 1.3 &amp; RLS PostgreSQL aktif.
+            </p>
+          </div>
+
         </div>
       </div>
     </>
