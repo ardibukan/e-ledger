@@ -152,7 +152,7 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
           <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
             {label} {required && <span className="text-rose-500">*</span>}
           </label>
-          <span className="text-[10px] text-slate-400 font-mono">Format Indonesia</span>
+          <span className="text-[10px] text-slate-400 font-mono">Format ID</span>
         </div>
       )}
 
@@ -203,14 +203,11 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
             <button
               type="button"
               onClick={openNativePicker}
-              className="text-[11px] font-medium text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 cursor-pointer"
+              className="text-[11px] font-medium text-sky-700 dark:text-sky-300 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/80"
               title="Buka pemilih tanggal sistem"
             >
-              Kalender
-            </button>
-            <span className="text-[11px] font-medium text-sky-700 dark:text-sky-300 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/80">
               Ubah
-            </span>
+            </button>
           </div>
         </div>
 

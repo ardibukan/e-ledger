@@ -5,7 +5,7 @@ import { Select } from '../../components/ui/Select';
 import { Modal } from '../../components/ui/Modal';
 import { AlertBanner } from '../../components/ui/AlertBanner';
 import { useAuth } from '../../context/AuthContext';
-import { fetchAllDeeds, cancelAkta, correctAkta, deleteAkta } from '../../services/aktaService';
+import { fetchPaginatedDeeds, cancelAkta, correctAkta, deleteAkta } from '../../services/aktaService';
 import { Akta, BentukDokumen } from '../../types';
 import { formatDateIndo } from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
@@ -24,13 +24,24 @@ import {
   Calendar,
   X,
   Trash2,
-  AlertCircle
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Loader2
 } from 'lucide-react';
 
 export const RepertoriumPage: React.FC = () => {
   const { activeRole, currentUser, permissions } = useAuth();
   const [deeds, setDeeds] = useState<Akta[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Pagination State
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
 
   // Global Page Feedback Notification (Toast / Alert)
   const [feedback, setFeedback] = useState<{
@@ -50,10 +61,20 @@ export const RepertoriumPage: React.FC = () => {
 
   // Filter State
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'AKTIF' | 'BATAL'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+
+  // Debounce search query to reduce database load
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   // Modals - Cancel
   const [selectedAktaForCancel, setSelectedAktaForCancel] = useState<Akta | null>(null);
@@ -85,21 +106,51 @@ export const RepertoriumPage: React.FC = () => {
 
   const loadDeeds = async () => {
     setIsLoading(true);
-    const result = await fetchAllDeeds({
-      searchQuery,
-      status: statusFilter,
-      jenisAkta: categoryFilter,
-      startDate: startDate || undefined,
-      endDate: endDate || undefined,
-      userRole: activeRole
-    });
-    setDeeds(result);
-    setIsLoading(false);
+    try {
+      const result = await fetchPaginatedDeeds({
+        page,
+        pageSize,
+        searchQuery: debouncedSearch,
+        status: statusFilter,
+        jenisAkta: categoryFilter,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        userRole: activeRole
+      });
+      setDeeds(result.data);
+      setTotalCount(result.totalCount);
+      setTotalPages(result.totalPages);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
     loadDeeds();
-  }, [searchQuery, statusFilter, categoryFilter, startDate, endDate, activeRole]);
+  }, [page, pageSize, debouncedSearch, statusFilter, categoryFilter, startDate, endDate, activeRole]);
+
+  // Pagination page numbers generator with ellipsis
+  const getPageNumbers = () => {
+    const delta = 1;
+    const range: (number | string)[] = [];
+    const left = Math.max(2, page - delta);
+    const right = Math.min(totalPages - 1, page + delta);
+
+    range.push(1);
+    if (left > 2) {
+      range.push('...');
+    }
+    for (let i = left; i <= right; i++) {
+      range.push(i);
+    }
+    if (right < totalPages - 1) {
+      range.push('...');
+    }
+    if (totalPages > 1) {
+      range.push(totalPages);
+    }
+    return range;
+  };
 
   // Open modal helpers with pristine state
   const openCancelModal = (akta: Akta) => {
@@ -263,7 +314,12 @@ export const RepertoriumPage: React.FC = () => {
         type: 'success',
         message: successMessage
       });
-      loadDeeds();
+
+      if (deeds.length === 1 && page > 1) {
+        setPage(p => p - 1);
+      } else {
+        loadDeeds();
+      }
 
       // Tutup otomatis dialog setelah 1.5 detik
       setTimeout(() => {
@@ -338,7 +394,10 @@ export const RepertoriumPage: React.FC = () => {
           <div className="lg:col-span-3">
             <Select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as any);
+                setPage(1);
+              }}
               options={[
                 { value: 'ALL', label: 'Semua Status (Aktif & Batal)' },
                 { value: 'AKTIF', label: 'Hanya Akta Aktif' },
@@ -351,7 +410,10 @@ export const RepertoriumPage: React.FC = () => {
           <div className="lg:col-span-3">
             <Select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setPage(1);
+              }}
               options={[
                 { value: 'ALL', label: 'Semua Kategori Akta' },
                 ...DEFAULT_DEED_CATEGORIES.map(c => ({ value: c.name, label: c.name }))
@@ -370,14 +432,20 @@ export const RepertoriumPage: React.FC = () => {
             <input
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setPage(1);
+              }}
               className="p-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 font-mono"
             />
             <span className="text-slate-400">s/d</span>
             <input
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setPage(1);
+              }}
               className="p-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 font-mono"
             />
           </div>
@@ -385,10 +453,12 @@ export const RepertoriumPage: React.FC = () => {
             <button
               onClick={() => {
                 setSearchQuery('');
+                setDebouncedSearch('');
                 setStatusFilter('ALL');
                 setCategoryFilter('ALL');
                 setStartDate('');
                 setEndDate('');
+                setPage(1);
               }}
               className="text-xs text-rose-600 hover:text-rose-700 font-medium ml-auto cursor-pointer"
             >
@@ -400,25 +470,37 @@ export const RepertoriumPage: React.FC = () => {
 
       {/* Repertorium Table */}
       <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
+        {isLoading && deeds.length > 0 && (
+          <div className="h-0.5 w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div className="h-full bg-sky-600 animate-pulse w-full"></div>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-center text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
               <tr>
-                <th className="py-3 px-4 w-28 text-center">No. R- (Repertorium)</th>
-                <th className="py-3 px-4 w-24 text-center">No. Akta</th>
-                <th className="py-3 px-4 w-36">Tanggal & Jam</th>
-                <th className="py-3 px-4">Nama / Judul Akta</th>
-                <th className="py-3 px-4">Para Pihak</th>
-                <th className="py-3 px-4 w-24">Bentuk</th>
+                <th className="py-3 px-4 min-w-[120px] text-center">No. Akta</th>
+                <th className="py-3 px-4 w-36 text-center">Tanggal dan Waktu</th>
+                <th className="py-3 px-4 text-center">Judul Akta</th>
+                <th className="py-3 px-4 min-w-[200px] text-left">Para Pihak</th>
+                <th className="py-3 px-4 w-24 text-center">Bentuk</th>
                 <th className="py-3 px-4 w-24 text-center">Status</th>
-                <th className="py-3 px-4 w-32 text-right">Aksi</th>
+                <th className="py-3 px-4 w-32 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {deeds.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-14 text-center text-slate-400">
-                    Tidak ada akta yang sesuai dengan kriteria pencarian.
+                  <td colSpan={7} className="py-14 text-center text-slate-400">
+                    {isLoading ? (
+                      <div className="flex flex-col items-center justify-center gap-2">
+                        <Loader2 className="w-5 h-5 animate-spin text-sky-600 dark:text-sky-400" />
+                        <span>Memuat data buku repertorium...</span>
+                      </div>
+                    ) : (
+                      <span>Tidak ada akta yang sesuai dengan kriteria pencarian.</span>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -431,57 +513,71 @@ export const RepertoriumPage: React.FC = () => {
                         isBatal ? 'bg-rose-50/20 dark:bg-rose-950/15 text-slate-500' : ''
                       }`}
                     >
-                      {/* Nomor Repertorium Kumulatif dengan format R- */}
-                      <td className="py-3 px-4 font-mono font-bold text-center text-emerald-600 dark:text-emerald-400 tabular-nums">
-                        R-{akta.nomor_repertorium}
+                      {/* Kolom 1: Gabungan No. Akta dan No. Urut (Repertorium) */}
+                      <td className="py-3.5 px-4 tabular-nums text-center">
+                        <div className="font-mono font-bold text-slate-900 dark:text-slate-100 text-sm text-center">
+                          {akta.nomor_akta}
+                        </div>
+                        <div className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center justify-center gap-1 font-medium">
+                          <span className="font-semibold">R-{akta.nomor_repertorium}</span>
+                        </div>
                       </td>
 
-                      {/* Nomor Akta Bulanan */}
-                      <td className="py-3 px-4 font-mono font-bold text-center text-slate-900 dark:text-slate-100 tabular-nums">
-                        {akta.nomor_akta}
+                      {/* Kolom 2: Tanggal dan Waktu */}
+                      <td className="py-3.5 px-4 font-mono tabular-nums whitespace-nowrap">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200">
+                          {formatDateIndo(akta.tanggal_akta)}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {akta.jam_akta} WIB
+                        </div>
                       </td>
 
-                      {/* Tanggal & Jam */}
-                      <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
-                        <div className="font-semibold text-slate-800 dark:text-slate-200">{formatDateIndo(akta.tanggal_akta)}</div>
-                        <div className="text-[11px] text-slate-400">{akta.jam_akta} WIB</div>
-                      </td>
-
-                      {/* Nama Akta */}
-                      <td className="py-3 px-4">
+                      {/* Kolom 3: Judul Akta */}
+                      <td className="py-3.5 px-4 text-center">
                         <div className={`font-semibold ${isBatal ? 'line-through text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}>
                           {akta.nama_akta}
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{akta.jenis_akta}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5 flex items-center justify-center gap-1.5 flex-wrap">
+                          <span className="font-medium text-slate-500 dark:text-slate-400">{akta.jenis_akta}</span>
+                          {akta.sifat_akta && akta.sifat_akta !== akta.nama_akta && (
+                            <>
+                              <span className="text-slate-300 dark:text-slate-600">·</span>
+                              <span className="italic text-slate-400">{akta.sifat_akta}</span>
+                            </>
+                          )}
+                        </div>
                       </td>
 
-                      {/* Para Pihak */}
-                      <td className="py-3 px-4 max-w-xs text-slate-600 dark:text-slate-300 whitespace-pre-line text-[11px] leading-relaxed">
-                        {akta.para_pihak}
+                      {/* Kolom 4: Para Pihak */}
+                      <td className="py-3.5 px-4 max-w-xs text-slate-600 dark:text-slate-300 whitespace-pre-line text-[11px] leading-relaxed text-left">
+                        <div className="line-clamp-2 hover:line-clamp-none transition-all font-mono">
+                          {akta.para_pihak}
+                        </div>
                       </td>
 
-                      {/* Bentuk Dokumen */}
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-medium">
+                      {/* Kolom 5: Bentuk */}
+                      <td className="py-3.5 px-4 text-center">
+                        <span className="inline-block px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">
                           {akta.bentuk_dokumen}
                         </span>
                       </td>
 
-                      {/* Status */}
-                      <td className="py-3 px-4 text-center">
+                      {/* Kolom 6: Status */}
+                      <td className="py-3.5 px-4 text-center">
                         {isBatal ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/80 dark:border-rose-900">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/80 dark:border-rose-900">
                             BATAL
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-900">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-900">
                             AKTIF
                           </span>
                         )}
                       </td>
 
-                      {/* Aksi */}
-                      <td className="py-3 px-4 text-right">
+                      {/* Kolom 7: Aksi */}
+                      <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1">
                           {/* Lihat Detail Lengkap */}
                           <button
@@ -501,17 +597,6 @@ export const RepertoriumPage: React.FC = () => {
                             <Edit3 className="w-4 h-4" />
                           </button>
 
-                          {/* Hapus Akta (Admin & Notaris) */}
-                          {(activeRole === 'ADMIN' || activeRole === 'NOTARIS') && (
-                            <button
-                              onClick={() => openDeleteModal(akta)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                              title="Hapus Akta dari Buku Repertorium"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-
                           {/* Cancel Akta (NOTARIS & ADMIN) */}
                           {!isBatal && (activeRole === 'NOTARIS' || activeRole === 'ADMIN') && (
                             <button
@@ -522,6 +607,17 @@ export const RepertoriumPage: React.FC = () => {
                               <XCircle className="w-4 h-4" />
                             </button>
                           )}
+
+                                                    {/* Hapus Akta (Admin & Notaris) */}
+                          {(activeRole === 'ADMIN' || activeRole === 'NOTARIS') && (
+                            <button
+                              onClick={() => openDeleteModal(akta)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                              title="Hapus Akta dari Buku Repertorium"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -530,6 +626,124 @@ export const RepertoriumPage: React.FC = () => {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Pagination Controls Bar */}
+        <div className="px-4 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          {/* Left: Record Range Summary & Per Page Selector */}
+          <div className="flex flex-wrap items-center gap-3 text-slate-600 dark:text-slate-400">
+            <span>
+              {totalCount === 0 ? (
+                'Tidak ada akta ditemukan'
+              ) : (
+                <>
+                  Menampilkan{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {(page - 1) * pageSize + 1}
+                  </strong>{' '}
+                  -{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {Math.min(page * pageSize, totalCount)}
+                  </strong>{' '}
+                  dari{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {totalCount}
+                  </strong>{' '}
+                  akta
+                </>
+              )}
+            </span>
+
+            <div className="flex items-center gap-1.5 pl-2 sm:border-l sm:border-slate-200 dark:sm:border-slate-800">
+              <span className="text-slate-500">Per halaman:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 font-medium focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Right: Page Navigation Buttons */}
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1">
+              {/* First Page */}
+              <button
+                onClick={() => setPage(1)}
+                disabled={page === 1 || isLoading}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Halaman Pertama"
+              >
+                <ChevronsLeft className="w-4 h-4" />
+              </button>
+
+              {/* Prev Page */}
+              <button
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                disabled={page === 1 || isLoading}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Halaman Sebelumnya"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              {/* Page Numbers */}
+              <div className="flex items-center gap-1 mx-1">
+                {getPageNumbers().map((pNum, idx) => {
+                  if (pNum === '...') {
+                    return (
+                      <span key={`dots-${idx}`} className="px-1.5 text-slate-400 dark:text-slate-500 font-mono">
+                        ...
+                      </span>
+                    );
+                  }
+                  const isCurrent = pNum === page;
+                  return (
+                    <button
+                      key={`page-${pNum}`}
+                      onClick={() => setPage(Number(pNum))}
+                      disabled={isLoading}
+                      className={`min-w-7 h-7 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-sky-600 text-white shadow-xs'
+                          : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {pNum}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Next Page */}
+              <button
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                disabled={page === totalPages || isLoading}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Halaman Selanjutnya"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+
+              {/* Last Page */}
+              <button
+                onClick={() => setPage(totalPages)}
+                disabled={page === totalPages || isLoading}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Halaman Terakhir"
+              >
+                <ChevronsRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

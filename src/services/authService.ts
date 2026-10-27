@@ -160,7 +160,7 @@ export async function registerUser(params: {
   password: string;
   role?: UserRole;
 }): Promise<AuthResponse> {
-  const { username, fullName, email, password, role = 'STAF_INPUT' } = params;
+  const { username, fullName, email, password } = params;
   const cleanUsername = username.trim().toLowerCase();
   const cleanEmail = email.trim().toLowerCase();
   const cleanName = fullName.trim();
@@ -180,6 +180,8 @@ export async function registerUser(params: {
       error: 'Registrasi akun nyata memerlukan koneksi Supabase yang aktif. Silakan hubungkan Supabase terlebih dahulu.'
     };
   }
+
+  const role: UserRole = 'STAF_INPUT';
 
   try {
     // 1. Check if username already exists in user_profiles

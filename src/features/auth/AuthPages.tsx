@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { UserRole } from '../../types';
+import { isSupabaseConfigured } from '../../core/supabase/client';
 
 interface AuthPagesProps {
   onAuthSuccess?: () => void;
@@ -65,16 +66,8 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   const { login, register, isAuthenticated, currentUser } = authContext;
 
   // Deteksi status koneksi Supabase dari Env dan AuthContext
-  const hasEnvSupabase = Boolean(
-    import.meta.env?.VITE_SUPABASE_URL && import.meta.env?.VITE_SUPABASE_ANON_KEY
-  );
-  const isSupabaseActive =
-    hasEnvSupabase ||
-    Boolean(
-      (authContext as any)?.isSupabaseConnected ??
-      (authContext as any)?.isSupabaseConfigured ??
-      (authContext as any)?.supabase
-    );
+  const isSupabaseActive = isSupabaseConfigured();
+  const isDemoMode = !isSupabaseActive;
 
   const { theme, toggleTheme } = useTheme();
 
@@ -457,7 +450,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
               </div>
 
               {/* Blok 3 Aktor Demo: HANYA MUNCUL JIKA SUPABASE TIDAK AKTIF */}
-              {!isSupabaseActive && (
+              {isDemoMode && (
                 <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#121212] border border-slate-200/80 dark:border-slate-800/80">
                   <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-2 font-medium">
                     <span className="flex items-center gap-1">
@@ -551,26 +544,32 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
-                        Otoritas Sistem (Role)
-                      </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(['STAF_INPUT', 'NOTARIS', 'ADMIN'] as UserRole[]).map((r) => (
-                          <button
-                            key={r}
-                            type="button"
-                            onClick={() => setRole(r)}
-                            className={`py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${role === r
-                              ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-600/20'
-                              : 'bg-white dark:bg-[#111] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
-                              }`}
-                          >
-                            {r.replace('_', ' ')}
-                          </button>
-                        ))}
+                    {isDemoMode ? (
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
+                          Otoritas Sistem (Role)
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {(['STAF_INPUT', 'NOTARIS', 'ADMIN'] as UserRole[]).map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => setRole(r)}
+                              className={`py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${role === r
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-600/20'
+                                : 'bg-white dark:bg-[#111] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
+                                }`}
+                            >
+                              {r.replace('_', ' ')}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Hanya digunakan untuk staf. Hak akses lainnya ditetapkan oleh administrator.
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -593,7 +592,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                     <label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                       Kata Sandi
                     </label>
-                    {isLogin && !isSupabaseActive && (
+                    {isLogin && isDemoMode && (
                       <span className="text-[11px] font-medium text-slate-400">
                         Default: Notaris123!
                       </span>

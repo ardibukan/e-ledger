@@ -365,7 +365,7 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
 
     const rawSifat = String(
       extractCellValue(r, 'sifat_akta', 'sifat', 'jenis_akta', 'jenis') ?? ''
-    ).trim() || 'Peralihan Hak';
+    ).trim() || '';
 
     const rawStatus = String(
       extractCellValue(r, 'status', 'keadaan') ?? ''

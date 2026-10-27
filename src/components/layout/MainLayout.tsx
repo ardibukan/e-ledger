@@ -25,10 +25,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
 
   const navTitles: Record<NavItemKey, string> = {
     dashboard: 'Dashboard & Ringkasan Ledger',
-    pencatatan: 'Pencatatan Akta Satuan (E-LEDGER AKTA)',
-    batch: 'Input Akta Massal / Staging (FR-06)',
-    repertorium: 'Buku Daftar Akta (Repertorium Notaris)',
-    laporan: 'Rekapitulasi Laporan Bulanan (Kemenkumham)',
+    pencatatan: 'Pencatatan Akta Satuan',
+    khusus: 'Pencatatan Akta Khusus',
+    batch: 'Input Akta Massal / Staging',
+    repertorium: 'Buku Daftar Akta',
+    laporan: 'Rekapitulasi Laporan Bulanan',
     audit: 'Immutable Audit Trail & Verifikasi State',
     migrasi: 'Migrasi Periode Berjalan (September 2026)',
     analitik: 'Analitik Visual & Klasifikasi Jenis Akta'

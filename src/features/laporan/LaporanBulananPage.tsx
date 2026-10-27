@@ -7,6 +7,7 @@ import { formatDateIndo, formatPeriodeNama, parseDateIdToIso, BULAN_INDO } from 
 import { formatSpelledPage } from '../../utils/spellNumber';
 import { NOTARY_OFFICE_CONFIG } from '../../core/config/constants';
 import { MonthlyReportMetadata, MonthlyReportRow, Akta } from '../../types';
+import { fetchMergedDeedsForReport, UnifiedDeed, naturalCompare } from '../../services/aktaKhususService';
 import { useAuth } from '../../context/AuthContext';
 import { getSupabaseClient } from '../../core/supabase/client';
 import {
@@ -36,15 +37,15 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
   const [selectedMonthNum, setSelectedMonthNum] = useState<number>(10);
   const selectedMonth = `${selectedYear}-${String(selectedMonthNum).padStart(2, '0')}`;
 
-  const [allDeeds, setAllDeeds] = useState<Akta[]>([]);
-  const [deeds, setDeeds] = useState<Akta[]>([]);
+  const [allDeeds, setAllDeeds] = useState<UnifiedDeed[]>([]);
+  const [deeds, setDeeds] = useState<UnifiedDeed[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<string>('');
   const [isSupabaseActive, setIsSupabaseActive] = useState<boolean>(false);
   const hasInitializedRef = useRef<boolean>(false);
 
-  // Load all deeds and filter by selectedMonth
+  // Load all deeds (regular + anomaly merged) and filter by selectedMonth
   const loadData = async (manualSync = false) => {
     if (manualSync) {
       setIsSyncing(true);
@@ -56,7 +57,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
       const client = getSupabaseClient();
       setIsSupabaseActive(Boolean(client));
 
-      const data = await fetchAllDeeds();
+      const data = await fetchMergedDeedsForReport();
       setAllDeeds(data);
 
       filterDeedsForMonth(data, selectedMonth);
@@ -69,7 +70,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
     }
   };
 
-  const filterDeedsForMonth = (sourceDeeds: Akta[], monthStr: string) => {
+  const filterDeedsForMonth = (sourceDeeds: UnifiedDeed[], monthStr: string) => {
     if (!monthStr) {
       setDeeds([]);
       return;
@@ -81,7 +82,14 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
         const p2 = d.periode ? d.periode.substring(0, 7) : '';
         return p1 === monthStr || p2 === monthStr;
       })
-      .sort((a, b) => a.nomor_repertorium - b.nomor_repertorium);
+      .sort((a, b) => {
+        if (a.tanggal_akta !== b.tanggal_akta) {
+          return a.tanggal_akta.localeCompare(b.tanggal_akta);
+        }
+        const repCompare = naturalCompare(a.nomor_repertorium, b.nomor_repertorium);
+        if (repCompare !== 0) return repCompare;
+        return naturalCompare(a.nomor_akta, b.nomor_akta);
+      });
     setDeeds(filtered);
   };
 
@@ -439,7 +447,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
         <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
           <span className="text-xs font-semibold text-slate-500">Rentang Nomor Akta Bulanan</span>
           <p className="text-xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-            {firstAkta > 0 ? `No. ${firstAkta} s/d ${lastAkta}` : 'Nihil'}
+            {totalAkta > 0 ? `No. ${firstAkta} s/d ${lastAkta}` : 'Nihil'}
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">Reset ke No. 1 tiap bulan (BR-01)</p>
         </div>
@@ -447,7 +455,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
         <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
           <span className="text-xs font-semibold text-slate-500">Rentang Repertorium</span>
           <p className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
-            {firstRep > 0 ? `R-${firstRep} s/d R-${lastRep}` : 'Nihil'}
+            {totalAkta > 0 ? `R-${firstRep} s/d R-${lastRep}` : 'Nihil'}
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">Kumulatif tunggal tanpa sela (BR-02)</p>
         </div>

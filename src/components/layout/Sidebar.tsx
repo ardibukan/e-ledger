@@ -17,6 +17,7 @@ import { useAuth } from '../../context/AuthContext';
 export type NavItemKey =
   | 'dashboard'
   | 'pencatatan'
+  | 'khusus'
   | 'batch'
   | 'repertorium'
   | 'laporan'
@@ -58,6 +59,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: <FilePlus2 className="w-4 h-4" />,
       visible: permissions.canRecordSingle,
       badge: 'FR-01'
+    },
+    {
+      key: 'khusus',
+      label: 'Akta Khusus',
+      icon: <Scale className="w-4 h-4" />,
+      visible: activeRole === 'NOTARIS',
+      badge: 'Notaris'
     },
     {
       key: 'batch',

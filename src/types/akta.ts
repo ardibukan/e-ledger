@@ -50,3 +50,39 @@ export interface AktaCancellationInput {
   akta_id: string;
   alasan_pembatalan: string;
 }
+
+export interface AktaKhusus {
+  id: string;
+  nomor_akta: string; // e.g. '102a', '15 bis'
+  periode: string; // 'YYYY-MM-01'
+  nomor_repertorium: string; // e.g. '1234a', '95073a'
+  tanggal_akta: string; // 'YYYY-MM-DD'
+  jam_akta: string; // 'HH:MM'
+  waktu_akta: string; // 'YYYY-MM-DDTHH:MM:SS'
+  nama_akta: string;
+  jenis_akta: string;
+  para_pihak: string;
+  sifat_akta: string;
+  bentuk_dokumen: BentukDokumen;
+  status: AktaStatus;
+  alasan_khusus: string;
+  created_by: string;
+  created_by_name: string;
+  created_at: string;
+  committed_at: string;
+  updated_at: string;
+  is_khusus?: boolean;
+}
+
+export interface AktaKhususInput {
+  nomor_akta: string;
+  nomor_repertorium: string;
+  tanggal_akta: string;
+  jam_akta: string;
+  nama_akta: string;
+  jenis_akta: string;
+  para_pihak: string;
+  sifat_akta: string;
+  bentuk_dokumen: BentukDokumen;
+  alasan_khusus: string;
+}

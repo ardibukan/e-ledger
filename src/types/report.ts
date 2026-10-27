@@ -1,6 +1,6 @@
 export interface MonthlyReportRow {
-  nomor_urut: number; // nomor repertorium
-  nomor_bulanan: number; // nomor akta
+  nomor_urut: number | string; // nomor repertorium (e.g. 1234 or '1234a')
+  nomor_bulanan: number | string; // nomor akta (e.g. 102 or '102a')
   tanggal_akta: string; // 'DD/MM/YYYY'
   sifat_akta: string; // nama / judul akta
   nama_penghadap: string; // para pihak atau kuasa
@@ -17,9 +17,9 @@ export interface MonthlyReportMetadata {
   totalAkta: number;
   totalAktif: number;
   totalBatal: number;
-  nomorAwalRepertorium: number;
-  nomorAkhirRepertorium: number;
-  nomorAwalAkta: number;
-  nomorAkhirAkta: number;
+  nomorAwalRepertorium: number | string;
+  nomorAkhirRepertorium: number | string;
+  nomorAwalAkta: number | string;
+  nomorAkhirAkta: number | string;
   tanggalCetak: string;
 }

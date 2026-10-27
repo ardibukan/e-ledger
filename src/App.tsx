@@ -12,6 +12,7 @@ import { LaporanBulananPage } from './features/laporan/LaporanBulananPage';
 import { AuditTrailPage } from './features/audit/AuditTrailPage';
 import { MigrasiDataPage } from './features/migrasi/MigrasiDataPage';
 import { AnalitikPage } from './features/analitik/AnalitikPage';
+import { FormAktaKhusus } from './features/khusus/formAktaKhusus';
 import { AuthPages } from './features/auth/AuthPages';
 
 function AppContent() {
@@ -65,6 +66,7 @@ function AppContent() {
       {currentNav === 'pencatatan' && (
         <PencatatanAktaPage onNavigateToRepertorium={() => setCurrentNav('repertorium')} />
       )}
+      {currentNav === 'khusus' && <FormAktaKhusus />}
       {currentNav === 'batch' && (
         <BatchPage onNavigateToRepertorium={() => setCurrentNav('repertorium')} />
       )}

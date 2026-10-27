@@ -102,6 +102,11 @@ export function getSavedSupabaseConfig(): SupabaseConfig {
   };
 }
 
+export function isSupabaseConfigured(): boolean {
+  const config = getSavedSupabaseConfig();
+  return Boolean(config.url && config.anonKey);
+}
+
 /**
  * Membersihkan seluruh cache Supabase di localStorage dan mereset active client.
  */
