@@ -45,6 +45,13 @@ export function getSavedSupabaseConfig(): SupabaseConfig {
   const envUrl = (((import.meta as any).env?.VITE_SUPABASE_URL as string) || '').trim();
   const envKey = (((import.meta as any).env?.VITE_SUPABASE_ANON_KEY as string) || '').trim();
 
+  console.info('[Supabase Deployment Check]', {
+    urlExists: Boolean(envUrl),
+    urlFormatValid: /^https:\/\/[a-zA-Z0-9-]+\.supabase\.co\/?$/.test(envUrl),
+    keyExists: Boolean(envKey),
+    keyLength: envKey.length,
+  });
+
   // Validasi apakah envUrl & envKey valid (bukan placeholder template)
   const isEnvConfigured = Boolean(
     envUrl &&
@@ -270,8 +277,8 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
             errorMessage: isMissingTable
               ? `Tabel ${tbl} belum dibuat di Supabase`
               : isRlsError
-              ? `Tabel ${tbl} terproteksi RLS (khusus user terautentikasi)`
-              : error.message
+                ? `Tabel ${tbl} terproteksi RLS (khusus user terautentikasi)`
+                : error.message
           });
         } else {
           if (tbl === 'counter_repertorium' && data && data.length > 0) {
