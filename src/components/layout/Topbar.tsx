@@ -23,13 +23,16 @@ interface TopbarProps {
   pageTitle: string;
   onOpenTestModal: () => void;
   onOpenSqlModal: () => void;
+  onNavigateToProfile?: () => void;
+
 }
 
 export const Topbar: React.FC<TopbarProps> = ({
   onOpenMobileMenu,
   pageTitle,
   onOpenTestModal,
-  onOpenSqlModal
+  onOpenSqlModal,
+  onNavigateToProfile
 }) => {
   const {
     currentUser,
@@ -39,7 +42,6 @@ export const Topbar: React.FC<TopbarProps> = ({
     switchRole,
     logout,
     openAuthPage,
-    isAuthenticated
   } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { status, openConfigModal } = useSupabaseConfig();
@@ -132,19 +134,17 @@ export const Topbar: React.FC<TopbarProps> = ({
                     key={role}
                     onClick={() => switchRole(role)}
                     title={`Uji simulasi tampilan peran: ${roleLabels[role].desc}`}
-                    className={`px-2.5 py-1 rounded-lg font-medium transition-all duration-150 flex items-center gap-1.5 cursor-pointer ${
-                      isSelected
-                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-semibold'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
+                    className={`px-2.5 py-1 rounded-lg font-medium transition-all duration-150 flex items-center gap-1.5 cursor-pointer ${isSelected
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                      }`}
                   >
                     <span>{roleLabels[role].label}</span>
                     <span
-                      className={`text-[9px] px-1 py-0.2 rounded font-mono ${
-                        isSelected
-                          ? 'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300'
-                          : 'bg-slate-200/70 dark:bg-slate-700/70 text-slate-500 dark:text-slate-400'
-                      }`}
+                      className={`text-[9px] px-1 py-0.2 rounded font-mono ${isSelected
+                        ? 'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300'
+                        : 'bg-slate-200/70 dark:bg-slate-700/70 text-slate-500 dark:text-slate-400'
+                        }`}
                     >
                       {roleLabels[role].badge}
                     </span>
@@ -156,11 +156,10 @@ export const Topbar: React.FC<TopbarProps> = ({
             {/* Supabase Connection Status Pill (Hanya untuk uji koneksi, tanpa inputan URL/token manual) */}
             <button
               onClick={openConfigModal}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all duration-150 cursor-pointer shadow-2xs ${
-                status === 'connected'
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200/90 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/80 hover:bg-emerald-100/70'
-                  : 'bg-slate-50/90 text-slate-700 border-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700 hover:bg-slate-100'
-              }`}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all duration-150 cursor-pointer shadow-2xs ${status === 'connected'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200/90 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/80 hover:bg-emerald-100/70'
+                : 'bg-slate-50/90 text-slate-700 border-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700 hover:bg-slate-100'
+                }`}
               title="Uji Koneksi Supabase (Hanya untuk Admin)"
             >
               <Database className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
@@ -168,9 +167,8 @@ export const Topbar: React.FC<TopbarProps> = ({
                 {status === 'connected' ? 'Supabase Aktif' : 'Engine Lokal'}
               </span>
               <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  status === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
-                }`}
+                className={`w-2 h-2 rounded-full shrink-0 ${status === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                  }`}
               />
             </button>
 
@@ -213,7 +211,11 @@ export const Topbar: React.FC<TopbarProps> = ({
             aria-label="Profil Pengguna"
           >
             <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-2xs">
-              {currentUser.name.charAt(0).toUpperCase()}
+              {currentUser.avatarUrl ? (
+                <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
+              ) : (
+                currentUser.name.charAt(0).toUpperCase()
+              )}
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400 mr-1" />
           </button>
@@ -222,8 +224,12 @@ export const Topbar: React.FC<TopbarProps> = ({
           {isProfileMenuOpen && (
             <div className="absolute right-0 mt-2 w-64 p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-800 z-50 text-xs animate-in fade-in slide-in-from-top-2 duration-150">
               <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-xs">
-                  {currentUser.name.charAt(0).toUpperCase()}
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-xs overflow-hidden">
+                  {currentUser.avatarUrl ? (
+                    <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
+                  ) : (
+                    currentUser.name.charAt(0).toUpperCase()
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-bold text-slate-900 dark:text-slate-100 truncate">
@@ -261,18 +267,22 @@ export const Topbar: React.FC<TopbarProps> = ({
                 </div>
               </div>
 
-              {/* Actions: Ganti Akun / Logout */}
+              {/* Actions: Profile Saya & Logout */}
               <div className="pt-2 space-y-1">
                 <button
                   type="button"
                   onClick={() => {
                     setIsProfileMenuOpen(false);
-                    openAuthPage();
+                    if (onNavigateToProfile) {
+                      onNavigateToProfile();
+                    } else {
+                      openAuthPage();
+                    }
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition-colors text-left cursor-pointer"
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold transition-colors text-left cursor-pointer"
                 >
                   <User className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                  <span>{isAuthenticated ? 'Ganti Sesi Akun' : 'Masuk (Login)'}</span>
+                  <span>Profile Saya</span>
                 </button>
 
                 <button

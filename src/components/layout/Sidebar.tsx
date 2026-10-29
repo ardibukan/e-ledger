@@ -22,7 +22,8 @@ export type NavItemKey =
   | 'laporan'
   | 'audit'
   | 'migrasi'
-  | 'analitik';
+  | 'analitik'
+  | 'profile';
 
 interface SidebarProps {
   currentNav: NavItemKey;
@@ -37,7 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpenMobile,
   onCloseMobile
 }) => {
-  const { activeRole, currentUser, permissions, openAuthPage } = useAuth();
+  const { activeRole, currentUser, permissions } = useAuth();
 
   const coreNavItems: {
     key: NavItemKey;
@@ -46,46 +47,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
     visible: boolean;
     badge?: string;
   }[] = [
-    {
-      key: 'dashboard',
-      label: 'Beranda',
-      icon: <LayoutDashboard className="w-4 h-4" />,
-      visible: true
-    },
-    {
-      key: 'pencatatan',
-      label: 'Catat Akta Satuan',
-      icon: <FilePlus2 className="w-4 h-4" />,
-      visible: permissions.canRecordSingle,
-      badge: 'FR-01'
-    },
-    {
-      key: 'khusus',
-      label: 'Akta Khusus',
-      icon: <Scale className="w-4 h-4" />,
-      visible: activeRole === 'NOTARIS',
-      badge: 'Notaris'
-    },
-    {
-      key: 'batch',
-      label: 'Input Akta Massal',
-      icon: <Layers className="w-4 h-4" />,
-      visible: permissions.canRecordBatch,
-      badge: 'Staging'
-    },
-    {
-      key: 'repertorium',
-      label: 'Buku Notaris',
-      icon: <BookOpen className="w-4 h-4" />,
-      visible: true
-    },
-    {
-      key: 'laporan',
-      label: 'Laporan Bulanan',
-      icon: <FileSpreadsheet className="w-4 h-4" />,
-      visible: permissions.canExportReports || activeRole === 'NOTARIS'
-    }
-  ];
+      {
+        key: 'dashboard',
+        label: 'Beranda',
+        icon: <LayoutDashboard className="w-4 h-4" />,
+        visible: true
+      },
+      {
+        key: 'pencatatan',
+        label: 'Catat Akta Satuan',
+        icon: <FilePlus2 className="w-4 h-4" />,
+        visible: permissions.canRecordSingle,
+        badge: 'FR-01'
+      },
+      {
+        key: 'khusus',
+        label: 'Akta Khusus',
+        icon: <Scale className="w-4 h-4" />,
+        visible: activeRole === 'NOTARIS',
+        badge: 'Notaris'
+      },
+      {
+        key: 'batch',
+        label: 'Input Akta Massal',
+        icon: <Layers className="w-4 h-4" />,
+        visible: permissions.canRecordBatch,
+        badge: 'Staging'
+      },
+      {
+        key: 'repertorium',
+        label: 'Buku Notaris',
+        icon: <BookOpen className="w-4 h-4" />,
+        visible: true
+      },
+      {
+        key: 'laporan',
+        label: 'Laporan Bulanan',
+        icon: <FileSpreadsheet className="w-4 h-4" />,
+        visible: permissions.canExportReports || activeRole === 'NOTARIS'
+      }
+    ];
 
   const secondaryNavItems: {
     key: NavItemKey;
@@ -94,26 +95,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
     visible: boolean;
     badge?: string;
   }[] = [
-    {
-      key: 'audit',
-      label: 'Audit Trail',
-      icon: <ShieldAlert className="w-4 h-4" />,
-      visible: permissions.canViewAuditTrail,
-      badge: activeRole === 'ADMIN' ? 'Masked' : 'Append'
-    },
-    {
-      key: 'migrasi',
-      label: 'Migrasi & Counter',
-      icon: <Database className="w-4 h-4" />,
-      visible: activeRole === 'ADMIN' || activeRole === 'NOTARIS'
-    },
-    {
-      key: 'analitik',
-      label: 'Analitik & Klasifikasi',
-      icon: <BarChart3 className="w-4 h-4" />,
-      visible: true
-    }
-  ];
+      {
+        key: 'audit',
+        label: 'Audit Trail',
+        icon: <ShieldAlert className="w-4 h-4" />,
+        visible: permissions.canViewAuditTrail,
+        badge: activeRole === 'ADMIN' ? 'Masked' : 'Append'
+      },
+      {
+        key: 'migrasi',
+        label: 'Migrasi & Counter',
+        icon: <Database className="w-4 h-4" />,
+        visible: activeRole === 'ADMIN' || activeRole === 'NOTARIS'
+      },
+      {
+        key: 'analitik',
+        label: 'Analitik & Klasifikasi',
+        icon: <BarChart3 className="w-4 h-4" />,
+        visible: true
+      }
+    ];
 
   const renderNavGroup = (items: typeof coreNavItems, groupTitle: string) => (
     <div className="space-y-1">
@@ -131,11 +132,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onSelectNav(item.key);
                 onCloseMobile();
               }}
-              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-150 text-left ${
-                isActive
+              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-150 text-left ${isActive
                   ? 'bg-gradient-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
-              }`}
+                }`}
             >
               <div className="flex items-center gap-3">
                 <span className={`transition-colors ${isActive ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200'}`}>
@@ -145,11 +145,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
               {item.badge ? (
                 <span
-                  className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium ${
-                    isActive
+                  className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium ${isActive
                       ? 'bg-sky-200/80 text-sky-900 dark:bg-sky-900/80 dark:text-sky-200'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                  }`}
+                    }`}
                 >
                   {item.badge}
                 </span>
@@ -197,19 +196,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="p-3.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-2.5">
         <button
           type="button"
-          onClick={openAuthPage}
-          className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 shadow-2xs transition-all text-left cursor-pointer group"
-          title="Buka Halaman Autentikasi / Ganti Sesi Akun"
+          onClick={() => {
+            onSelectNav('profile');
+            onCloseMobile();
+          }}
+          className={`w-full flex items-center gap-2.5 p-2 rounded-xl border shadow-2xs transition-all text-left cursor-pointer group ${currentNav === 'profile'
+              ? 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-500/50 ring-1 ring-blue-500/30'
+              : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800/80 border-slate-200/80 dark:border-slate-800'
+            }`}
+          title="Buka Halaman Profil Saya & Pengaturan Akun"
         >
           <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 flex items-center justify-center font-bold text-xs uppercase shrink-0 group-hover:bg-sky-200 dark:group-hover:bg-sky-900 transition-colors">
-            {currentUser.name.substring(0, 2)}
+            {currentUser.avatarUrl ? (
+              <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
+            ) : (
+              currentUser.name.substring(0, 2)
+            )}
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
               {currentUser.name}
             </p>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 capitalize">
-              Peran: {activeRole.toLowerCase().replace('_', ' ')}
+              Profil Saya · {activeRole.toLowerCase().replace('_', ' ')}
             </p>
           </div>
         </button>

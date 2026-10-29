@@ -94,6 +94,11 @@ export const AuthModal: React.FC = () => {
 
     if (!res.success) {
       setFeedback({ type: 'error', message: res.error || 'Pendaftaran gagal.' });
+    } else if (res.requiresEmailConfirmation) {
+      setFeedback({
+        type: 'success',
+        message: `Tautan verifikasi telah dikirim ke ${regEmail}. Buka inbox/spam email Anda dan klik konfirmasi untuk mengaktifkan akun.`
+      });
     } else {
       setFeedback({ type: 'success', message: res.message || 'Akun berhasil dibuat dan siap digunakan!' });
       setTimeout(() => {
@@ -150,11 +155,10 @@ export const AuthModal: React.FC = () => {
               setActiveTab('LOGIN');
               setFeedback(null);
             }}
-            className={`flex-1 py-2 font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-              activeTab === 'LOGIN'
+            className={`flex-1 py-2 font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${activeTab === 'LOGIN'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
+              }`}
           >
             <LogIn className="w-3.5 h-3.5" />
             <span>Masuk (Login)</span>
@@ -165,11 +169,10 @@ export const AuthModal: React.FC = () => {
               setActiveTab('REGISTER');
               setFeedback(null);
             }}
-            className={`flex-1 py-2 font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-              activeTab === 'REGISTER'
+            className={`flex-1 py-2 font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${activeTab === 'REGISTER'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
+              }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Daftar Akun (Register)</span>

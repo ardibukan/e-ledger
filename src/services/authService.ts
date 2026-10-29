@@ -6,6 +6,8 @@ export interface AuthResponse {
   user?: UserProfile;
   error?: string;
   message?: string;
+  requiresEmailConfirmation?: boolean;
+
 }
 
 export const PRESET_DEMO_USERS: Record<UserRole, UserProfile> = {
@@ -196,6 +198,7 @@ export async function registerUser(params: {
     }
 
     // 2. Call Supabase Auth signUp
+    const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
     const { data: authData, error: authErr } = await client.auth.signUp({
       email: cleanEmail,
       password,
@@ -204,7 +207,8 @@ export async function registerUser(params: {
           username: cleanUsername,
           full_name: cleanName,
           role
-        }
+        },
+        emailRedirectTo: redirectUrl
       }
     });
 
@@ -229,6 +233,28 @@ export async function registerUser(params: {
       // Trigger handles it
     }
 
+
+    // Periksa apakah Supabase membutuhkan konfirmasi email (session bernilai null atau email belum terkonfirmasi)
+    const hasActiveSession = !!authData.session;
+    const isEmailConfirmed = !!authData.user.email_confirmed_at;
+
+    if (!hasActiveSession && !isEmailConfirmed) {
+      return {
+        success: true,
+        requiresEmailConfirmation: true,
+        user: {
+          id: authData.user.id,
+          email: cleanEmail,
+          username: cleanUsername,
+          name: cleanName,
+          role,
+          isActive: true,
+          createdAt: new Date().toISOString()
+        },
+        message: `Tautan verifikasi telah dikirim ke ${cleanEmail}. Silakan periksa kotak masuk atau spam email Anda dan klik konfirmasi.`
+      };
+    }
+
     const newUserProfile: UserProfile = {
       id: authData.user.id,
       email: cleanEmail,
@@ -249,6 +275,216 @@ export async function registerUser(params: {
   }
 }
 
+
+/**
+ * Kirim ulang email verifikasi pendaftaran akun.
+ */
+export async function resendConfirmationEmail(email: string): Promise<{ success: boolean; message?: string; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { success: false, error: 'Koneksi Supabase belum terkonfigurasi.' };
+  }
+
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) {
+    return { success: false, error: 'Email wajib diisi.' };
+  }
+
+  try {
+    const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+    const { error } = await client.auth.resend({
+      type: 'signup',
+      email: cleanEmail,
+      options: {
+        emailRedirectTo: redirectUrl
+      }
+    });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    return {
+      success: true,
+      message: `Email verifikasi baru berhasil dikirim ke ${cleanEmail}! Silakan cek inbox/spam Anda.`
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Gagal mengirim ulang email verifikasi.' };
+  }
+}
+
+/**
+ * Perbarui metadata profil pengguna (Nama Lengkap dan Avatar).
+ */
+export async function updateUserProfileData(params: {
+  fullName?: string;
+  avatarUrl?: string;
+}): Promise<{ success: boolean; user?: UserProfile; message?: string; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { success: false, error: 'Koneksi Supabase belum terkonfigurasi.' };
+  }
+
+  try {
+    const updateData: { full_name?: string; avatar_url?: string } = {};
+    if (params.fullName !== undefined) updateData.full_name = params.fullName.trim();
+    if (params.avatarUrl !== undefined) updateData.avatar_url = params.avatarUrl;
+
+    // 1. Update Supabase Auth user metadata
+    const { data: authData, error: authError } = await client.auth.updateUser({
+      data: updateData
+    });
+
+    if (authError) {
+      return { success: false, error: authError.message };
+    }
+
+    const userId = authData.user?.id;
+    if (userId) {
+      // 2. Coba update tabel user_profiles jika tersedia
+      try {
+        const dbUpdate: any = {};
+        if (params.fullName !== undefined) dbUpdate.full_name = params.fullName.trim();
+        if (params.avatarUrl !== undefined) dbUpdate.avatar_url = params.avatarUrl;
+        await client.from('user_profiles').update(dbUpdate).eq('id', userId);
+      } catch (e) {
+        console.warn('Update user_profiles db warning (non-fatal):', e);
+      }
+    }
+
+    const refreshed = await fetchUserProfile(authData.user.id, authData.user.email || '');
+    return {
+      success: true,
+      user: refreshed,
+      message: 'Profil berhasil diperbarui!'
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Gagal memperbarui profil pengguna.' };
+  }
+}
+
+/**
+ * Ganti kata sandi dengan memvalidasi kata sandi saat ini terlebih dahulu.
+ */
+export async function changePasswordWithValidation(
+  currentPassword: string,
+  newPassword: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { success: false, error: 'Koneksi Supabase belum terkonfigurasi.' };
+  }
+
+  if (!currentPassword) {
+    return { success: false, error: 'Kata sandi saat ini wajib diisi untuk verifikasi keamanan.' };
+  }
+
+  if (newPassword.length < 8) {
+    return { success: false, error: 'Kata sandi baru minimal 8 karakter.' };
+  }
+
+  try {
+    // 1. Ambil pengguna aktif saat ini
+    const { data: { user } } = await client.auth.getUser();
+    if (!user || !user.email) {
+      return { success: false, error: 'Sesi login tidak ditemukan. Harap masuk kembali.' };
+    }
+
+    // 2. Validasi kata sandi saat ini via re-autentikasi signInWithPassword
+    const { error: signInError } = await client.auth.signInWithPassword({
+      email: user.email,
+      password: currentPassword
+    });
+
+    if (signInError) {
+      return {
+        success: false,
+        error: 'Kata sandi saat ini salah. Mohon periksa kembali kata sandi lama Anda.'
+      };
+    }
+
+    // 3. Perbarui ke kata sandi baru
+    const { error: updateError } = await client.auth.updateUser({
+      password: newPassword
+    });
+
+    if (updateError) {
+      return { success: false, error: updateError.message };
+    }
+
+    return {
+      success: true,
+      message: 'Kata sandi akun Anda berhasil diperbarui dengan aman!'
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Gagal memperbarui kata sandi.' };
+  }
+}
+
+/**
+ * Kirim email reset password via Supabase Auth (resetPasswordForEmail).
+ */
+export async function requestPasswordResetEmail(email: string): Promise<{ success: boolean; message?: string; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { success: false, error: 'Koneksi Supabase belum terkonfigurasi.' };
+  }
+
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) {
+    return { success: false, error: 'Alamat surel (email) wajib diisi.' };
+  }
+
+  try {
+    const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+    const { error } = await client.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: redirectUrl
+    });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    return {
+      success: true,
+      message: `Tautan pemulihan kata sandi telah dikirim ke ${cleanEmail}. Silakan periksa kotak masuk atau spam email Anda.`
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Gagal mengirim email reset kata sandi.' };
+  }
+}
+
+/**
+ * Update kata sandi langsung (digunakan saat sesi pemulihan PASSWORD_RECOVERY dari email).
+ */
+export async function updatePasswordDirectly(newPassword: string): Promise<{ success: boolean; message?: string; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { success: false, error: 'Koneksi Supabase belum terkonfigurasi.' };
+  }
+
+  if (newPassword.length < 8) {
+    return { success: false, error: 'Kata sandi baru minimal 8 karakter.' };
+  }
+
+  try {
+    const { error } = await client.auth.updateUser({
+      password: newPassword
+    });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    return {
+      success: true,
+      message: 'Kata sandi baru berhasil ditetapkan! Anda kini dapat masuk menggunakan kata sandi baru.'
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Gagal memperbarui kata sandi.' };
+  }
+}
+
 /**
  * Fetch profile by User ID.
  */
@@ -256,6 +492,18 @@ export async function fetchUserProfile(userId: string, fallbackEmail: string = '
   const client = getSupabaseClient();
   if (!client) {
     return PRESET_DEMO_USERS.STAF_INPUT;
+  }
+
+  let metadataAvatar: string | undefined = undefined;
+  let metadataFullName: string | undefined = undefined;
+  try {
+    const { data: { user } } = await client.auth.getUser();
+    if (user && user.id === userId) {
+      if (user.user_metadata?.avatar_url) metadataAvatar = user.user_metadata.avatar_url;
+      if (user.user_metadata?.full_name) metadataFullName = user.user_metadata.full_name;
+    }
+  } catch {
+    // Non-fatal
   }
 
   try {
@@ -270,9 +518,10 @@ export async function fetchUserProfile(userId: string, fallbackEmail: string = '
         id: data.id,
         email: data.email || fallbackEmail,
         username: data.username,
-        name: data.full_name || data.username || 'Pengguna',
+        name: data.full_name || metadataFullName || data.username || 'Pengguna',
         role: (data.role as UserRole) || 'STAF_INPUT',
         isActive: true,
+        avatarUrl: data.avatar_url || metadataAvatar,
         createdAt: data.created_at || new Date().toISOString()
       };
     }
@@ -283,7 +532,8 @@ export async function fetchUserProfile(userId: string, fallbackEmail: string = '
   return {
     id: userId,
     email: fallbackEmail,
-    name: fallbackEmail.split('@')[0] || 'Pengguna',
+    name: metadataFullName || fallbackEmail.split('@')[0] || 'Pengguna',
+    avatarUrl: metadataAvatar,
     role: 'STAF_INPUT',
     isActive: true,
     createdAt: new Date().toISOString()

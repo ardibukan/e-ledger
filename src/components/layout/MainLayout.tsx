@@ -32,7 +32,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     laporan: 'Rekapitulasi Laporan Bulanan',
     audit: 'Immutable Audit Trail & Verifikasi State',
     migrasi: 'Migrasi Periode Berjalan (September 2026)',
-    analitik: 'Analitik Visual & Klasifikasi Jenis Akta'
+    analitik: 'Analitik Visual & Klasifikasi Jenis Akta',
+    profile: 'Profil Saya & Pengaturan Akun'
   };
 
   return (
@@ -49,9 +50,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
       <div className="flex-1 flex flex-col min-w-0">
         <Topbar
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
-          pageTitle={navTitles[currentNav]}
+          pageTitle={navTitles[currentNav] || 'Profil Saya & Pengaturan Akun'}
           onOpenTestModal={() => setIsTestModalOpen(true)}
           onOpenSqlModal={() => setIsSqlModalOpen(true)}
+          onNavigateToProfile={() => onSelectNav('profile')}
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">

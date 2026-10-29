@@ -6,6 +6,11 @@ import {
   registerUser,
   logoutUser,
   fetchUserProfile,
+  updateUserProfileData,
+  changePasswordWithValidation,
+  requestPasswordResetEmail,
+  resendConfirmationEmail,
+  updatePasswordDirectly,
   PRESET_DEMO_USERS,
   AuthResponse
 } from '../services/authService';
@@ -22,6 +27,8 @@ interface AuthContextType {
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
+  isPasswordRecovery: boolean;
+  setIsPasswordRecovery: (val: boolean) => void;
   isAuthPageOpen: boolean;
   openAuthPage: () => void;
   closeAuthPage: () => void;
@@ -34,6 +41,11 @@ interface AuthContextType {
     role?: UserRole;
   }) => Promise<AuthResponse>;
   logout: () => Promise<void>;
+  updateProfile: (params: { fullName?: string; avatarUrl?: string }) => Promise<{ success: boolean; user?: UserProfile; message?: string; error?: string }>;
+  changePassword: (currentPass: string, newPass: string) => Promise<{ success: boolean; message?: string; error?: string }>;
+  requestPasswordReset: (email: string) => Promise<{ success: boolean; message?: string; error?: string }>;
+  resendConfirmEmail: (email: string) => Promise<{ success: boolean; message?: string; error?: string }>;
+  completePasswordRecovery: (newPass: string) => Promise<{ success: boolean; message?: string; error?: string }>
 }
 
 const STORAGE_AUTH_USER_KEY = 'rekapta_auth_user';
@@ -67,6 +79,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isAuthPageOpen, setIsAuthPageOpen] = useState<boolean>(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery');
+    }
+    return false;
+  });
 
   // Sync Supabase Auth session on mount and listen to changes
   useEffect(() => {
@@ -97,6 +115,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data: authListener } = client.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      }
+
       if (session?.user) {
         const profile = await fetchUserProfile(session.user.id, session.user.email || '');
         setCurrentUser(profile);
@@ -164,11 +186,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     email: string;
     password: string;
     role?: UserRole;
-  }) => {
+  }): Promise<AuthResponse> => {
     setIsLoadingAuth(true);
     try {
       const res = await registerUser(params);
-      if (res.success && res.user) {
+      // Hanya langsung login jika email TIDAK membutuhkan konfirmasi dan mengembalikan session aktif
+      if (res.success && !res.requiresEmailConfirmation && res.user) {
         setCurrentUser(res.user);
         setActualRole(res.user.role);
         setActiveRole(res.user.role);
@@ -176,6 +199,79 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsAuthModalOpen(false);
         setIsAuthPageOpen(false);
         localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(res.user));
+      }
+      return res;
+    } finally {
+      setIsLoadingAuth(false);
+    }
+  };
+
+
+  const updateProfile = async (params: { fullName?: string; avatarUrl?: string }) => {
+    setIsLoadingAuth(true);
+    try {
+      const res = await updateUserProfileData(params);
+      if (res.success && res.user) {
+        setCurrentUser(res.user);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(res.user));
+        }
+      } else if (res.success) {
+        setCurrentUser(prev => {
+          const updated = {
+            ...prev,
+            name: params.fullName !== undefined ? params.fullName : prev.name,
+            avatarUrl: params.avatarUrl !== undefined ? params.avatarUrl : prev.avatarUrl
+          };
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(updated));
+          }
+          return updated;
+        });
+      }
+      return res;
+    } finally {
+      setIsLoadingAuth(false);
+    }
+  };
+
+  const changePassword = async (currentPass: string, newPass: string) => {
+    setIsLoadingAuth(true);
+    try {
+      return await changePasswordWithValidation(currentPass, newPass);
+    } finally {
+      setIsLoadingAuth(false);
+    }
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    setIsLoadingAuth(true);
+    try {
+      return await requestPasswordResetEmail(email);
+    } finally {
+      setIsLoadingAuth(false);
+    }
+  };
+
+  const resendConfirmEmail = async (email: string) => {
+    setIsLoadingAuth(true);
+    try {
+      return await resendConfirmationEmail(email);
+    } finally {
+      setIsLoadingAuth(false);
+    }
+  };
+
+  const completePasswordRecovery = async (newPass: string) => {
+    setIsLoadingAuth(true);
+    try {
+      const res = await updatePasswordDirectly(newPass);
+      if (res.success) {
+        setIsPasswordRecovery(false);
+        // Clear recovery hash from URL if present
+        if (typeof window !== 'undefined' && window.history.replaceState) {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
       }
       return res;
     } finally {
@@ -211,12 +307,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthModalOpen,
         openAuthModal: () => setIsAuthPageOpen(true),
         closeAuthModal: () => setIsAuthModalOpen(false),
+        isPasswordRecovery,
+        setIsPasswordRecovery,
         isAuthPageOpen,
         openAuthPage: () => setIsAuthPageOpen(true),
         closeAuthPage: () => setIsAuthPageOpen(false),
         login,
         register,
-        logout
+        logout,
+        updateProfile,
+        changePassword,
+        requestPasswordReset,
+        resendConfirmEmail,
+        completePasswordRecovery
       }}
     >
       {children}

@@ -16,7 +16,12 @@ import {
   Sun,
   Moon,
   Sparkles,
-  UserCheck
+  UserCheck,
+  Mail,
+  Send,
+  KeyRound,
+  Copy,
+  RefreshCw
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -63,7 +68,17 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   canBackToApp = false
 }) => {
   const authContext = useAuth();
-  const { login, register, isAuthenticated, currentUser } = authContext;
+  const {
+    login,
+    register,
+    isAuthenticated,
+    currentUser,
+    resendConfirmEmail,
+    requestPasswordReset,
+    isPasswordRecovery,
+    setIsPasswordRecovery,
+    completePasswordRecovery
+  } = authContext;
 
   // Deteksi status koneksi Supabase dari Env dan AuthContext
   const isSupabaseActive = isSupabaseConfigured();
@@ -75,6 +90,27 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+
+  // Email Verification Pending State (Setelah pendaftaran nyata Supabase)
+  const [isVerificationPending, setIsVerificationPending] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState('');
+  const [isResending, setIsResending] = useState(false);
+  const [resendNotice, setResendNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Forgot Password View State
+  const [isForgotPasswordView, setIsForgotPasswordView] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [isSendingForgot, setIsSendingForgot] = useState(false);
+  const [forgotNotice, setForgotNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Password Recovery Mode State (Datang dari tautan email reset password)
+  const [recoveryPassword, setRecoveryPassword] = useState('');
+  const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState('');
+  const [showRecoveryPassword, setShowRecoveryPassword] = useState(false);
+  const [isSavingRecovery, setIsSavingRecovery] = useState(false);
+  const [recoveryNotice, setRecoveryNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -194,6 +230,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
 
       if (!res.success) {
         setErrorMessage(res.error || 'Registrasi gagal diproses. Terjadi anomali pada sistem.');
+      } else if (res.requiresEmailConfirmation) {
+        // Mode konfirmasi email aktif di Supabase: Jangan lakukan fake bypass! Tampilkan instruksi verifikasi nyata.
+        setIsVerificationPending(true);
+        setPendingEmail(identifier.trim());
+        setSuccessMessage(null);
       } else {
         setSuccessMessage('Akun berhasil didaftarkan dan terhubung ke profil pengguna. Menginisialisasi sesi...');
         setTimeout(() => {
@@ -204,6 +245,87 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
       setErrorMessage(err?.message || 'Registrasi gagal diproses. Terjadi anomali pada sistem.');
     } finally {
       setLoading(false);
+    }
+  };
+
+
+  const handleResendConfirmation = async () => {
+    if (!pendingEmail) return;
+    setIsResending(true);
+    setResendNotice(null);
+    try {
+      const res = await resendConfirmEmail(pendingEmail);
+      if (res.success) {
+        setResendNotice({ type: 'success', text: res.message || 'Email verifikasi baru berhasil dikirim ulang!' });
+      } else {
+        setResendNotice({ type: 'error', text: res.error || 'Gagal mengirim ulang email konfirmasi.' });
+      }
+    } catch (e: any) {
+      setResendNotice({ type: 'error', text: e?.message || 'Gagal mengirim ulang email.' });
+    } finally {
+      setIsResending(false);
+    }
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!forgotEmail.trim()) {
+      setForgotNotice({ type: 'error', text: 'Masukkan alamat email Anda.' });
+      return;
+    }
+    setIsSendingForgot(true);
+    setForgotNotice(null);
+    try {
+      const res = await requestPasswordReset(forgotEmail.trim());
+      if (res.success) {
+        setForgotNotice({
+          type: 'success',
+          text: res.message || 'Tautan pemulihan kata sandi telah dikirim ke email Anda! Silakan periksa inbox/spam.'
+        });
+      } else {
+        setForgotNotice({ type: 'error', text: res.error || 'Gagal mengirim email reset kata sandi.' });
+      }
+    } catch (e: any) {
+      setForgotNotice({ type: 'error', text: e?.message || 'Terjadi kesalahan sistem.' });
+    } finally {
+      setIsSendingForgot(false);
+    }
+  };
+
+  const handleCompleteRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecoveryNotice(null);
+
+    if (recoveryPassword.length < 8) {
+      setRecoveryNotice({ type: 'error', text: 'Kata sandi baru minimal 8 karakter.' });
+      return;
+    }
+
+    if (recoveryPassword !== recoveryConfirmPassword) {
+      setRecoveryNotice({ type: 'error', text: 'Konfirmasi kata sandi tidak cocok.' });
+      return;
+    }
+
+    setIsSavingRecovery(true);
+    try {
+      const res = await completePasswordRecovery(recoveryPassword);
+      if (res.success) {
+        setRecoveryNotice({
+          type: 'success',
+          text: res.message || 'Kata sandi berhasil diperbarui! Mengalihkan ke sistem...'
+        });
+        setTimeout(() => {
+          setIsPasswordRecovery(false);
+          setIsLogin(true);
+          if (onAuthSuccess) onAuthSuccess();
+        }, 1200);
+      } else {
+        setRecoveryNotice({ type: 'error', text: res.error || 'Gagal menyimpan kata sandi baru.' });
+      }
+    } catch (e: any) {
+      setRecoveryNotice({ type: 'error', text: e?.message || 'Terjadi kesalahan sistem.' });
+    } finally {
+      setIsSavingRecovery(false);
     }
   };
 
@@ -440,270 +562,510 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
               {/* Headline */}
               <div className="space-y-1.5 text-center lg:text-left">
                 <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
-                  {isLogin ? 'Masuk ke Rekapta.' : 'Buat akun Anda.'}
+                  {isPasswordRecovery
+                    ? 'Tetapkan Kata Sandi Baru.'
+                    : isVerificationPending
+                      ? 'Verifikasi Email Anda.'
+                      : isForgotPasswordView
+                        ? 'Pemulihan Kata Sandi.'
+                        : isLogin
+                          ? 'Masuk ke Rekapta.'
+                          : 'Buat akun Anda.'}
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-light">
-                  {isLogin
-                    ? 'Gunakan email atau username terdaftar untuk melanjutkan ke buku ledger.'
-                    : 'Lengkapi data identitas untuk pendaftaran hak akses ke sistem legal.'}
+                  {isPasswordRecovery
+                    ? 'Masukkan kata sandi baru untuk mengamankan akun resmi Anda.'
+                    : isVerificationPending
+                      ? 'Tautan aktivasi resmi telah dikirim ke alamat email pendaftaran Anda.'
+                      : isForgotPasswordView
+                        ? 'Ketik email terdaftar untuk menerima tautan pemulihan kata sandi.'
+                        : isLogin
+                          ? 'Gunakan email atau username terdaftar untuk melanjutkan ke buku ledger.'
+                          : 'Lengkapi data identitas untuk pendaftaran hak akses ke sistem legal.'}
                 </p>
               </div>
 
-              {/* Blok 3 Aktor Demo: HANYA MUNCUL JIKA SUPABASE TIDAK AKTIF */}
-              {isDemoMode && (
-                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#121212] border border-slate-200/80 dark:border-slate-800/80">
-                  <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-2 font-medium">
-                    <span className="flex items-center gap-1">
-                      <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-                      <span>3 Aktor Demo:</span>
-                    </span>
-                    <span className="text-[10px] text-slate-400">1-Klik Isi Form</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFill('staf.input@rekapta.legal', 'staf_input', 'Ardiansyah (Staf Input)', 'STAF_INPUT')}
-                      className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
+              {/* TAMPILAN 1: SESI PEMULIHAN KATA SANDI (DARI TAUTAN EMAIL RECOVERY) */}
+              {isPasswordRecovery && (
+                <div className="space-y-4 animate-in fade-in duration-200">
+                  {recoveryNotice && (
+                    <div
+                      className={`p-3.5 rounded-xl text-xs flex items-center gap-2 ${recoveryNotice.type === 'success'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                        : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                        }`}
                     >
-                      <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
-                        Staf Input
-                      </div>
-                      <div className="text-[9px] text-slate-400 truncate">staf_input</div>
-                    </button>
+                      {recoveryNotice.type === 'success' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                      )}
+                      <span>{recoveryNotice.text}</span>
+                    </div>
+                  )}
 
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFill('notaris.lia@rekapta.legal', 'notaris_lia', 'Lia Amalia, S.H.', 'NOTARIS')}
-                      className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
-                    >
-                      <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
-                        Notaris
-                      </div>
-                      <div className="text-[9px] text-slate-400 truncate">notaris_lia</div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFill('admin.it@rekapta.legal', 'admin_it', 'Admin Teknis IT', 'ADMIN')}
-                      className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
-                    >
-                      <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
-                        Admin IT
-                      </div>
-                      <div className="text-[9px] text-slate-400 truncate">admin_it</div>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Notifikasi Pesan */}
-              {errorMessage && (
-                <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300 shadow-xs animate-in fade-in">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">{errorMessage}</span>
-                </div>
-              )}
-              {successMessage && (
-                <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 rounded-xl flex items-start gap-2.5 text-xs text-emerald-700 dark:text-emerald-300 shadow-xs animate-in fade-in">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">{successMessage}</span>
-                </div>
-              )}
-
-              {/* Form Input */}
-              <form onSubmit={isLogin ? handleLogin : handleSignUp} className="space-y-4">
-
-                {!isLogin && (
-                  <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
-                          Username
-                        </label>
+                  <form onSubmit={handleCompleteRecovery} className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
+                        Kata Sandi Baru
+                      </label>
+                      <div className="relative">
                         <input
-                          type="text"
+                          type={showRecoveryPassword ? 'text' : 'password'}
                           required
-                          value={username}
-                          onChange={(e) => setUsername(e.target.value)}
-                          placeholder="staf_ardi"
-                          className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
+                          value={recoveryPassword}
+                          onChange={(e) => setRecoveryPassword(e.target.value)}
+                          placeholder="Minimal 8 karakter"
+                          className="w-full pl-3.5 pr-11 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 transition-all shadow-2xs"
                         />
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
-                          Nama Lengkap
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={fullName}
-                          onChange={(e) => setFullName(e.target.value)}
-                          placeholder="Nama lengkap Anda"
-                          className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
-                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRecoveryPassword(!showRecoveryPassword)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1.5 cursor-pointer"
+                        >
+                          {showRecoveryPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
                       </div>
                     </div>
 
-                    {isDemoMode ? (
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
-                          Otoritas Sistem (Role)
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
+                        Ulangi Kata Sandi Baru
+                      </label>
+                      <input
+                        type={showRecoveryPassword ? 'text' : 'password'}
+                        required
+                        value={recoveryConfirmPassword}
+                        onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
+                        placeholder="Ketik ulang kata sandi baru"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 transition-all shadow-2xs"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isSavingRecovery || !recoveryPassword || recoveryPassword !== recoveryConfirmPassword}
+                      className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl text-xs sm:text-sm transition-all shadow-md shadow-blue-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 mt-4"
+                    >
+                      {isSavingRecovery ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
+                      <span>Tetapkan Kata Sandi Baru &amp; Masuk</span>
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* TAMPILAN 2: KONFIRMASI EMAIL PENDING (SETELAH PENDAFTARAN SUPABASE) */}
+              {!isPasswordRecovery && isVerificationPending && (
+                <div className="p-6 rounded-2xl bg-slate-50 dark:bg-[#121212] border border-slate-200/80 dark:border-slate-800/80 text-center space-y-4 animate-in fade-in duration-200">
+                  <div className="w-16 h-16 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 mx-auto flex items-center justify-center shadow-xs">
+                    <Mail className="w-8 h-8" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                      Periksa Kotak Masuk Email Anda
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                      Sesuai protokol keamanan Supabase Auth, kami telah mengirimkan tautan konfirmasi pendaftaran resmi ke:
+                    </p>
+                  </div>
+
+                  <div className="p-3 bg-white dark:bg-[#1a1a1a] rounded-xl border border-slate-200 dark:border-slate-800 font-mono text-xs font-bold text-blue-600 dark:text-blue-400 break-all select-all flex items-center justify-between">
+                    <span>{pendingEmail}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (navigator.clipboard) navigator.clipboard.writeText(pendingEmail);
+                      }}
+                      className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                      title="Salin Email"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="text-left text-xs text-slate-600 dark:text-slate-400 space-y-2 p-3.5 bg-white/70 dark:bg-[#181818] rounded-xl border border-slate-200/60 dark:border-slate-800/60">
+                    <p className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                      <span>Petunjuk Aktivasi Akun:</span>
+                    </p>
+                    <ol className="list-decimal pl-4 space-y-1.5 text-[11px] leading-relaxed">
+                      <li>Buka aplikasi atau web email Anda (<strong>{pendingEmail}</strong>).</li>
+                      <li>Periksa folder <strong>Inbox</strong> atau folder <strong>Spam / Junk</strong> jika belum muncul.</li>
+                      <li>Klik tombol atau tautan <strong>"Confirm your mail" / "Konfirmasi Email"</strong>.</li>
+                      <li>Setelah dikonfirmasi, browser Anda akan otomatis diarahkan kembali ke aplikasi E-Ledger Rekapta.</li>
+                    </ol>
+                  </div>
+
+                  {resendNotice && (
+                    <div
+                      className={`p-3 rounded-xl text-xs flex items-center gap-2 ${resendNotice.type === 'success'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                        : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                        }`}
+                    >
+                      {resendNotice.type === 'success' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                      )}
+                      <span>{resendNotice.text}</span>
+                    </div>
+                  )}
+
+                  <div className="pt-2 space-y-2">
+                    <button
+                      type="button"
+                      disabled={isResending}
+                      onClick={handleResendConfirmation}
+                      className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      {isResending ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                      <span>Kirim Ulang Email Konfirmasi</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsVerificationPending(false);
+                        setIsLogin(true);
+                      }}
+                      className="w-full py-2 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 text-xs font-semibold underline-offset-4 hover:underline cursor-pointer"
+                    >
+                      Kembali ke Halaman Masuk (Login)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TAMPILAN 3: LUPA KATA SANDI */}
+              {!isPasswordRecovery && !isVerificationPending && isForgotPasswordView && (
+                <div className="space-y-4 animate-in fade-in duration-200">
+                  {forgotNotice && (
+                    <div
+                      className={`p-3.5 rounded-xl text-xs flex items-center gap-2 ${forgotNotice.type === 'success'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                        : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                        }`}
+                    >
+                      {forgotNotice.type === 'success' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                      )}
+                      <span>{forgotNotice.text}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleForgotSubmit} className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
+                        Alamat Surel (Email) Terdaftar
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={forgotEmail}
+                        onChange={(e) => setForgotEmail(e.target.value)}
+                        placeholder="nama@domain.com"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 transition-all shadow-2xs"
+                      />
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 pl-1">
+                        Supabase Auth akan mengirimkan email pemulihan berisi tautan unik ke alamat di atas.
+                      </p>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isSendingForgot || !forgotEmail.trim()}
+                      className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl text-xs sm:text-sm transition-all shadow-md shadow-blue-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 mt-2"
+                    >
+                      {isSendingForgot ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                      <span>Kirim Tautan Pemulihan Kata Sandi</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsForgotPasswordView(false);
+                        setForgotNotice(null);
+                      }}
+                      className="w-full py-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      Kembali ke Halaman Masuk
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* TAMPILAN 4: FORM MASUK / DAFTAR STANDAR */}
+              {!isPasswordRecovery && !isVerificationPending && !isForgotPasswordView && (
+                <>
+
+                  {/* Blok 3 Aktor Demo: HANYA MUNCUL JIKA SUPABASE TIDAK AKTIF */}
+                  {isDemoMode && (
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#121212] border border-slate-200/80 dark:border-slate-800/80">
+                      <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-2 font-medium">
+                        <span className="flex items-center gap-1">
+                          <Sparkles className="w-3.5 h-3.5 text-sky-500" />
+                          <span>3 Aktor Demo:</span>
+                        </span>
+                        <span className="text-[10px] text-slate-400">1-Klik Isi Form</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleQuickFill('staf.input@rekapta.legal', 'staf_input', 'Ardiansyah (Staf Input)', 'STAF_INPUT')}
+                          className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
+                        >
+                          <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
+                            Staf Input
+                          </div>
+                          <div className="text-[9px] text-slate-400 truncate">staf_input</div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleQuickFill('notaris.lia@rekapta.legal', 'notaris_lia', 'Lia Amalia, S.H.', 'NOTARIS')}
+                          className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
+                        >
+                          <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
+                            Notaris
+                          </div>
+                          <div className="text-[9px] text-slate-400 truncate">notaris_lia</div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleQuickFill('admin.it@rekapta.legal', 'admin_it', 'Admin Teknis IT', 'ADMIN')}
+                          className="p-2 rounded-xl text-left bg-white dark:bg-[#1a1a1a] hover:bg-sky-50 dark:hover:bg-sky-950/30 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group"
+                        >
+                          <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 truncate">
+                            Admin IT
+                          </div>
+                          <div className="text-[9px] text-slate-400 truncate">admin_it</div>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Notifikasi Pesan */}
+                  {errorMessage && (
+                    <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300 shadow-xs animate-in fade-in">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="leading-relaxed">{errorMessage}</span>
+                    </div>
+                  )}
+                  {successMessage && (
+                    <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 rounded-xl flex items-start gap-2.5 text-xs text-emerald-700 dark:text-emerald-300 shadow-xs animate-in fade-in">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="leading-relaxed">{successMessage}</span>
+                    </div>
+                  )}
+
+                  {/* Form Input */}
+                  <form onSubmit={isLogin ? handleLogin : handleSignUp} className="space-y-4">
+
+                    {!isLogin && (
+                      <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
+                              Username
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={username}
+                              onChange={(e) => setUsername(e.target.value)}
+                              placeholder="staf_ardi"
+                              className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
+                              Nama Lengkap
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={fullName}
+                              onChange={(e) => setFullName(e.target.value)}
+                              placeholder="Nama lengkap Anda"
+                              className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
+                            />
+                          </div>
+                        </div>
+
+                        {isDemoMode ? (
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
+                              Otoritas Sistem (Role)
+                            </label>
+                            <div className="grid grid-cols-3 gap-2">
+                              {(['STAF_INPUT', 'NOTARIS', 'ADMIN'] as UserRole[]).map((r) => (
+                                <button
+                                  key={r}
+                                  type="button"
+                                  onClick={() => setRole(r)}
+                                  className={`py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${role === r
+                                    ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-600/20'
+                                    : 'bg-white dark:bg-[#111] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
+                                    }`}
+                                >
+                                  {r.replace('_', ' ')}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            Pendaftaran baru terdaftar sebagai Staf Input. Hak akses pengawas/notaris dikonfigurasi oleh administrator.
+
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
+                        {isLogin ? 'Alamat Email atau Username' : 'Alamat Surel (Email)'}
+                      </label>
+                      <input
+                        type={isLogin ? 'text' : 'email'}
+                        required
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        placeholder={isLogin ? 'email@domain.com atau username' : 'rekapta@domain.com'}
+                        className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between items-center ml-1 pr-1">
+                        <label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          Kata Sandi
                         </label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {(['STAF_INPUT', 'NOTARIS', 'ADMIN'] as UserRole[]).map((r) => (
-                            <button
-                              key={r}
-                              type="button"
-                              onClick={() => setRole(r)}
-                              className={`py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${role === r
-                                ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-600/20'
-                                : 'bg-white dark:bg-[#111] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
-                                }`}
-                            >
-                              {r.replace('_', ' ')}
-                            </button>
+                        {isLogin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsForgotPasswordView(true);
+                              setErrorMessage(null);
+                              setSuccessMessage(null);
+                            }}
+                            className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            Lupa kata sandi?
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="w-full pl-3.5 pr-11 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1.5 rounded-md focus:outline-none transition-colors cursor-pointer"
+                          aria-label="Tampilkan sandi"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Validasi Sandi (Mode Daftar) */}
+                    {!isLogin && password.length > 0 && (
+                      <div className="space-y-2.5 pt-1">
+                        <div className="flex gap-1 h-1.5 px-1">
+                          {[0, 1, 2, 3, 4].map((i) => (
+                            <div
+                              key={i}
+                              className={`flex-1 rounded-full transition-colors duration-300 ${getStrengthBarColor(i)}`}
+                            />
                           ))}
                         </div>
+                        <div className="grid grid-cols-2 gap-y-1 text-[10px] sm:text-[11px] px-1">
+                          <div className={`flex items-center gap-1.5 ${pwdReqs.length ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                            {pwdReqs.length ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Min. 8 Karakter
+                          </div>
+                          <div className={`flex items-center gap-1.5 ${pwdReqs.upper ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                            {pwdReqs.upper ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Huruf Kapital
+                          </div>
+                          <div className={`flex items-center gap-1.5 ${pwdReqs.lower ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                            {pwdReqs.lower ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Huruf Kecil
+                          </div>
+                          <div className={`flex items-center gap-1.5 ${pwdReqs.number ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                            {pwdReqs.number ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Kombinasi Angka
+                          </div>
+                          <div className={`flex items-center gap-1.5 ${pwdReqs.special ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                            {pwdReqs.special ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Simbol Spesial
+                          </div>
+                        </div>
                       </div>
-                    ) : (
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Hanya digunakan untuk staf. Hak akses lainnya ditetapkan oleh administrator.
-                      </p>
                     )}
-                  </div>
-                )}
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
-                    {isLogin ? 'Alamat Email atau Username' : 'Alamat Surel (Email)'}
-                  </label>
-                  <input
-                    type={isLogin ? 'text' : 'email'}
-                    required
-                    value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder={isLogin ? 'email@domain.com atau username' : 'rekapta@domain.com'}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex justify-between items-center ml-1 pr-1">
-                    <label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      Kata Sandi
-                    </label>
-                    {isLogin && isDemoMode && (
-                      <span className="text-[11px] font-medium text-slate-400">
-                        Default: Notaris123!
-                      </span>
+                    {!isLogin && (
+                      <div className="space-y-1.5 pt-1">
+                        <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
+                          Verifikasi Kata Sandi
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showConfirmPassword ? 'text' : 'password'}
+                            required
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder="Ulangi kata sandi"
+                            className={`w-full pl-3.5 pr-11 py-2.5 bg-slate-50 dark:bg-[#111] border rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none transition-all shadow-2xs placeholder-slate-400 ${confirmPassword.length > 0
+                              ? isPasswordMatch
+                                ? 'border-emerald-500 focus:ring-1 focus:ring-emerald-500'
+                                : 'border-red-500 focus:ring-1 focus:ring-red-500'
+                              : 'border-slate-200 dark:border-slate-800 focus:border-blue-600 focus:ring-1 focus:ring-blue-600'
+                              }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1.5 rounded-md focus:outline-none transition-colors cursor-pointer"
+                            aria-label="Tampilkan verifikasi sandi"
+                          >
+                            {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
                     )}
-                  </div>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full pl-3.5 pr-11 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
-                    />
+
                     <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1.5 rounded-md focus:outline-none transition-colors cursor-pointer"
-                      aria-label="Tampilkan sandi"
+                      type="submit"
+                      disabled={loading || (!isLogin && !isFormValid)}
+                      className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-xl text-sm transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 mt-6 cursor-pointer"
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                      <span>{isLogin ? 'Masuk ke Rekapta' : 'Daftar Akun Baru'}</span>
                     </button>
-                  </div>
-                </div>
+                  </form>
 
-                {/* Validasi Sandi (Mode Daftar) */}
-                {!isLogin && password.length > 0 && (
-                  <div className="space-y-2.5 pt-1">
-                    <div className="flex gap-1 h-1.5 px-1">
-                      {[0, 1, 2, 3, 4].map((i) => (
-                        <div
-                          key={i}
-                          className={`flex-1 rounded-full transition-colors duration-300 ${getStrengthBarColor(i)}`}
-                        />
-                      ))}
-                    </div>
-                    <div className="grid grid-cols-2 gap-y-1 text-[10px] sm:text-[11px] px-1">
-                      <div className={`flex items-center gap-1.5 ${pwdReqs.length ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
-                        {pwdReqs.length ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Min. 8 Karakter
-                      </div>
-                      <div className={`flex items-center gap-1.5 ${pwdReqs.upper ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
-                        {pwdReqs.upper ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Huruf Kapital
-                      </div>
-                      <div className={`flex items-center gap-1.5 ${pwdReqs.lower ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
-                        {pwdReqs.lower ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Huruf Kecil
-                      </div>
-                      <div className={`flex items-center gap-1.5 ${pwdReqs.number ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
-                        {pwdReqs.number ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Kombinasi Angka
-                      </div>
-                      <div className={`flex items-center gap-1.5 ${pwdReqs.special ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
-                        {pwdReqs.special ? <Check className="w-3.5 h-3.5" /> : <div className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-700 ml-0.5 mr-0.5" />} Simbol Spesial
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {!isLogin && (
-                  <div className="space-y-1.5 pt-1">
-                    <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 ml-1">
-                      Verifikasi Kata Sandi
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showConfirmPassword ? 'text' : 'password'}
-                        required
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Ulangi kata sandi"
-                        className={`w-full pl-3.5 pr-11 py-2.5 bg-slate-50 dark:bg-[#111] border rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none transition-all shadow-2xs placeholder-slate-400 ${confirmPassword.length > 0
-                          ? isPasswordMatch
-                            ? 'border-emerald-500 focus:ring-1 focus:ring-emerald-500'
-                            : 'border-red-500 focus:ring-1 focus:ring-red-500'
-                          : 'border-slate-200 dark:border-slate-800 focus:border-blue-600 focus:ring-1 focus:ring-blue-600'
-                          }`}
-                      />
+                  {/* Toggle Mode */}
+                  <div className="flex flex-col items-center gap-4 pt-1 pb-2">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {isLogin ? 'Belum memiliki akun? ' : 'Sudah memiliki akun? '}
                       <button
                         type="button"
-                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1.5 rounded-md focus:outline-none transition-colors cursor-pointer"
-                        aria-label="Tampilkan verifikasi sandi"
+                        onClick={handleToggleMode}
+                        className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 font-semibold transition-colors underline-offset-4 cursor-pointer"
                       >
-                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {isLogin ? 'Daftar sekarang' : 'Log in'}
                       </button>
-                    </div>
+                    </p>
                   </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={loading || (!isLogin && !isFormValid)}
-                  className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-xl text-sm transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 mt-6 cursor-pointer"
-                >
-                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                  <span>{isLogin ? 'Masuk ke Rekapta' : 'Daftar Akun Baru'}</span>
-                </button>
-              </form>
-
-              {/* Toggle Mode */}
-              <div className="flex flex-col items-center gap-4 pt-1 pb-2">
-                <p className="text-xs text-slate-600 dark:text-slate-400">
-                  {isLogin ? 'Belum memiliki akun? ' : 'Sudah memiliki akun? '}
-                  <button
-                    type="button"
-                    onClick={handleToggleMode}
-                    className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 font-semibold transition-colors underline-offset-4 cursor-pointer"
-                  >
-                    {isLogin ? 'Daftar sekarang' : 'Log in'}
-                  </button>
-                </p>
-              </div>
-
+                </>
+              )}
             </div>
           </div>
 

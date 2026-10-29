@@ -13,6 +13,7 @@ import { AuditTrailPage } from './features/audit/AuditTrailPage';
 import { MigrasiDataPage } from './features/migrasi/MigrasiDataPage';
 import { AnalitikPage } from './features/analitik/AnalitikPage';
 import { FormAktaKhusus } from './features/khusus/formAktaKhusus';
+import { ProfilePage } from './features/profile/ProfilePage';
 import { AuthPages } from './features/auth/AuthPages';
 
 function AppContent() {
@@ -75,6 +76,7 @@ function AppContent() {
       {currentNav === 'audit' && <AuditTrailPage />}
       {currentNav === 'migrasi' && <MigrasiDataPage />}
       {currentNav === 'analitik' && <AnalitikPage />}
+      {currentNav === 'profile' && <ProfilePage onNavigate={setCurrentNav} />}
     </MainLayout>
   );
 }
