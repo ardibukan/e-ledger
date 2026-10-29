@@ -8,14 +8,10 @@ import { fetchAuditLogs } from '../../services/auditService';
 import { AuditLog, AuditAction } from '../../types';
 import { formatDateTimeId } from '../../utils/dateFormatter';
 import {
-  ShieldAlert,
   Search,
   Eye,
-  CheckCircle2,
-  XCircle,
   FileText,
   Lock,
-  ArrowRight,
   ShieldCheck,
   X
 } from 'lucide-react';
@@ -26,10 +22,8 @@ export const AuditTrailPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [actionFilter, setActionFilter] = useState<string>('ALL');
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
 
   const loadLogs = async () => {
-    setIsLoading(true);
     const data = await fetchAuditLogs(activeRole);
     let filtered = [...data];
 
@@ -47,7 +41,6 @@ export const AuditTrailPage: React.FC = () => {
     }
 
     setLogs(filtered);
-    setIsLoading(false);
   };
 
   useEffect(() => {
@@ -74,7 +67,7 @@ export const AuditTrailPage: React.FC = () => {
             <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Merekam seluruh mutasi data secara permanen (append-only). Dilarang UPDATE, DELETE, atau TRUNCATE (NFR-08).
+            Merekam seluruh mutasi data secara permanen (append-only). Seluruh log terkunci dan tidak dapat dimodifikasi (NFR-08).
           </p>
         </div>
 
@@ -124,10 +117,10 @@ export const AuditTrailPage: React.FC = () => {
       {/* Audit Log Table */}
       <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-center text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
               <tr>
-                <th className="py-3 px-4 w-52">Waktu (WIB)</th>
+                <th className="py-3 px-4 w-52">Waktu</th>
                 <th className="py-3 px-4 w-36">Aksi</th>
                 <th className="py-3 px-4 w-44">Aktor & Peran</th>
                 <th className="py-3 px-4">Identitas Record</th>
@@ -187,48 +180,125 @@ export const AuditTrailPage: React.FC = () => {
       </div>
 
       {/* State Diff Modal */}
+      {/* Helper Renderer untuk Format JSON ke Key-Value */}
       {selectedLog && (
         <Modal
           isOpen={Boolean(selectedLog)}
           onClose={() => setSelectedLog(null)}
           title={`Snapshot State Audit: ${selectedLog.action} · ${selectedLog.record_identifier || selectedLog.table_name}`}
           description={`Direkam pada ${formatDateTimeId(selectedLog.created_at, true)} oleh ${selectedLog.actor_name} (${selectedLog.actor_role})`}
-          maxWidth="2xl"
+          maxWidth="4xl"
         >
-          <div className="space-y-4 text-xs">
+          <div className="space-y-5 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Before State */}
-              <div className="space-y-1.5">
-                <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-500" />
-                  Before State (Sebelum Perubahan)
-                </span>
-                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-200 font-mono text-[11px] overflow-x-auto max-h-64 shadow-inner">
-                  <pre className="whitespace-pre-wrap leading-relaxed">
-                    {selectedLog.before_state
-                      ? JSON.stringify(selectedLog.before_state, null, 2)
-                      : 'null (Record Baru)'}
-                  </pre>
+
+              {/* BEFORE STATE */}
+              <div className="space-y-2 flex flex-col">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-rose-500" />
+                    Before State (Sebelum)
+                  </span>
+                  {selectedLog.before_state && (
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {Object.keys(selectedLog.before_state).length} field
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex-1 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 max-h-80 overflow-y-auto">
+                  {!selectedLog.before_state ? (
+                    <div className="h-32 flex flex-col items-center justify-center text-slate-400 gap-1 font-sans">
+                      <FileText className="w-5 h-5 opacity-40" />
+                      <span className="italic text-[11px]">Tidak ada data awal (Record Baru)</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 font-mono text-[11px]">
+                      {Object.entries(selectedLog.before_state).map(([key, value]) => {
+                        const afterVal = selectedLog.after_state?.[key];
+                        const isChanged = selectedLog.after_state && JSON.stringify(value) !== JSON.stringify(afterVal);
+
+                        return (
+                          <div
+                            key={key}
+                            className={`p-2 rounded-lg border transition-colors ${isChanged
+                                ? 'bg-rose-50/70 border-rose-200/80 dark:bg-rose-950/30 dark:border-rose-900/50'
+                                : 'bg-white border-slate-200/60 dark:bg-slate-800/60 dark:border-slate-700/50'
+                              }`}
+                          >
+                            <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                              {key}
+                            </div>
+                            <div className="mt-0.5 text-slate-800 dark:text-slate-200 break-all font-medium">
+                              {typeof value === 'object' && value !== null
+                                ? JSON.stringify(value)
+                                : String(value ?? 'null')}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* After State */}
-              <div className="space-y-1.5">
-                <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  After State (Setelah Perubahan)
-                </span>
-                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-200 font-mono text-[11px] overflow-x-auto max-h-64 shadow-inner">
-                  <pre className="whitespace-pre-wrap leading-relaxed">
-                    {selectedLog.after_state
-                      ? JSON.stringify(selectedLog.after_state, null, 2)
-                      : 'null'}
-                  </pre>
+              {/* AFTER STATE */}
+              <div className="space-y-2 flex flex-col">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    After State (Sesudah)
+                  </span>
+                  {selectedLog.after_state && (
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {Object.keys(selectedLog.after_state).length} field
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex-1 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 max-h-80 overflow-y-auto">
+                  {!selectedLog.after_state ? (
+                    <div className="h-32 flex flex-col items-center justify-center text-slate-400 gap-1 font-sans">
+                      <FileText className="w-5 h-5 opacity-40" />
+                      <span className="italic text-[11px]">Data dihapus (State Kosong)</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 font-mono text-[11px]">
+                      {Object.entries(selectedLog.after_state).map(([key, value]) => {
+                        const beforeVal = selectedLog.before_state?.[key];
+                        const isChanged = selectedLog.before_state && JSON.stringify(value) !== JSON.stringify(beforeVal);
+
+                        return (
+                          <div
+                            key={key}
+                            className={`p-2 rounded-lg border transition-colors ${isChanged
+                                ? 'bg-emerald-50/70 border-emerald-200/80 dark:bg-emerald-950/30 dark:border-emerald-900/50'
+                                : 'bg-white border-slate-200/60 dark:bg-slate-800/60 dark:border-slate-700/50'
+                              }`}
+                          >
+                            <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                              {key}
+                            </div>
+                            <div className="mt-0.5 text-slate-800 dark:text-slate-200 break-all font-medium">
+                              {typeof value === 'object' && value !== null
+                                ? JSON.stringify(value)
+                                : String(value ?? 'null')}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
+
             </div>
 
-            <div className="pt-2 flex justify-end">
+            <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                <span className="inline-block w-2.5 h-2.5 rounded bg-emerald-100 border border-emerald-300 dark:bg-emerald-950 dark:border-emerald-800" />
+                <span>Perubahan Data Detected</span>
+              </div>
               <Button size="sm" variant="outline" onClick={() => setSelectedLog(null)}>
                 Tutup
               </Button>

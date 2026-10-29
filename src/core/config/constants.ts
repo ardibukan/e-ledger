@@ -19,11 +19,11 @@ export const INITIAL_MIGRATION_BASELINE = {
 };
 
 export const DEFAULT_DEED_CATEGORIES = [
-  { id: 'cat-1', name: 'Peralihan Hak/Pertanahan', keywords: ['jual beli', 'hibah', 'tukar menukar', 'waris', 'apht', 'skmht'] },
-  { id: 'cat-2', name: 'Badan Usaha/Organisasi', keywords: ['pendirian pt', 'pendirian cv', 'yayasan', 'firma', 'perubahan anggaran dasar', 'rapat umum pemegang saham', 'rups'] },
+  { id: 'cat-1', name: 'Peralihan Hak/Pertanahan', keywords: ['pengikatan jual beli', 'hibah', 'tukar menukar', 'waris', 'apht', 'skmht'] },
+  { id: 'cat-2', name: 'Badan Usaha/Organisasi', keywords: ['pendirian pt', 'pendirian cv', 'perseroan terbatas', 'perubahan', 'masuk', 'keluar','jual beli saham', 'yayasan', 'firma', 'perubahan anggaran dasar', 'rapat umum pemegang saham', 'rups'] },
   { id: 'cat-3', name: 'Jaminan/Perbankan', keywords: ['fidusia', 'hipotek', 'gadai', 'pengakuan hutang', 'cessie'] },
   { id: 'cat-4', name: 'Perjanjian & Kuasa', keywords: ['perjanjian kerjasama', 'surat kuasa', 'sewa menyewa', 'pernyataan'] },
-  { id: 'cat-5', name: 'Keluarga & Lainnya', keywords: ['perjanjian kawin', 'wasiat', 'adopsi', 'pengangkatan anak'] }
+  { id: 'cat-5', name: 'Lainnya', keywords: ['perjanjian kawin', 'wasiat', 'adopsi', 'pengangkatan anak'] }
 ];
 
 export const MOCK_SEPTEMBER_2026_DEEDS: Akta[] = [

@@ -38,7 +38,6 @@ export const Topbar: React.FC<TopbarProps> = ({
     isAdmin,
     switchRole,
     logout,
-    openAuthModal,
     openAuthPage,
     isAuthenticated
   } = useAuth();

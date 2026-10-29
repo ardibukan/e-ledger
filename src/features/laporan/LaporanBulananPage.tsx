@@ -1,36 +1,28 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '../../components/ui/Button';
-import { fetchAllDeeds } from '../../services/aktaService';
 import { generateOfficialReportPdf } from '../../services/exportService';
 import { exportReportToExcel } from '../../utils/excelParser';
-import { formatDateIndo, formatPeriodeNama, parseDateIdToIso, BULAN_INDO } from '../../utils/dateFormatter';
-import { formatSpelledPage } from '../../utils/spellNumber';
+import { formatDateIndo, formatPeriodeNama, parseDateIdToIso, BULAN_INDO, formatDateNumeric } from '../../utils/dateFormatter';
+import { formatParaPihakMultilist, formatSpelledPage, numberToWords, spellDay } from '../../utils/spellNumber';
 import { NOTARY_OFFICE_CONFIG } from '../../core/config/constants';
-import { MonthlyReportMetadata, MonthlyReportRow, Akta } from '../../types';
+import { MonthlyReportMetadata, MonthlyReportRow } from '../../types';
 import { fetchMergedDeedsForReport, UnifiedDeed, naturalCompare } from '../../services/aktaKhususService';
 import { useAuth } from '../../context/AuthContext';
 import { getSupabaseClient } from '../../core/supabase/client';
 import {
   FileSpreadsheet,
   FileDown,
-  Printer,
   Calendar,
-  CheckCircle2,
   FileText,
-  Building,
-  UserCheck,
   Scale,
   RefreshCw,
   Database,
-  Search,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
-  Layers
 } from 'lucide-react';
 
-export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = ({ onNavigateToCatat }) => {
-  const { activeRole } = useAuth();
+export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = ({ }) => {
+  useAuth();
 
   // Scalable period selection state: Year & Month
   const [selectedYear, setSelectedYear] = useState<string>('2026');
@@ -61,7 +53,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
       setAllDeeds(data);
 
       filterDeedsForMonth(data, selectedMonth);
-      setLastSyncTime(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      setLastSyncTime(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB');
     } catch (err) {
       console.error('Error loading month report data:', err);
     } finally {
@@ -219,19 +211,28 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
   const reportRows: MonthlyReportRow[] = deeds.map(d => ({
     nomor_urut: d.nomor_repertorium,
     nomor_bulanan: d.nomor_akta,
-    tanggal_akta: formatDateIndo(d.tanggal_akta),
+    tanggal_akta: formatDateNumeric(d.tanggal_akta),
     sifat_akta: d.nama_akta,
-    nama_penghadap: d.para_pihak,
+    nama_penghadap: formatParaPihakMultilist(d.para_pihak),
     is_batal: d.status === 'BATAL',
     keterangan: d.status === 'BATAL' ? 'BATAL' : 'AKTIF'
   }));
+
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
 
   const handleDownloadPdf = () => {
     generateOfficialReportPdf(metadata, reportRows);
   };
 
-  const handleDownloadExcel = () => {
-    exportReportToExcel(metadata, reportRows);
+  const handleDownloadExcel = async () => {
+    try {
+      setIsExportingExcel(true);
+      await exportReportToExcel(metadata, reportRows);
+    } catch (err) {
+      console.error('Gagal mengekspor laporan Excel:', err);
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
   const currentYearTotal = yearStats[selectedYear]?.total || 0;
@@ -243,18 +244,18 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
-              Laporan Bulanan Repertorium (Kemenkumham)
+              Laporan Bulanan
             </h2>
             <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full flex items-center gap-1 border ${isSupabaseActive
-                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/60 dark:border-emerald-800/60'
-                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/60 dark:border-amber-800/60'
+              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/60 dark:border-emerald-800/60'
+              : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/60 dark:border-amber-800/60'
               }`}>
               <Database className="w-3 h-3" />
-              <span>{isSupabaseActive ? 'Supabase Live' : 'Penyimpanan Lokal'}</span>
+              <span>{isSupabaseActive ? 'Realtime Database' : 'Local Storage'}</span>
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Format resmi sesuai UUJN (Kata Pengantar, 5 Kolom Baku, Ejaan Halaman & Tanda Tangan Notaris di Halaman Terakhir).
+            Laporan bulanan Notaris, menampilkan data akta yang tercatat pada periode yang dipilih.
           </p>
         </div>
 
@@ -273,6 +274,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
             size="sm"
             variant="outline"
             onClick={handleDownloadExcel}
+            isLoading={isExportingExcel}
             icon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
           >
             Unduh Excel
@@ -283,7 +285,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
             onClick={handleDownloadPdf}
             icon={<FileDown className="w-4 h-4" />}
           >
-            Cetak PDF Resmi
+            Cetak PDF
           </Button>
         </div>
       </div>
@@ -307,16 +309,16 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
                     type="button"
                     onClick={() => setSelectedYear(yr)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${isYrActive
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-sm ring-2 ring-slate-900/10 dark:ring-slate-100/20'
-                        : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-sm ring-2 ring-slate-900/10 dark:ring-slate-100/20'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                       }`}
                   >
                     <span>{yr}</span>
                     <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded-md ${isYrActive
-                        ? 'bg-white/20 text-white dark:bg-slate-900/20 dark:text-slate-900'
-                        : yrTotal > 0
-                          ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-slate-200/60 dark:bg-slate-700 text-slate-400'
+                      ? 'bg-white/20 text-white dark:bg-slate-900/20 dark:text-slate-900'
+                      : yrTotal > 0
+                        ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-slate-200/60 dark:bg-slate-700 text-slate-400'
                       }`}>
                       {yrTotal} Akta
                     </span>
@@ -357,11 +359,11 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
               Pilih Bulan Laporan — Tahun {selectedYear} ({currentYearTotal} Total Akta)
             </span>
             <span className="text-[11px] font-mono text-slate-400">
-              {lastSyncTime ? `Sinkron: ${lastSyncTime}` : ''}
+              {lastSyncTime ? `Terakhir diperbarui: ${lastSyncTime}` : ''}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-6 gap-2">
             {BULAN_INDO.map((namaBulan, idx) => {
               const mNum = idx + 1;
               const isSelected = selectedMonthNum === mNum;
@@ -371,27 +373,27 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
                   key={mNum}
                   type="button"
                   onClick={() => setSelectedMonthNum(mNum)}
-                  className={`p-2.5 rounded-xl text-left border transition-all cursor-pointer flex flex-col justify-between min-h-[64px] ${isSelected
-                      ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 dark:border-sky-500 shadow-xs ring-2 ring-sky-500/25'
-                      : count > 0
-                        ? 'bg-white dark:bg-slate-900 border-emerald-300 dark:border-emerald-800 hover:border-emerald-500'
-                        : 'bg-slate-50/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                  className={`p-2.5 rounded-xl text-center border transition-all cursor-pointer flex flex-col justify-between min-h-[64px] ${isSelected
+                    ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 dark:border-sky-500 shadow-xs ring-2 ring-sky-500/25'
+                    : count > 0
+                      ? 'bg-white dark:bg-slate-900 border-emerald-300 dark:border-emerald-800 hover:border-emerald-500'
+                      : 'bg-slate-50/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 hover:border-slate-300'
                     }`}
                 >
                   <span className={`text-xs ${isSelected
-                      ? 'text-sky-700 dark:text-sky-300 font-extrabold'
-                      : count > 0
-                        ? 'text-slate-900 dark:text-slate-100 font-bold'
-                        : 'text-slate-500 dark:text-slate-400 font-medium'
+                    ? 'text-sky-700 dark:text-sky-300 font-extrabold'
+                    : count > 0
+                      ? 'text-slate-900 dark:text-slate-100 font-bold'
+                      : 'text-slate-500 dark:text-slate-400 font-medium'
                     }`}>
                     {namaBulan}
                   </span>
 
                   <span className={`text-[10px] font-mono mt-1 font-semibold ${isSelected
-                      ? 'text-sky-700 dark:text-sky-300 font-bold'
-                      : count > 0
-                        ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-                        : 'text-slate-400 dark:text-slate-600'
+                    ? 'text-sky-700 dark:text-sky-300 font-bold'
+                    : count > 0
+                      ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                      : 'text-slate-400 dark:text-slate-600'
                     }`}>
                     {count > 0 ? `${count} Akta` : 'Nihil'}
                   </span>
@@ -462,7 +464,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
       </div>
 
       {/* Authentic Parchment/Sheet Preview */}
-      <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg p-6 sm:p-12 space-y-8 text-slate-900 dark:text-slate-100">
+      <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg p-6 sm:p-12 space-y-8 text-slate-900 dark:text-slate-100 max-h-[800px] overflow-y-auto custom-scrollbar">
         {/* Kop Surat Notaris */}
         <div className="text-center pb-6 border-b-2 border-slate-900 dark:border-slate-200 space-y-1.5 relative">
           <div className="w-12 h-12 mx-auto mb-2 rounded-2xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center font-bold shadow-md">
@@ -483,18 +485,21 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
         <div className="space-y-4 max-w-4xl mx-auto">
           <div className="text-center space-y-1">
             <h4 className="text-sm sm:text-base font-bold uppercase underline tracking-wide font-serif">
-              LAPORAN BULANAN BUKU DAFTAR AKTA (REPERTORIUM)
+              LAPORAN BULANAN
             </h4>
             <p className="text-xs font-bold text-slate-600 dark:text-slate-400">
               Periode Bulan: {metadata.periodeBulanTahun}
             </p>
           </div>
 
-          <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 text-justify font-serif">
-            Bersama ini disampaikan Buku Daftar Akta (Repertorium) Kantor Notaris & PPAT Lia Amalia, S.H., Kota Cirebon untuk periode <strong>{metadata.periodeBulanTahun}</strong>.
-            Selama periode ini telah dicatat sebanyak <strong>{totalAkta} akta</strong> ({totalAktif} akta aktif dan {totalBatal} akta berstatus batal) dengan rentang Nomor Repertorium <strong>{firstRep}</strong> sampai dengan <strong>{lastRep}</strong>.
-            Seluruh data tersusun berurutan secara kronologis tanpa duplikasi maupun nomor terlewat sesuai dengan ketentuan Undang-Undang Jabatan Notaris.
-          </p>
+          <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 text-justify font-serif space-y-2">
+            <p>
+              Pada hari ini, {spellDay(metadata.periodeDate || metadata.tanggalCetak)}, {metadata.tanggalCetak}, telah dikirim ke Kantor Pusat Daftar Wasiat Departemen Kehakiman dan HAM RI di Jakarta, I (satu) buah daftar wasiat secara online tertanggal {metadata.tanggalCetak}, 0 (Nihil) Akta Wasiat untuk bulan {metadata.periodeBulanTahun}, sesuai dengan pasal 16 ayat 1 huruf l, UU No. 30/2004.
+            </p>
+            <p>
+              Mulai tanggal {deeds.length > 0 ? formatDateIndo(deeds[0].tanggal_akta) : '-'} s.d. {deeds.length > 0 ? formatDateIndo(deeds[deeds.length - 1].tanggal_akta) : '-'}, Jumlah akta yang dibuat / dikeluarkan tercatat {totalAkta} ( {numberToWords(totalAkta)} ) buah akta.
+            </p>
+          </div>
         </div>
 
         {/* 5-Column Legal Table (FR-12 & K-05) */}
@@ -511,7 +516,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
                 <th className="p-3 border-r border-slate-300 dark:border-slate-700 w-32 text-center">
                   Tanggal Akta
                 </th>
-                <th className="p-3 border-r border-slate-300 dark:border-slate-700">
+                <th className="p-3 border-r border-slate-300 dark:border-slate-700 text-center">
                   Sifat Akta
                 </th>
                 <th className="p-3">
@@ -520,7 +525,16 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono">
-              {deeds.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={5} className="py-12 px-6 text-center text-slate-400 font-sans">
+                    <RefreshCw className="w-8 h-8 text-sky-500 mx-auto mb-2 animate-spin" />
+                    <p className="font-semibold text-sm text-slate-600 dark:text-slate-400">
+                      Memuat data akta...
+                    </p>
+                  </td>
+                </tr>
+              ) : deeds.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-12 px-6 text-center text-slate-400 font-sans">
                     <FileText className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
@@ -544,7 +558,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
                     <td className="p-2.5 border-r border-slate-200 dark:border-slate-800 text-center whitespace-nowrap font-sans text-[11px]">
                       {formatDateIndo(akta.tanggal_akta)}
                     </td>
-                    <td className="p-2.5 border-r border-slate-200 dark:border-slate-800 font-sans font-medium">
+                    <td className="p-2.5 border-r border-slate-200 dark:border-slate-800 font-sans font-medium text-center">
                       <span className={akta.status === 'BATAL' ? 'line-through text-slate-400' : ''}>
                         {akta.nama_akta}
                       </span>
@@ -554,8 +568,8 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
                         </span>
                       )}
                     </td>
-                    <td className="p-2.5 font-sans text-slate-700 dark:text-slate-300">
-                      {akta.para_pihak}
+                    <td className="p-2.5 font-sans text-slate-700 dark:text-slate-300 whitespace-pre-line">
+                      {formatParaPihakMultilist(akta.para_pihak)}
                     </td>
                   </tr>
                 ))
@@ -566,7 +580,6 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
 
         {/* Spelled Page Numbering (FR-12 & K-05) */}
         <div className="flex items-center justify-between pt-3 text-[11px] text-slate-500 font-serif italic border-t border-slate-200 dark:border-slate-800">
-          <span>E-LEDGER REKAPTA · Notaris & PPAT Kota Cirebon</span>
           <span className="font-bold underline text-slate-900 dark:text-slate-100">{formatSpelledPage(1)} (dari Halaman Pertama)</span>
           <span>{metadata.tanggalCetak}</span>
         </div>
@@ -575,17 +588,14 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
         <div className="pt-8 flex justify-end">
           <div className="w-72 text-center space-y-1 text-xs">
             <p className="font-serif">Kota Cirebon, {metadata.tanggalCetak}</p>
-            <p className="font-serif font-semibold">Notaris dan PPAT Kota Cirebon,</p>
+            <p className="font-serif">Notaris Kota Cirebon,</p>
             <div className="h-20 flex items-center justify-center">
               <span className="text-[10px] font-mono text-slate-400 border border-dashed border-slate-300 dark:border-slate-700 px-4 py-2 rounded-xl">
                 [Tanda Tangan & Cap Notaris]
               </span>
             </div>
-            <p className="font-bold font-serif underline text-sm tracking-wide">
+            <p className="font-bold font-serif text-sm tracking-wide">
               {NOTARY_OFFICE_CONFIG.fullName}
-            </p>
-            <p className="text-[11px] text-slate-500 font-serif">
-              SK Menkumham RI No. C-184.HT.03.01
             </p>
           </div>
         </div>

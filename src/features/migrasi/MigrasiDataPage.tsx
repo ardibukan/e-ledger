@@ -4,12 +4,10 @@ import { AlertBanner } from '../../components/ui/AlertBanner';
 import { useAuth } from '../../context/AuthContext';
 import { useSupabaseConfig } from '../../context/SupabaseConfigContext';
 import {
-  seedInitialMigrationBaseline,
   getStoredCounterRepertorium,
   saveStoredCounterRepertorium,
   getStoredMonthlyCounters,
   saveStoredMonthlyCounters,
-  getStoredDeeds,
   fetchTrueCounterRepertorium,
   fetchTrueMonthlyCounters,
   resetLocalMirrorToZero,
@@ -37,9 +35,6 @@ import {
   UploadCloud,
   Download,
   FileCheck2,
-  Layers,
-  ArrowRight,
-  Filter,
   Check,
   Trash2
 } from 'lucide-react';

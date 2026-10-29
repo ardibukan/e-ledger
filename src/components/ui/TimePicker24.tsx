@@ -25,7 +25,7 @@ export function TimePicker24({
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Local state for free typing before blur/commit
-  const [typedValue, setTypedValue] = useState<string>(value || '09:00');
+  const [typedValue, setTypedValue] = useState<string>(value || '08:00');
 
   // Sync internal typed value when external value changes
   useEffect(() => {

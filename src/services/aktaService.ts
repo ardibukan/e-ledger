@@ -23,6 +23,187 @@ export interface LedgerFilterOptions {
   userRole?: UserRole;
 }
 
+export interface LedgerPaginationOptions extends LedgerFilterOptions {
+  page?: number;
+  pageSize?: number;
+  sortBy?: 'nomor_repertorium' | 'nomor_akta' | 'tanggal_akta';
+  sortOrder?: 'asc' | 'desc';
+}
+
+export interface PaginatedDeedsResult {
+  data: Akta[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export async function fetchPaginatedDeeds(
+  options: LedgerPaginationOptions = {}
+): Promise<PaginatedDeedsResult> {
+  const {
+    page = 1,
+    pageSize = 20,
+    searchQuery = '',
+    status = 'ALL',
+    jenisAkta = 'ALL',
+    startDate,
+    endDate,
+    periodeMonth,
+    userRole,
+    sortBy = 'nomor_repertorium',
+    sortOrder = 'desc'
+  } = options;
+
+  const validPage = Math.max(1, page);
+  const validPageSize = Math.max(1, Math.min(100, pageSize));
+  const from = (validPage - 1) * validPageSize;
+  const to = from + validPageSize - 1;
+
+  const client = getSupabaseClient();
+  let deeds: Akta[] = [];
+  let totalCount = 0;
+
+  if (client) {
+    try {
+      let query = client
+        .from('akta')
+        .select('*', { count: 'exact' });
+
+      if (status && status !== 'ALL') {
+        query = query.eq('status', status);
+      }
+      if (jenisAkta && jenisAkta !== 'ALL') {
+        query = query.eq('jenis_akta', jenisAkta);
+      }
+      if (startDate) {
+        query = query.gte('tanggal_akta', startDate);
+      }
+      if (endDate) {
+        query = query.lte('tanggal_akta', endDate);
+      }
+      if (periodeMonth) {
+        query = query.like('tanggal_akta', `${periodeMonth}%`);
+      }
+
+      const trimmedSearch = searchQuery.trim();
+      if (trimmedSearch) {
+        const sanitized = trimmedSearch.replace(/[,()]/g, ' ').trim();
+        const isNumeric = /^\d+$/.test(sanitized);
+        if (isNumeric) {
+          const num = parseInt(sanitized, 10);
+          query = query.or(
+            `nomor_akta.eq.${num},nomor_repertorium.eq.${num},nama_akta.ilike.%${sanitized}%,para_pihak.ilike.%${sanitized}%,sifat_akta.ilike.%${sanitized}%`
+          );
+        } else {
+          query = query.or(
+            `nama_akta.ilike.%${sanitized}%,para_pihak.ilike.%${sanitized}%,sifat_akta.ilike.%${sanitized}%,jenis_akta.ilike.%${sanitized}%`
+          );
+        }
+      }
+
+      query = query
+        .order(sortBy, { ascending: sortOrder === 'asc' })
+        .range(from, to);
+
+      const { data, count, error } = await query;
+
+      if (!error && data) {
+        totalCount = count !== null ? count : data.length;
+        deeds = (data as any[]).map((d) => ({
+          ...d,
+          jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
+          waktu_akta: d.waktu_akta
+            ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
+            : `${d.tanggal_akta}T${d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'}`
+        })) as Akta[];
+
+        // BR-16: Admin cannot read data para pihak
+        if (userRole === 'ADMIN') {
+          deeds = deeds.map(d => ({
+            ...d,
+            para_pihak: '*** DIRAHASIAKAN DARI ADMIN (BR-16) ***'
+          }));
+        }
+
+        return {
+          data: deeds,
+          totalCount,
+          page: validPage,
+          pageSize: validPageSize,
+          totalPages: Math.ceil(totalCount / validPageSize) || 1
+        };
+      }
+    } catch (e) {
+      console.warn('Database paginated query error, falling back to local storage:', e);
+    }
+  }
+
+  // Fallback to local stored deeds
+  let allDeeds = getStoredDeeds().map((d) => ({
+    ...d,
+    jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'
+  }));
+
+  if (searchQuery.trim()) {
+    const q = searchQuery.toLowerCase().trim();
+    allDeeds = allDeeds.filter(
+      d =>
+        d.nama_akta.toLowerCase().includes(q) ||
+        d.para_pihak.toLowerCase().includes(q) ||
+        String(d.nomor_akta).includes(q) ||
+        String(d.nomor_repertorium).includes(q) ||
+        d.sifat_akta.toLowerCase().includes(q)
+    );
+  }
+
+  if (status && status !== 'ALL') {
+    allDeeds = allDeeds.filter(d => d.status === status);
+  }
+
+  if (jenisAkta && jenisAkta !== 'ALL') {
+    allDeeds = allDeeds.filter(d => d.jenis_akta === jenisAkta);
+  }
+
+  if (startDate) {
+    allDeeds = allDeeds.filter(d => d.tanggal_akta >= startDate);
+  }
+
+  if (endDate) {
+    allDeeds = allDeeds.filter(d => d.tanggal_akta <= endDate);
+  }
+
+  if (periodeMonth) {
+    allDeeds = allDeeds.filter(d => d.tanggal_akta.startsWith(periodeMonth));
+  }
+
+  allDeeds.sort((a, b) => {
+    let valA = a[sortBy];
+    let valB = b[sortBy];
+    if (valA < valB) return sortOrder === 'asc' ? -1 : 1;
+    if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
+    return 0;
+  });
+
+  totalCount = allDeeds.length;
+  deeds = allDeeds.slice(from, to + 1);
+
+  if (userRole === 'ADMIN') {
+    deeds = deeds.map(d => ({
+      ...d,
+      para_pihak: '*** DIRAHASIAKAN DARI ADMIN (BR-16) ***'
+    }));
+  }
+
+  return {
+    data: deeds,
+    totalCount,
+    page: validPage,
+    pageSize: validPageSize,
+    totalPages: Math.ceil(totalCount / validPageSize) || 1
+  };
+}
+
 export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[]> {
   const client = getSupabaseClient();
   let deeds: Akta[] = [];
@@ -32,7 +213,7 @@ export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[
       let query = client
         .from('akta')
         .select('*')
-        .order('nomor_repertorium', { ascending: true });
+        .order('nomor_repertorium', { ascending: false });
 
       if (filter?.status && filter.status !== 'ALL') {
         query = query.eq('status', filter.status);
@@ -334,7 +515,7 @@ export async function cancelAkta(
       let lastErrorMessage = '';
 
       // 1. Panggil RPC batalkan_akta (skema JWT: p_id dan p_alasan)
-      const { data, error: rpcError } = await client.rpc('batalkan_akta', rpcPayload);
+      const { error: rpcError } = await client.rpc('batalkan_akta', rpcPayload);
 
       if (!rpcError) {
         rpcSuccess = true;
@@ -489,7 +670,7 @@ export async function correctAkta(
       let lastErrorMessage = '';
 
       // 1. Panggil RPC utama: koreksi_akta (skema JWT modern: identitas aktor diambil otomatis dari auth.jwt())
-      const { data, error: rpcError } = await client.rpc('koreksi_akta', rpcPayload);
+      const { error: rpcError } = await client.rpc('koreksi_akta', rpcPayload);
 
       if (!rpcError) {
         rpcSuccess = true;

@@ -387,6 +387,9 @@ export function sanitizeTime(rawTime: string | null | undefined): {
   };
 }
 
+/**
+ * Format tanggal tanpa leading zero (misal: "5 Oktober 2026")
+ */
 export function formatDateIndo(dateStr: string | null | undefined): string {
   if (!dateStr) return '-';
   const iso = parseDateIdToIso(dateStr);
@@ -410,6 +413,19 @@ export function formatDateIndoFull(dateStr: string | null | undefined): string {
   const monthIdx = parseInt(parts[1], 10) - 1;
   const day = String(parseInt(parts[2], 10)).padStart(2, '0');
   return `${day} ${BULAN_INDO[monthIdx] || ''} ${year}`;
+}
+
+/**
+ * Format tanggal numerik (Contoh: "26-10-2026")
+ */
+export function formatDateNumeric(dateStr: string | null | undefined): string {
+  if (!dateStr) return '-';
+  const iso = parseDateIdToIso(dateStr);
+  const parts = iso.split('-');
+  if (parts.length !== 3) return dateStr;
+
+  const [year, month, day] = parts;
+  return `${day.padStart(2, '0')}-${month.padStart(2, '0')}-${year}`;
 }
 
 export function formatTimeWIB(timeStr: string | null | undefined): string {

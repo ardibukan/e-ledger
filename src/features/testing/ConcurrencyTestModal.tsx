@@ -10,21 +10,18 @@ import {
   AlertCircle,
   AlertTriangle,
   Clock,
-  ShieldAlert,
   Database,
   Layers,
   Cpu,
-  ExternalLink,
   ShieldCheck,
   RefreshCw,
   Zap,
   UserCheck,
-  Activity,
-  Server,
   Filter,
   Check,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Copy
 } from 'lucide-react';
 import { useSupabaseConfig } from '../../context/SupabaseConfigContext';
 import { getSavedSupabaseConfig, getSupabaseClient } from '../../core/supabase/client';
@@ -139,9 +136,8 @@ interface CatatOutput {
   out_waktu_akta: string;
 }
 
-class SkipTestError extends Error {}
+class SkipTestError extends Error { }
 
-const CHRONOLOGY_CODES = ['E-KRONO-01', 'E-KRONO-02'];
 const ALLOWED_ADMIN_ROLES = ['ADMIN', 'NOTARIS'];
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -151,11 +147,6 @@ function assert(condition: unknown, message: string): asserts condition {
 function errorText(error: RpcError | null | undefined): string {
   if (!error) return 'Tidak ada detail error.';
   return [error.message, error.details, error.hint].filter(Boolean).join(' | ');
-}
-
-function isChronologyError(error: RpcError | null | undefined): boolean {
-  const text = errorText(error);
-  return CHRONOLOGY_CODES.some((code) => text.includes(code));
 }
 
 function asSafeNumber(value: number | string | null | undefined, label: string): number {
@@ -1313,10 +1304,11 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
   onClose
 }) => {
   const { status, url, anonKey, openConfigModal } = useSupabaseConfig();
-  const [activeTab, setActiveTab] = useState<'all' | 'parallel' | 'sequential' | 'threads'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'parallel' | 'sequential' | 'threads' | 'raw'>('all');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PASSED' | 'FAILED' | 'SKIPPED' | 'PENDING'>('ALL');
   const [isRunning, setIsRunning] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const initialResults = useMemo<TestResult[]>(() => {
     return [...PARALLEL_DEFINITIONS, ...SEQUENTIAL_DEFINITIONS];
@@ -1446,6 +1438,45 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
     });
   }, [results, activeTab, statusFilter]);
 
+  // Helper untuk memformat seluruh hasil pengujian menjadi raw text
+  const formatResultsToRawText = (testResults: TestResult[], stats: { totalLatency: number }) => {
+    const timestamp = new Date().toLocaleString('id-ID');
+    let raw = `==================================================\n`;
+    raw += `LAPORAN UJI KONKURENSI & INTEGRITAS DATABASE SOT\n`;
+    raw += `Waktu Eksekusi : ${timestamp}\n`;
+    raw += `Total Latency  : ${stats.totalLatency}ms\n`;
+    raw += `==================================================\n\n`;
+
+    testResults.forEach((r, idx) => {
+      raw += `--------------------------------------------------\n`;
+      raw += `#${idx + 1} [${r.id}] ${r.name}\n`;
+      raw += `Status          : ${r.status}\n`;
+      raw += `Execution Time  : ${r.executionTimeMs ?? 0}ms\n`;
+      raw += `Deskripsi       : ${r.description}\n`;
+      if (r.details) {
+        raw += `Hasil Log / Assertion:\n${r.details}\n`;
+      }
+      raw += `--------------------------------------------------\n\n`;
+    });
+
+    return raw;
+  };
+
+  // Memoized Raw Text
+  const rawLogText = useMemo(() => {
+    return formatResultsToRawText(results, stats);
+  }, [results, stats]);
+
+  const handleCopyRaw = async () => {
+    try {
+      await navigator.clipboard.writeText(rawLogText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      alert('Gagal menyalin ke clipboard.');
+    }
+  };
+
   return (
     <Modal
       isOpen={isOpen}
@@ -1457,11 +1488,10 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
       <div className="space-y-6">
         {/* Supabase Status Banner */}
         <div
-          className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs ${
-            status === 'connected'
-              ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-900 dark:bg-emerald-950/20 dark:border-emerald-800/60 dark:text-emerald-300'
-              : 'bg-amber-50/80 border-amber-200/80 text-amber-900 dark:bg-amber-950/20 dark:border-amber-800/60 dark:text-amber-300'
-          }`}
+          className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs ${status === 'connected'
+            ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-900 dark:bg-emerald-950/20 dark:border-emerald-800/60 dark:text-emerald-300'
+            : 'bg-amber-50/80 border-amber-200/80 text-amber-900 dark:bg-amber-950/20 dark:border-amber-800/60 dark:text-amber-300'
+            }`}
         >
           <div className="flex items-center gap-2.5">
             {status === 'connected' ? (
@@ -1530,59 +1560,58 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
               disabled={isRunning}
               icon={
                 isRunning ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Play className="w-3.5 h-3.5 fill-current" />
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current" />
                 )}
               className="gap-2 bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm text-xs font-semibold"
-              >
-              
+            >
+
               Jalankan Semua Uji (Automated Suite)
             </Button>
-<Button
-  variant="outline"
-  size="sm"
-  onClick={() => runSuite('parallel')}
-  disabled={isRunning}
-  icon={<Cpu className="w-3.5 h-3.5 text-amber-600" />}
-  className="text-xs"
->
-  Uji Paralel (P-01 - P-04)
-</Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => runSuite('parallel')}
+              disabled={isRunning}
+              icon={<Cpu className="w-3.5 h-3.5 text-amber-600" />}
+              className="text-xs"
+            >
+              Uji Paralel (P-01 - P-04)
+            </Button>
 
-<Button
-  variant="outline"
-  size="sm"
-  onClick={() => runSuite('sequential')}
-  disabled={isRunning}
-  icon={<Layers className="w-3.5 h-3.5 text-blue-600" />}
-  className="text-xs"
->
-  Uji Aturan Bisnis (T-01 - T-12)
-</Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => runSuite('sequential')}
+              disabled={isRunning}
+              icon={<Layers className="w-3.5 h-3.5 text-blue-600" />}
+              className="text-xs"
+            >
+              Uji Aturan Bisnis (T-01 - T-12)
+            </Button>
           </div>
 
-<Button
-  variant="ghost"
-  size="sm"
-  onClick={handleReset}
-  disabled={isRunning}
-  icon={<RotateCcw className="w-3.5 h-3.5" />}
-  className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
->
-  Reset State
-</Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleReset}
+            disabled={isRunning}
+            icon={<RotateCcw className="w-3.5 h-3.5" />}
+            className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+          >
+            Reset State
+          </Button>
         </div>
 
         {/* Navigation Tabs */}
         <div className="flex border-b border-slate-200 dark:border-slate-800 gap-2">
           <button
             onClick={() => setActiveTab('all')}
-            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === 'all'
-                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
-            }`}
+            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'all'
+              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
+              : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
           >
             Semua Pengujian
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono">
@@ -1591,11 +1620,10 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('parallel')}
-            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === 'parallel'
-                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
-            }`}
+            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'parallel'
+              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
+              : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
           >
             Paralel & Konkurensi
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-mono">
@@ -1604,11 +1632,10 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('sequential')}
-            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === 'sequential'
-                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
-            }`}
+            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'sequential'
+              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
+              : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
           >
             Integritas Aturan Bisnis
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 font-mono">
@@ -1617,11 +1644,10 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('threads')}
-            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === 'threads'
-                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
-            }`}
+            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'threads'
+              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
+              : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
           >
             Worker Threads Monitor
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-400 font-mono">
@@ -1648,15 +1674,14 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
                 return (
                   <div
                     key={thread.threadId}
-                    className={`p-3.5 rounded-xl border flex flex-col justify-between transition-all ${
-                      isSuccess
-                        ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700/60'
-                        : isRejected
+                    className={`p-3.5 rounded-xl border flex flex-col justify-between transition-all ${isSuccess
+                      ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700/60'
+                      : isRejected
                         ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700/60'
                         : isSending
-                        ? 'bg-blue-50/60 dark:bg-blue-950/30 border-blue-300 dark:border-blue-700/60 animate-pulse'
-                        : 'bg-slate-50/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/60'
-                    }`}
+                          ? 'bg-blue-50/60 dark:bg-blue-950/30 border-blue-300 dark:border-blue-700/60 animate-pulse'
+                          : 'bg-slate-50/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/60'
+                      }`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-1 mb-2">
@@ -1715,175 +1740,211 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           </div>
         )}
 
-        {/* Filter Pills for Test Lists */}
-        {activeTab !== 'threads' && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-            <span className="text-slate-400 text-[11px] flex items-center gap-1 mr-1">
-              <Filter className="w-3 h-3" /> Filter:
+        {/* TAB BARU: RAW LOGS */}
+        <button
+          onClick={() => setActiveTab('raw')}
+          className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'raw'
+            ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
+            : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+        >
+          Raw Log Text
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 font-mono">
+            TXT
+          </span>
+        </button>
+
+      {/* VIEW TAB RAW TEXT */}
+      {activeTab === 'raw' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-500">
+              Teks mentah seluruh log pengujian dapat langsung disalin menggunakan tombol di bawah atau Ctrl+A.
             </span>
-            {(['ALL', 'PASSED', 'FAILED', 'SKIPPED', 'PENDING'] as const).map((st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
-                  statusFilter === st
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+            <Button
+              size="sm"
+              onClick={handleCopyRaw}
+              className="text-xs gap-1.5 bg-slate-800 hover:bg-slate-900 text-white"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? 'Tersalin!' : 'Salin Semua Teks'}
+            </Button>
+          </div>
+
+          <textarea
+            readOnly
+            value={rawLogText}
+            onClick={(e) => (e.target as HTMLTextAreaElement).select()}
+            className="w-full h-[400px] p-4 font-mono text-[11px] leading-relaxed rounded-xl bg-slate-950 text-slate-200 border border-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none selection:bg-indigo-500 selection:text-white"
+          />
+        </div>
+      )}
+
+      {/* Filter Pills for Test Lists */}
+      {activeTab !== 'threads' && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+          <span className="text-slate-400 text-[11px] flex items-center gap-1 mr-1">
+            <Filter className="w-3 h-3" /> Filter:
+          </span>
+          {(['ALL', 'PASSED', 'FAILED', 'SKIPPED', 'PENDING'] as const).map((st) => (
+            <button
+              key={st}
+              onClick={() => setStatusFilter(st)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${statusFilter === st
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
-              >
-                {st === 'ALL'
-                  ? 'Semua'
-                  : st === 'PASSED'
+            >
+              {st === 'ALL'
+                ? 'Semua'
+                : st === 'PASSED'
                   ? 'Lulus'
                   : st === 'FAILED'
-                  ? 'Gagal'
-                  : st === 'SKIPPED'
-                  ? 'Dilewati'
-                  : 'Pending'}
-              </button>
-            ))}
-          </div>
-        )}
+                    ? 'Gagal'
+                    : st === 'SKIPPED'
+                      ? 'Dilewati'
+                      : 'Pending'}
+            </button>
+          ))}
+        </div>
+      )}
 
-        {/* Test List Accordion Cards */}
-        {activeTab !== 'threads' && (
-          <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
-            {filteredResults.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
-                Tidak ada pengujian dengan filter status ini.
-              </div>
-            ) : (
-              filteredResults.map((scenario) => {
-                const isExpanded = expandedId === scenario.id;
-                const isPassed = scenario.status === 'PASSED';
-                const isFailed = scenario.status === 'FAILED';
-                const isSkipped = scenario.status === 'SKIPPED';
-                const isRunningThis = scenario.status === 'RUNNING';
+      {/* Test List Accordion Cards */}
+      {activeTab !== 'threads' && (
+        <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
+          {filteredResults.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+              Tidak ada pengujian dengan filter status ini.
+            </div>
+          ) : (
+            filteredResults.map((scenario) => {
+              const isExpanded = expandedId === scenario.id;
+              const isPassed = scenario.status === 'PASSED';
+              const isFailed = scenario.status === 'FAILED';
+              const isSkipped = scenario.status === 'SKIPPED';
+              const isRunningThis = scenario.status === 'RUNNING';
 
-                return (
-                  <div
-                    key={scenario.id}
-                    className={`rounded-xl border transition-all ${
-                      isPassed
-                        ? 'bg-emerald-50/20 border-emerald-200/80 dark:bg-emerald-950/10 dark:border-emerald-800/50'
-                        : isFailed
-                        ? 'bg-rose-50/30 border-rose-200/80 dark:bg-rose-950/10 dark:border-rose-800/50'
-                        : isSkipped
+              return (
+                <div
+                  key={scenario.id}
+                  className={`rounded-xl border transition-all ${isPassed
+                    ? 'bg-emerald-50/20 border-emerald-200/80 dark:bg-emerald-950/10 dark:border-emerald-800/50'
+                    : isFailed
+                      ? 'bg-rose-50/30 border-rose-200/80 dark:bg-rose-950/10 dark:border-rose-800/50'
+                      : isSkipped
                         ? 'bg-amber-50/20 border-amber-200/80 dark:bg-amber-950/10 dark:border-amber-800/50'
                         : isRunningThis
-                        ? 'bg-blue-50/30 border-blue-300 dark:bg-blue-950/20 dark:border-blue-700/60'
-                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                          ? 'bg-blue-50/30 border-blue-300 dark:bg-blue-950/20 dark:border-blue-700/60'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
                     }`}
+                >
+                  <div
+                    onClick={() => setExpandedId(isExpanded ? null : scenario.id)}
+                    className="p-3.5 flex items-start sm:items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-800/30 rounded-xl transition-colors select-none"
                   >
-                    <div
-                      onClick={() => setExpandedId(isExpanded ? null : scenario.id)}
-                      className="p-3.5 flex items-start sm:items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-800/30 rounded-xl transition-colors select-none"
-                    >
-                      <div className="flex items-start sm:items-center gap-3 min-w-0">
-                        {/* Status Icon */}
-                        <div className="shrink-0 mt-0.5 sm:mt-0">
-                          {isPassed && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-                          {isFailed && <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />}
-                          {isSkipped && <AlertTriangle className="w-4 h-4 text-amber-500" />}
-                          {isRunningThis && <RefreshCw className="w-4 h-4 text-blue-600 animate-spin" />}
-                          {scenario.status === 'PENDING' && <Clock className="w-4 h-4 text-slate-400" />}
-                        </div>
-
-                        {/* ID Badge & Title */}
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                              [{scenario.id}]
-                            </span>
-                            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {scenario.name}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 max-w-xl">
-                            {scenario.description}
-                          </p>
-                        </div>
+                    <div className="flex items-start sm:items-center gap-3 min-w-0">
+                      {/* Status Icon */}
+                      <div className="shrink-0 mt-0.5 sm:mt-0">
+                        {isPassed && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+                        {isFailed && <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />}
+                        {isSkipped && <AlertTriangle className="w-4 h-4 text-amber-500" />}
+                        {isRunningThis && <RefreshCw className="w-4 h-4 text-blue-600 animate-spin" />}
+                        {scenario.status === 'PENDING' && <Clock className="w-4 h-4 text-slate-400" />}
                       </div>
 
-                      {/* Right Side: Status Badge, Latency & Chevron */}
-                      <div className="flex items-center gap-2 shrink-0">
-                        {scenario.executionTimeMs !== undefined && (
-                          <span className="text-[11px] font-mono text-slate-400 hidden sm:inline-block">
-                            {scenario.executionTimeMs}ms
+                      {/* ID Badge & Title */}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                            [{scenario.id}]
                           </span>
-                        )}
-
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                            isPassed
-                              ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300'
-                              : isFailed
-                              ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300'
-                              : isSkipped
-                              ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300'
-                              : isRunningThis
-                              ? 'bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 animate-pulse'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                          }`}
-                        >
-                          {scenario.status === 'PASSED'
-                            ? 'Lulus'
-                            : scenario.status === 'FAILED'
-                            ? 'Gagal'
-                            : scenario.status === 'SKIPPED'
-                            ? 'Dilewati'
-                            : scenario.status === 'RUNNING'
-                            ? 'Berjalan'
-                            : 'Pending'}
-                        </span>
-
-                        {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 text-slate-400" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-slate-400" />
-                        )}
+                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {scenario.name}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 max-w-xl">
+                          {scenario.description}
+                        </p>
                       </div>
                     </div>
 
-                    {/* Expandable Assertion Logs & Details */}
-                    {isExpanded && (
-                      <div className="p-3.5 pt-0 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-300 mt-1">
-                        <div className="mb-2">
-                          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-                            Deskripsi Pengujian:
-                          </span>
-                          <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {scenario.description}
-                          </p>
-                        </div>
+                    {/* Right Side: Status Badge, Latency & Chevron */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {scenario.executionTimeMs !== undefined && (
+                        <span className="text-[11px] font-mono text-slate-400 hidden sm:inline-block">
+                          {scenario.executionTimeMs}ms
+                        </span>
+                      )}
 
-                        {scenario.details && (
-                          <div className="mt-3">
-                            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-                              Hasil Log Verifikasi / Invariant Assertion:
-                            </span>
-                            <div
-                              className={`p-3 rounded-lg font-mono text-[11px] leading-relaxed break-words whitespace-pre-wrap ${
-                                isPassed
-                                  ? 'bg-emerald-950/10 text-emerald-900 dark:text-emerald-200 border border-emerald-200/50 dark:border-emerald-800/50'
-                                  : isFailed
-                                  ? 'bg-rose-950/10 text-rose-900 dark:text-rose-200 border border-rose-200/50 dark:border-rose-800/50'
-                                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300'
-                              }`}
-                            >
-                              {scenario.details}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${isPassed
+                          ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300'
+                          : isFailed
+                            ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300'
+                            : isSkipped
+                              ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300'
+                              : isRunningThis
+                                ? 'bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 animate-pulse'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                          }`}
+                      >
+                        {scenario.status === 'PASSED'
+                          ? 'Lulus'
+                          : scenario.status === 'FAILED'
+                            ? 'Gagal'
+                            : scenario.status === 'SKIPPED'
+                              ? 'Dilewati'
+                              : scenario.status === 'RUNNING'
+                                ? 'Berjalan'
+                                : 'Pending'}
+                      </span>
+
+                      {isExpanded ? (
+                        <ChevronUp className="w-4 h-4 text-slate-400" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-slate-400" />
+                      )}
+                    </div>
                   </div>
-                );
-              })
-            )}
-          </div>
-        )}
-      </div>
-    </Modal>
+
+                  {/* Expandable Assertion Logs & Details */}
+                  {isExpanded && (
+                    <div className="p-3.5 pt-0 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-300 mt-1">
+                      <div className="mb-2">
+                        <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
+                          Deskripsi Pengujian:
+                        </span>
+                        <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {scenario.description}
+                        </p>
+                      </div>
+
+                      {scenario.details && (
+                        <div className="mt-3">
+                          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
+                            Hasil Log Verifikasi / Invariant Assertion:
+                          </span>
+                          <div
+                            className={`p-3 rounded-lg font-mono text-[11px] leading-relaxed break-words whitespace-pre-wrap ${isPassed
+                              ? 'bg-emerald-950/10 text-emerald-900 dark:text-emerald-200 border border-emerald-200/50 dark:border-emerald-800/50'
+                              : isFailed
+                                ? 'bg-rose-950/10 text-rose-900 dark:text-rose-200 border border-rose-200/50 dark:border-rose-800/50'
+                                : 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                              }`}
+                          >
+                            {scenario.details}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+    </Modal >
   );
 };

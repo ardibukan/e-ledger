@@ -1,8 +1,6 @@
 import * as XLSX from 'xlsx';
 import { AktaInput, BentukDokumen, MonthlyReportMetadata, MonthlyReportRow } from '../types';
 import {
-  parseDateIdToIso,
-  sanitizeAndValidateDate,
   parseExcelDateToIso,
   parseExcelDateToId,
   parseExcelTimeToFormat
@@ -127,36 +125,8 @@ export function downloadSampleExcelTemplate(): void {
   XLSX.writeFile(wb, 'Template_Input_Batch_Akta_Rekapta.xlsx');
 }
 
-export function exportReportToExcel(metadata: MonthlyReportMetadata, rows: MonthlyReportRow[]): void {
-  const headerInfo = [
-    ['LAPORAN BULANAN BUKU DAFTAR AKTA (REPERTORIUM)'],
-    [`Kantor Notaris & PPAT: ${metadata.namaNotaris}`],
-    [`Wilayah Kerja: ${metadata.jabatan}`],
-    [`Periode: ${metadata.periodeBulanTahun}`],
-    [`Total Akta: ${metadata.totalAkta} (Aktif: ${metadata.totalAktif}, Batal: ${metadata.totalBatal})`],
-    [] // Blank line
-  ];
+import { generateStyledReportExcel } from './excelReportGenerator';
 
-  const tableHeaders = [
-    'No. Urut (Repertorium)',
-    'No. Bulanan (Akta)',
-    'Tanggal Akta',
-    'Sifat Akta (Judul Akta)',
-    'Nama Penghadap dan/atau yang Diwakili/Kuasa',
-    'Status'
-  ];
-
-  const tableData = rows.map(r => [
-    r.nomor_urut,
-    r.nomor_bulanan,
-    r.tanggal_akta,
-    r.sifat_akta,
-    r.nama_penghadap,
-    r.is_batal ? 'BATAL' : 'AKTIF'
-  ]);
-
-  const ws = XLSX.utils.aoa_to_sheet([...headerInfo, tableHeaders, ...tableData]);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, `Rekap_${metadata.periodeBulanTahun.replace(' ', '_')}`);
-  XLSX.writeFile(wb, `Laporan_Notaris_${metadata.periodeBulanTahun.replace(' ', '_')}.xlsx`);
+export async function exportReportToExcel(metadata: MonthlyReportMetadata, rows: MonthlyReportRow[]): Promise<void> {
+  return generateStyledReportExcel(metadata, rows);
 }

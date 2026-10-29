@@ -13,9 +13,7 @@ import {
   Lock,
   Eye,
   EyeOff,
-  ShieldCheck,
   Database,
-  CheckCircle2,
   Sparkles
 } from 'lucide-react';
 
@@ -26,9 +24,6 @@ export const AuthModal: React.FC = () => {
     login,
     register,
     isLoadingAuth,
-    currentUser,
-    isAuthenticated,
-    switchRole
   } = useAuth();
   const { status: supabaseStatus, openConfigModal } = useSupabaseConfig();
 
@@ -107,16 +102,16 @@ export const AuthModal: React.FC = () => {
     }
   };
 
-  const fillQuickDemo = (role: UserRole) => {
-    switchRole(role);
-    setFeedback({
-      type: 'success',
-      message: `Beralih ke mode pengujian UI sebagai ${role === 'STAF_INPUT' ? 'Staf Input' : role === 'NOTARIS' ? 'Notaris' : 'Admin'}!`
-    });
-    setTimeout(() => {
-      closeAuthModal();
-    }, 600);
-  };
+  // const fillQuickDemo = (role: UserRole) => {
+  //   switchRole(role);
+  //   setFeedback({
+  //     type: 'success',
+  //     message: `Beralih ke mode pengujian UI sebagai ${role === 'STAF_INPUT' ? 'Staf Input' : role === 'NOTARIS' ? 'Notaris' : 'Admin'}!`
+  //   });
+  //   setTimeout(() => {
+  //     closeAuthModal();
+  //   }, 600);
+  // };
 
   return (
     <Modal
@@ -313,13 +308,24 @@ export const AuthModal: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Kata Sandi
                 </label>
-                <input
-                  type={showRegPassword ? 'text' : 'password'}
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="Min. 6 karakter"
-                  className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                />
+                <div className="relative">
+                  <input
+                    type={showRegPassword ? 'text' : 'password'}
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="Min. 6 karakter"
+                    className="w-full px-3 pr-9 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegPassword(!showRegPassword)}
+                    className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    tabIndex={-1}
+                    aria-label={showRegPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  >
+                    {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
               </div>
 
               <div>

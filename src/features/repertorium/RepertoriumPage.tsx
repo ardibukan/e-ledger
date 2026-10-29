@@ -11,29 +11,25 @@ import { formatDateIndo } from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import {
   Search,
-  Filter,
   XCircle,
   Edit3,
   Eye,
-  CheckCircle2,
   AlertTriangle,
   BookOpen,
-  FileText,
   ShieldAlert,
-  Sparkles,
   Calendar,
   X,
   Trash2,
-  AlertCircle,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Loader2
 } from 'lucide-react';
+import { formatParaPihakMultilist } from '../../utils/spellNumber';
 
 export const RepertoriumPage: React.FC = () => {
-  const { activeRole, currentUser, permissions } = useAuth();
+  const { activeRole, currentUser } = useAuth();
   const [deeds, setDeeds] = useState<Akta[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -343,11 +339,11 @@ export const RepertoriumPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight flex items-center gap-2">
-            <span>Buku Daftar Akta (Repertorium Notaris)</span>
+            <span>Buku Notaris</span>
             <BookOpen className="w-5 h-5 text-sky-600 dark:text-sky-400" />
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Daftar register terpadu berurutan ketat tanpa celah (gapless). Menampilkan Nomor Akta bulanan dan Nomor Repertorium kumulatif.
+            Daftar register terpadu berurutan ketat tanpa celah (gapless). Menampilkan Nomor Akta bulanan dan Nomor Urut kumulatif.
           </p>
         </div>
 
@@ -551,8 +547,8 @@ export const RepertoriumPage: React.FC = () => {
 
                       {/* Kolom 4: Para Pihak */}
                       <td className="py-3.5 px-4 max-w-xs text-slate-600 dark:text-slate-300 whitespace-pre-line text-[11px] leading-relaxed text-left">
-                        <div className="line-clamp-2 hover:line-clamp-none transition-all font-mono">
-                          {akta.para_pihak}
+                        <div className="line-clamp-2 hover:line-clamp-none transition-all">
+                          {formatParaPihakMultilist(akta.para_pihak)}
                         </div>
                       </td>
 

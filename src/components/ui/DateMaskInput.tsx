@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { formatDateIndoFull, getTodayDateString } from '../../utils/dateFormatter';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Check } from 'lucide-react';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface DatePickerInputProps {
   label?: string;
@@ -10,6 +10,8 @@ interface DatePickerInputProps {
   required?: boolean;
   disabled?: boolean;
   className?: string;
+  minDate?: string;
+  maxDate?: string;
 }
 
 const NAMA_BULAN = [
@@ -26,7 +28,9 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
   helperText,
   required = false,
   disabled = false,
-  className = ''
+  className = '',
+  minDate,
+  maxDate = getTodayDateString()
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -72,6 +76,13 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
   }, [isOpen]);
 
   const displayFormatted = formatDateIndoFull(value) || formatDateIndoFull(getTodayDateString());
+  
+const isDateDisabled = (date: string): boolean => {
+  return (
+    (minDate !== undefined && date < minDate) ||
+    (maxDate !== undefined && date > maxDate)
+  );
+};
 
   // Calculate days in month and starting day offset
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
@@ -101,6 +112,7 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
   const handleSelectDay = (day: number, e: React.MouseEvent) => {
     e.stopPropagation();
     const formattedDate = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    if (isDateDisabled(formattedDate)) return;
     onChange(formattedDate);
     setIsOpen(false);
   };
@@ -108,6 +120,7 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
   const handleSelectToday = (e: React.MouseEvent) => {
     e.stopPropagation();
     const today = getTodayDateString();
+    if (isDateDisabled(today)) return;
     onChange(today);
     const parts = today.split('-');
     setViewYear(parseInt(parts[0], 10));
@@ -145,6 +158,24 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
     return y === viewYear && m === viewMonth + 1 && d === day;
   };
 
+
+
+const minMonthKey = minDate ? minDate.slice(0, 7) : undefined;
+const maxMonthKey = maxDate ? maxDate.slice(0, 7) : undefined;
+// const currentMonthKey =
+//   `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
+
+const prevMonthDate = new Date(viewYear, viewMonth - 1, 1);
+const prevMonthKey =
+  `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
+
+const nextMonthDate = new Date(viewYear, viewMonth + 1, 1);
+const nextMonthKey =
+  `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`;
+
+const canGoPrev = !minMonthKey || prevMonthKey >= minMonthKey;
+const canGoNext = !maxMonthKey || nextMonthKey <= maxMonthKey;
+
   return (
     <div className={`space-y-1.5 ${className}`} ref={containerRef}>
       {label && (
@@ -162,12 +193,16 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
           ref={nativeInputRef}
           type="date"
           value={value}
+            min={minDate}
+  max={maxDate}
           disabled={disabled}
-          onChange={(e) => {
-            if (e.target.value) {
-              onChange(e.target.value);
-            }
-          }}
+            onChange={(e) => {
+    const selectedDate = e.target.value;
+
+    if (selectedDate && !isDateDisabled(selectedDate)) {
+      onChange(selectedDate);
+    }
+  }}
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
@@ -203,7 +238,7 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
             <button
               type="button"
               onClick={openNativePicker}
-              className="text-[11px] font-medium text-sky-700 dark:text-sky-300 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/80"
+              className="text-[11px] font-medium text-sky-700 dark:text-sky-300 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/80 cursor-pointer"
               title="Buka pemilih tanggal sistem"
             >
               Ubah
@@ -219,7 +254,8 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
               <button
                 type="button"
                 onClick={handlePrevMonth}
-                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                disabled={!canGoPrev}
+                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                 title="Bulan sebelumnya"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -234,7 +270,8 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
               <button
                 type="button"
                 onClick={handleNextMonth}
-                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                disabled={!canGoNext}
+                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                 title="Bulan berikutnya"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -262,15 +299,24 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
 
               {/* Days of month */}
               {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+                const dateString =
+  `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
                 const selected = isDaySelected(day);
                 const today = isDayToday(day);
+                const dateDisabled = disabled || isDateDisabled(dateString);
 
                 return (
                   <button
                     key={day}
                     type="button"
+                    disabled={dateDisabled}
                     onClick={(e) => handleSelectDay(day, e)}
-                    className={`h-8 w-8 mx-auto rounded-lg text-xs font-mono flex items-center justify-center transition-all cursor-pointer ${
+                    className={`h-8 w-8 mx-auto rounded-lg text-xs font-mono flex items-center justify-center transition-all ${
+                        dateDisabled
+    ? 'text-slate-300 dark:text-slate-700 cursor-not-allowed opacity-50'
+    : 'cursor-pointer'
+} ${
                       selected
                         ? 'bg-sky-600 text-white font-bold shadow-xs'
                         : today
@@ -288,8 +334,9 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
             <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <button
                 type="button"
+                disabled={isDateDisabled(getTodayDateString())}
                 onClick={handleSelectToday}
-                className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 Pilih Hari Ini
               </button>

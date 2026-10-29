@@ -13,7 +13,13 @@ import {
   getStoredMonthlyCounters
 } from '../../services/migrationService';
 import { validateChronology, combineDateTime } from '../../utils/validationRules';
-import { formatDateIndoFull, formatDateTimeWIB, getTodayDateString, getPeriodeMonth } from '../../utils/dateFormatter';
+import {
+  formatDateIndoFull,
+  formatDateTimeWIB,
+  getTodayDateString,
+  getPeriodeMonth,
+  parseDateIdToIso
+} from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import { Akta, BentukDokumen } from '../../types';
 import {
@@ -23,7 +29,8 @@ import {
   ShieldCheck,
   ArrowRight,
   Sparkles,
-  Tag
+  Tag,
+  X
 } from 'lucide-react';
 
 export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ onNavigateToRepertorium }) => {
@@ -36,8 +43,20 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
   const [nextExpectedRepNo, setNextExpectedRepNo] = useState<number>(1);
 
   // Form State: Date strictly defaults to today's date
+  const minDate = lastDeed?.tanggal_akta ?? undefined;
+  const maxDate = (() => {
+  const date = new Date(`${getTodayDateString()}T00:00:00`);
+  date.setDate(date.getDate() + 7);
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+
+  return `${year}-${month}-${day}`;
+})();
+
   const [tanggal, setTanggal] = useState<string>(getTodayDateString());
-  const [jam, setJam] = useState<string>('09:00');
+  const [jam, setJam] = useState<string>('');
   const [namaAkta, setNamaAkta] = useState<string>('');
   
   // Auto-categorized in background based on Nama/Judul Akta
@@ -50,6 +69,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     { id: 'party-2', primaryName: '', additionalMembers: [], hasQq: false, qq: '' }
   ]);
   const [paraPihak, setParaPihak] = useState<string>('');
+
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [successAkta, setSuccessAkta] = useState<Akta | null>(null);
@@ -72,15 +92,40 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     setNextExpectedAktaNo((monthly[curMonthKey] || 0) + 1);
 
     // Default time is 24-hour format: if last committed deed exists on today's date, calculate +15 mins
+    const selectedDate = tanggal || getTodayDateString();
+
     if (counter.last_waktu_akta) {
-      const dt = new Date(counter.last_waktu_akta);
-      if (!isNaN(dt.getTime())) {
-        const nextDt = new Date(dt.getTime() + 15 * 60 * 1000);
-        const hh = String(nextDt.getHours()).padStart(2, '0');
-        const min = String(nextDt.getMinutes()).padStart(2, '0');
-        setJam(`${hh}:${min}`);
-      }
+        const lastDateTime = new Date(counter.last_waktu_akta);
+
+        if (!isNaN(lastDateTime.getTime())) {
+
+         const lastDate = [
+      lastDateTime.getFullYear(),
+      String(lastDateTime.getMonth() + 1).padStart(2, '0'),
+      String(lastDateTime.getDate()).padStart(2, '0'),
+    ].join('-');
+
+    if (lastDate === selectedDate) {
+      // Tanggal sama: sarankan 15 menit setelah akta terakhir.
+      const nextDateTime = new Date(
+        lastDateTime.getTime() + 15 * 60 * 1000
+      );
+
+      const hh = String(nextDateTime.getHours()).padStart(2, '0');
+      const mm = String(nextDateTime.getMinutes()).padStart(2, '0');
+
+      setJam(`${hh}:${mm}`);
+    } else {
+      // Tanggal berbeda: gunakan jam awal operasional sebagai default.
+      setJam('08:00');
     }
+  } else {
+    setJam('08:00');
+  }
+} else {
+  // Belum ada akta sebelumnya.
+  setJam('08:00');
+}
   };
 
   useEffect(() => {
@@ -199,6 +244,33 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     }
   }
 
+  // ESC key listener to close success popup modal
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && successAkta) {
+        setSuccessAkta(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [successAkta]);
+
+  const formatFullWaktuPembuatan = (tanggalStr: string, jamStr: string) => {
+    try {
+      const iso = parseDateIdToIso(tanggalStr);
+      const parts = iso.split('-').map(Number);
+      if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+        const dateObj = new Date(parts[0], parts[1] - 1, parts[2]);
+        const hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][dateObj.getDay()];
+        const cleanJam = (jamStr || '00:00').replace(/\./g, ':');
+        return `${hari ? `${hari}, ` : ''}${formatDateIndoFull(tanggalStr)} • Pukul ${cleanJam} WIB`;
+      }
+      return `${formatDateIndoFull(tanggalStr)} • Pukul ${jamStr} WIB`;
+    } catch {
+      return `${formatDateIndoFull(tanggalStr)} • Pukul ${jamStr} WIB`;
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-6xl">
       {/* Page Title */}
@@ -211,70 +283,127 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
         </p>
       </div>
 
-      {/* Success Modal / Banner */}
+      {/* Popup Modal Alokasi Berhasil */}
       {successAkta && (
-        <div className="p-5 rounded-2xl border border-emerald-200 dark:border-emerald-800/80 bg-linear-to-r from-emerald-50/90 to-teal-50/80 dark:from-emerald-950/40 dark:to-teal-950/30 text-emerald-950 dark:text-emerald-100 shadow-sm space-y-4 animate-in fade-in duration-200">
-          <div className="flex items-start gap-3.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <div className="flex-1">
-              <h4 className="text-sm font-bold tracking-tight">
-                Akta Berhasil Dicatat &amp; Bernomor Resmi!
-              </h4>
-              <p className="text-xs text-emerald-800 dark:text-emerald-300 mt-0.5">
-                Transaksi basis data atomik berhasil mengalokasikan nomor tanpa duplikasi atau gap.
-              </p>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 dark:bg-black/75 backdrop-blur-xs animate-in fade-in duration-200"
+          onClick={() => setSuccessAkta(null)}
+        >
+          <div
+            className="relative w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200/90 dark:border-slate-800 p-6 sm:p-7 space-y-5 animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="success-popup-title"
+          >
+            {/* Tombol Tutup X */}
+            <button
+              type="button"
+              onClick={() => setSuccessAkta(null)}
+              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              aria-label="Tutup"
+            >
+              <X className="w-5 h-5" />
+            </button>
 
-              <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
-                  <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">No. Akta Bulanan</span>
-                  <p className="text-lg font-extrabold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
-                    No. {successAkta.nomor_akta}
-                  </p>
+            {/* Header Modal */}
+            <div className="flex items-start gap-3.5 pr-8">
+              <div className="w-11 h-11 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
+                <CheckCircle2 className="w-6 h-6 stroke-[2.2]" />
+              </div>
+              <div>
+                <h3
+                  id="success-popup-title"
+                  className="text-lg sm:text-xl font-bold font-display text-slate-900 dark:text-slate-100 tracking-tight"
+                >
+                  Akta Berhasil Dicatat &amp; Bernomor Resmi!
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  Nomor akta resmi dan nomor repertorium berhasil dialokasikan secara atomik tanpa duplikasi.
+                </p>
+              </div>
+            </div>
+
+            {/* Grid 2 Kolom:
+                - Kolom Kiri: No. Akta (Besar) & No. Repertorium hanya value (Kecil di bawah No. Akta)
+                - Kolom Kanan: Nama / Judul Akta & Waktu Pembuatan: Tanggal dan Waktu (jelas tanpa trim)
+                - Status record dihilangkan */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 sm:gap-4">
+              {/* Kolom Kiri */}
+              <div className="sm:col-span-5 p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800/80 flex flex-col justify-between">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    No. Akta
+                  </span>
+                  <div className="text-4xl sm:text-5xl font-extrabold font-mono text-slate-900 dark:text-white tabular-nums tracking-tight mt-1">
+                    {successAkta.nomor_akta}
+                  </div>
                 </div>
-                <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
-                  <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">No. Repertorium</span>
-                  <p className="text-lg font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    R-{successAkta.nomor_repertorium}
-                  </p>
+
+                <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-slate-800/80">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">
+                    No. Repertorium
+                  </span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm sm:text-base tabular-nums">
+                    {successAkta.nomor_repertorium}
+                  </span>
                 </div>
-                <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
-                  <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Waktu Pembuatan</span>
-                  <p className="text-xs font-semibold font-mono text-slate-800 dark:text-slate-200 mt-0.5 truncate">
-                    {formatDateIndoFull(successAkta.tanggal_akta)}, {successAkta.jam_akta} WIB
-                  </p>
+              </div>
+
+              {/* Kolom Kanan */}
+              <div className="sm:col-span-7 p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800/80 flex flex-col justify-between space-y-4">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Nama / Judul Akta
+                  </span>
+                  <h4 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 mt-1 leading-snug break-words">
+                    {successAkta.nama_akta}
+                  </h4>
+                  {successAkta.jenis_akta && (
+                    <span className="inline-block mt-2 text-[11px] font-medium text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
+                      {successAkta.jenis_akta}
+                    </span>
+                  )}
                 </div>
-                <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
-                  <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Status Record</span>
-                  <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    AKTIF
+
+                <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Waktu Pembuatan
+                  </span>
+                  <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 mt-1 leading-relaxed break-words whitespace-normal">
+                    {formatFullWaktuPembuatan(successAkta.tanggal_akta, successAkta.jam_akta)}
                   </p>
                 </div>
               </div>
             </div>
-          </div>
 
-          <div className="flex items-center justify-end gap-2 pt-1 border-t border-emerald-200/60 dark:border-emerald-800/60">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setSuccessAkta(null)}
-              className="bg-white/80 dark:bg-slate-900/80 border-emerald-300 dark:border-emerald-700"
-            >
-              Tutup
-            </Button>
-            {onNavigateToRepertorium && (
+            {/* Footer Aksi */}
+            <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
               <Button
-                size="sm"
-                variant="primary"
-                onClick={onNavigateToRepertorium}
-                icon={<ArrowRight className="w-3.5 h-3.5" />}
+                type="button"
+                variant="outline"
+                size="md"
+                onClick={() => setSuccessAkta(null)}
+                className="w-full sm:w-auto"
               >
-                Buka di Buku Repertorium
+                Catat Akta Baru
               </Button>
-            )}
+              {onNavigateToRepertorium && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  onClick={() => {
+                    setSuccessAkta(null);
+                    onNavigateToRepertorium();
+                  }}
+                  icon={<ArrowRight className="w-4 h-4" />}
+                  className="w-full sm:w-auto"
+                >
+                  Buka di Buku Repertorium
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -319,6 +448,8 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                 label="Tanggal Akta"
                 value={tanggal}
                 onChange={(newVal) => setTanggal(newVal)}
+                  minDate={minDate}
+  maxDate={maxDate}
                 required
               />
 
@@ -351,7 +482,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             <div>
               <Input
                 label="Nama / Judul Akta"
-                placeholder="Contoh: Akta Jual Beli Tanah dan Bangunan No. 12"
+                placeholder="Contoh: Pelepasan Hak"
                 value={namaAkta}
                 onChange={(e) => handleNamaAktaChange(e.target.value)}
                 helperText="Kategori analitik otomatis terklasifikasi dari judul akta tanpa perlu input manual"
@@ -422,7 +553,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                <span>Pratinjau Alokasi Transaksional</span>
+                <span>RIWAYAT TERAKHIR</span>
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
                 Live State
@@ -474,7 +605,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-sky-600 dark:text-sky-400" />
               <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                Akta Terakhir yang Telah Committed:
+                Akta terakhir dicatat
               </span>
             </div>
 
@@ -499,7 +630,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             </div>
 
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              <strong>Aturan Bisnis BR-06:</strong> Sistem menolak pencatatan terlambat (akta yang waktunya mendahului atau sama dengan titik komit terakhir) untuk menjaga keutuhan buku fisik notariat.
+              Sistem menolak pencatatan terlambat (akta yang waktunya mendahului atau sama dengan akta terakhir dicatat).<span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">BR-06</span> 
             </p>
           </div>
         </div>

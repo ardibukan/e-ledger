@@ -5,23 +5,18 @@ import {
   Calendar,
   Clock,
   CheckCircle2,
-  AlertCircle,
-  TrendingUp,
   FilePlus,
   Layers,
-  FileSpreadsheet,
   ShieldCheck,
   ArrowRight,
-  Sparkles,
-  Lock,
-  ChevronRight
 } from 'lucide-react';
-import { calculateLedgerMetrics, fetchLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
+import { fetchLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
 import { fetchAllDeeds } from '../../services/aktaService';
-import { Akta, UserRole } from '../../types';
+import { Akta } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateIndo, formatDateTimeWIB } from '../../utils/dateFormatter';
 import { Button } from '../../components/ui/Button';
+import { formatParaPihakMultilist } from '../../utils/spellNumber';
 
 interface DashboardPageProps {
   onNavigate: (nav: any) => void;
@@ -180,8 +175,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               {metrics && metrics.nomorRepertoriumTerakhir > 0
                 ? `R-${metrics.nomorRepertoriumTerakhir}`
                 : metrics?.nomorRepertoriumTerakhir === 0
-                ? '0 (Kosong)'
-                : '-'}
+                  ? '0 (Kosong)'
+                  : '-'}
             </span>
           </div>
           <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500">
@@ -218,21 +213,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           <div>
             <div className="flex items-center gap-2">
               <span className="font-bold text-slate-900 dark:text-slate-100">
-                Titik Waktu Akta Terakhir Committed:
+                Akta terakhir dicatat
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300 font-semibold">
-                Acuan BR-06
+                BR-06
               </span>
             </div>
             <p className="font-mono text-xs text-slate-600 dark:text-slate-300 mt-0.5 tabular-nums">
               {metrics?.waktuAktaTerakhir ? formatDateTimeWIB(metrics.waktuAktaTerakhir) : 'Belum ada data akta committed (Kosong)'}
             </p>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-800 self-start sm:self-auto">
-          <Lock className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-          <span>Interval Minimal 15 Menit Ditegakkan Otomatis</span>
         </div>
       </div>
 
@@ -241,34 +231,39 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         <div className="p-5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
-              Daftar Akta & Repertorium Terbaru
+              Pencatatan Terbaru
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Akta yang telah tersimpan secara atomik pada buku ledger
+              Akta terakhir yang masuk ke ledger hari ini
             </p>
           </div>
           <button
             onClick={() => onNavigate('repertorium')}
             className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-700 flex items-center gap-1 cursor-pointer transition-colors"
           >
-            Buka Buku Repertorium <ArrowRight className="w-3.5 h-3.5" />
+            Buka Buku Notaris <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-center text-xs">
             <thead className="bg-slate-50/70 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
               <tr>
-                <th className="py-3 px-4 w-24 text-center">No. Rep</th>
-                <th className="py-3 px-4 w-24 text-center">No. Akta</th>
-                <th className="py-3 px-4 w-40">Tanggal & Jam</th>
+                <th className="py-3 px-4 w-24">No. Akta</th>
+                <th className="py-3 px-4">Tanggal & Jam</th>
                 <th className="py-3 px-4">Nama / Judul Akta</th>
                 <th className="py-3 px-4">Para Pihak</th>
-                <th className="py-3 px-4 w-24 text-center">Status</th>
+                <th className="py-3 px-4">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {recentDeeds.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                    Memuat data akta...
+                  </td>
+                </tr>
+              ) : recentDeeds.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-400">
                     Belum ada data akta tersimpan.
@@ -280,20 +275,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                     key={d.id}
                     className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors cursor-default"
                   >
-                    <td className="py-3 px-4 font-mono font-bold text-center text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {d.nomor_repertorium}
+                    <td className="py-3.5 px-4 tabular-nums text-center">
+                      {/* Baris 1: Nomor Akta */}
+                      <div className="font-mono font-bold text-slate-900 dark:text-slate-100 text-sm">
+                        {d.nomor_akta}
+                      </div>
+
+                      {/* Baris 2: Nomor Repertorium */}
+                      <div className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center justify-center gap-1 font-medium">
+                        <span className="font-semibold">R-{d.nomor_repertorium}</span>
+                      </div>
                     </td>
-                    <td className="py-3 px-4 font-mono font-bold text-center text-slate-900 dark:text-slate-100 tabular-nums">
-                      {d.nomor_akta}
-                    </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                      {formatDateIndo(d.tanggal_akta)}, {d.jam_akta} WIB
-                    </td>
+                      {/* Kolom 2: Tanggal dan Waktu */}
+                      <td className="py-3.5 px-4 font-mono tabular-nums whitespace-nowrap">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200">
+                          {formatDateIndo(d.tanggal_akta)}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {d.jam_akta} WIB
+                        </div>
+                      </td>
                     <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">
                       {d.nama_akta}
                     </td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-xs truncate">
-                      {d.para_pihak}
+                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-xs whitespace-pre-line text-left">
+                      {formatParaPihakMultilist(d.para_pihak)}
                     </td>
                     <td className="py-3 px-4 text-center">
                       {d.status === 'AKTIF' ? (

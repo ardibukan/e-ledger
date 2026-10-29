@@ -15,10 +15,8 @@ import { formatDateIndo, getTodayDateString } from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import { AktaKhusus, BentukDokumen } from '../../types';
 import {
-  ShieldAlert,
   FileText,
   CheckCircle2,
-  AlertTriangle,
   Lock,
   Trash2,
   RefreshCw,
@@ -368,7 +366,6 @@ export const FormAktaKhusus: React.FC = () => {
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
               >
                 <option value="Minuta">Minuta</option>
-                <option value="Originali">Originali</option>
                 <option value="Grosse">Grosse</option>
                 <option value="Salinan">Salinan</option>
               </select>
@@ -452,6 +449,7 @@ export const FormAktaKhusus: React.FC = () => {
             <Button
               type="submit"
               disabled={isSubmitting}
+              icon={<CheckCircle2 className="w-4 h-4" />}
               className="bg-purple-600 hover:bg-purple-700 text-white font-semibold flex items-center gap-2"
             >
               {isSubmitting ? (
@@ -461,8 +459,7 @@ export const FormAktaKhusus: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Simpan Akta Khusus (akta_khusus)</span>
+                  <span>Simpan Akta Khusus</span>
                 </>
               )}
             </Button>

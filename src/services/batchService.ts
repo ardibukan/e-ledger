@@ -15,7 +15,6 @@ import {
 } from './migrationService';
 
 const STORAGE_KEY_BATCH_LOGS = 'rekapta_batch_logs';
-const STORAGE_KEY_BATCH_STAGING = 'rekapta_batch_staging';
 
 export function getStoredBatchLogs(): BatchLog[] {
   if (typeof window === 'undefined') return [];

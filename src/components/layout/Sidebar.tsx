@@ -9,7 +9,6 @@ import {
   Database,
   BarChart3,
   Scale,
-  Sparkles,
   ChevronRight
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -49,7 +48,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }[] = [
     {
       key: 'dashboard',
-      label: 'Beranda & Metrik',
+      label: 'Beranda',
       icon: <LayoutDashboard className="w-4 h-4" />,
       visible: true
     },
@@ -76,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       key: 'repertorium',
-      label: 'Buku Repertorium',
+      label: 'Buku Notaris',
       icon: <BookOpen className="w-4 h-4" />,
       visible: true
     },
@@ -97,7 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }[] = [
     {
       key: 'audit',
-      label: 'Audit Trail (Immutable)',
+      label: 'Audit Trail',
       icon: <ShieldAlert className="w-4 h-4" />,
       visible: permissions.canViewAuditTrail,
       badge: activeRole === 'ADMIN' ? 'Masked' : 'Append'
@@ -168,8 +167,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div>
         {/* Brand Bar */}
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-950 to-sky-900 dark:from-sky-600 dark:to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-sky-900/10">
-            <Scale className="w-5 h-5 text-sky-300 dark:text-white" />
+          <div className="w-10 h-10 rounded-xl overflow-hidden bg-white/40 dark:bg-slate-900/40 backdrop-blur-xl border border-white/20 dark:border-white/10 flex items-center justify-center shadow-lg shadow-black/5">
+            {/* <Scale className="w-5 h-5 text-sky-300 dark:text-white" /> */}
+            <img src="/rekapta-logo.svg" alt="Logo" className="w-8 h-8 object-cover" />
           </div>
           <div>
             <div className="flex items-center gap-1.5">
@@ -217,9 +217,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 px-1">
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
-            Kota Cirebon
+            Rekapta v1.0
           </span>
-          <span className="font-mono">SRS v1.1 Final</span>
+          <span className="font-mono">2026</span>
         </div>
       </div>
     </aside>
