@@ -321,45 +321,110 @@ export async function updateUserProfileData(params: {
   avatarUrl?: string;
 }): Promise<{ success: boolean; user?: UserProfile; message?: string; error?: string }> {
   const client = getSupabaseClient();
+
   if (!client) {
-    return { success: false, error: 'Koneksi Supabase belum terkonfigurasi.' };
+    return {
+      success: false,
+      error: 'Koneksi Supabase belum terkonfigurasi.'
+    };
   }
 
   try {
-    const updateData: { full_name?: string; avatar_url?: string } = {};
-    if (params.fullName !== undefined) updateData.full_name = params.fullName.trim();
-    if (params.avatarUrl !== undefined) updateData.avatar_url = params.avatarUrl;
+    // 1. Ambil user yang sedang login
+    const { data: authData, error: authError } = await client.auth.getUser();
 
-    // 1. Update Supabase Auth user metadata
-    const { data: authData, error: authError } = await client.auth.updateUser({
-      data: updateData
+    if (authError || !authData.user) {
+      return {
+        success: false,
+        error: 'Sesi pengguna tidak ditemukan. Silakan login kembali.'
+      };
+    }
+
+    const userId = authData.user.id;
+
+    // 2. Siapkan data update
+    const dbUpdate: {
+      full_name?: string;
+      avatar_url?: string;
+    } = {};
+
+    if (params.fullName !== undefined) {
+      dbUpdate.full_name = params.fullName.trim();
+    }
+
+    if (params.avatarUrl !== undefined) {
+      dbUpdate.avatar_url = params.avatarUrl;
+    }
+
+    if (Object.keys(dbUpdate).length === 0) {
+      return {
+        success: false,
+        error: 'Tidak ada perubahan profil.'
+      };
+    }
+
+    // 3. Update tabel user_profiles
+    const { data: updatedProfile, error: dbError } = await client
+      .from('user_profiles')
+      .update(dbUpdate)
+      .eq('id', userId)
+      .select('id, full_name, avatar_url')
+      .maybeSingle();
+
+    if (dbError) {
+      console.error('Profile database update error:', dbError);
+
+      return {
+        success: false,
+        error: `Gagal menyimpan profil: ${dbError.message}`
+      };
+    }
+
+    if (!updatedProfile) {
+      return {
+        success: false,
+        error: 'Profil tidak ditemukan atau tidak memiliki izin untuk diperbarui. Periksa kebijakan RLS.'
+      };
+    }
+
+    // 4. Sinkronisasi Auth Metadata
+    const metadataUpdate: Record<string, string> = {};
+
+    if (params.fullName !== undefined) {
+      metadataUpdate.full_name = params.fullName.trim();
+    }
+
+    if (params.avatarUrl !== undefined) {
+      metadataUpdate.avatar_url = params.avatarUrl;
+    }
+
+    const { error: metadataError } = await client.auth.updateUser({
+      data: metadataUpdate
     });
 
-    if (authError) {
-      return { success: false, error: authError.message };
+    if (metadataError) {
+      console.warn('Auth metadata sync warning:', metadataError);
     }
 
-    const userId = authData.user?.id;
-    if (userId) {
-      // 2. Coba update tabel user_profiles jika tersedia
-      try {
-        const dbUpdate: any = {};
-        if (params.fullName !== undefined) dbUpdate.full_name = params.fullName.trim();
-        if (params.avatarUrl !== undefined) dbUpdate.avatar_url = params.avatarUrl;
-        await client.from('user_profiles').update(dbUpdate).eq('id', userId);
-      } catch (e) {
-        console.warn('Update user_profiles db warning (non-fatal):', e);
-      }
-    }
+    // 5. Ambil profil terbaru dari database
+    const refreshed = await fetchUserProfile(
+      userId,
+      authData.user.email || ''
+    );
 
-    const refreshed = await fetchUserProfile(authData.user.id, authData.user.email || '');
     return {
       success: true,
       user: refreshed,
       message: 'Profil berhasil diperbarui!'
     };
+
   } catch (err: any) {
-    return { success: false, error: err?.message || 'Gagal memperbarui profil pengguna.' };
+    console.error('Update profile error:', err);
+
+    return {
+      success: false,
+      error: err?.message || 'Gagal memperbarui profil pengguna.'
+    };
   }
 }
 

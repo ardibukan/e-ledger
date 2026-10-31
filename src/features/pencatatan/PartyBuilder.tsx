@@ -193,12 +193,12 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
   return (
     <div className="space-y-4">
       {/* Header bar */}
-      <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-        <div>
+      <div className="flex items-center justify-between pb-2 gap-3 border-b border-slate-100 dark:border-slate-800">
+        <div className="min-w-0 flex-1">
           <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-            Format Penulisan Para Pihak <span className="text-rose-500">*</span>
+            Para Pihak <span className="text-rose-500">*</span>
           </label>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
             {showDirectEdit 
               ? 'Mode Edit Teks Langsung aktif: Field pihak disembunyikan. Ketik atau tempel para pihak secara bebas.' 
               : 'Pihak 1 dapat memuat banyak nama/anggota/persetujuan. Q.Q. selalu diletakkan di baris paling akhir pihak bersangkutan.'}
@@ -208,11 +208,11 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
         <button
           type="button"
           onClick={handleToggleDirectEdit}
-          className="text-xs px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 flex items-center gap-1.5 font-medium cursor-pointer transition-colors"
+          className="text-xs px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 flex items-center gap-1.5 font-medium cursor-pointer transition-colors mt-0.5 sm:mt-0"
           title={showDirectEdit ? 'Beralih ke tampilan form terstruktur' : 'Beralih ke mode edit teks mentah langsung'}
         >
-          <FileText className="w-3.5 h-3.5" />
-          <span>{showDirectEdit ? 'Kembali ke Input Field Bertingkat' : 'Edit Teks Langsung'}</span>
+          <FileText className="w-3.5 h-3.5 shrink-0" />
+          <span className="text-[11px] font-medium ">{showDirectEdit ? 'Input Field' : 'Edit Teks'}</span>
         </button>
       </div>
 
@@ -222,7 +222,7 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-sky-950 dark:text-sky-200 flex items-center gap-1.5">
               <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-              <span>Input Teks Langsung Para Pihak</span>
+              <span>Input Teks Langsung</span>
             </span>
             <span className="text-[10px] text-slate-400 font-mono">
               Pisahkan pihak dengan nomor (1., 2., dst.)
@@ -325,8 +325,8 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
 
                   {additional.map((memberText, mIdx) => (
                     <div key={mIdx} className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono text-slate-400 w-12 shrink-0">
-                        Baris {mIdx + 2}:
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {mIdx + 2}:
                       </span>
                       <input
                         type="text"
@@ -423,7 +423,7 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
           className="text-xs px-3.5 py-2 rounded-xl border border-dashed border-sky-300 dark:border-sky-700 bg-sky-50/60 dark:bg-sky-950/30 text-sky-700 dark:text-sky-300 hover:bg-sky-100/80 dark:hover:bg-sky-900/40 font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
         >
           <UserPlus className="w-4 h-4" />
-          <span>+ Tambah Pihak Baru (Pihak {parties.length + 1})</span>
+          <span>Tambah Pihak {parties.length + 1}</span>
         </button>
 
         <span className="text-[11px] text-slate-400 font-mono">

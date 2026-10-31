@@ -1,10 +1,10 @@
-export type AuditAction = 
-  | 'INSERT' 
-  | 'UPDATE' 
-  | 'CANCEL' 
+export type AuditAction =
+  | 'INSERT'
+  | 'UPDATE'
+  | 'CANCEL'
   | 'DELETE'
-  | 'BATCH_COMMIT' 
-  | 'BATCH_REJECT' 
+  | 'BATCH_COMMIT'
+  | 'BATCH_REJECT'
   | 'ROLE_CHANGE';
 
 export interface AuditLog {
@@ -28,4 +28,14 @@ export interface AuditFilterParams {
   startDate?: string;
   endDate?: string;
   searchQuery?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface PaginatedAuditResult {
+  data: AuditLog[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
 }

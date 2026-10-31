@@ -500,9 +500,6 @@ export async function cancelAkta(
     return { success: false, error: 'Akta ini sudah dibatalkan sebelumnya.' };
   }
 
-  // Sinkronisasi ke Supabase menggunakan Stored Function / RPC (SECURITY DEFINER)
-  // Memungkinkan pembatalan akta secara aman saat tabel akta dibatasi hanya SELECT
-  // Menggunakan skema aman berbasis auth.jwt() tanpa passing parameter aktor dari klien
   const client = getSupabaseClient();
   if (client) {
     try {
@@ -514,7 +511,7 @@ export async function cancelAkta(
       let rpcSuccess = false;
       let lastErrorMessage = '';
 
-      // 1. Panggil RPC batalkan_akta (skema JWT: p_id dan p_alasan)
+      // 1. Panggil RPC batalkan_akta (Prosedur DB menangani akta, repertorium, dan audit_logs sekaligus)
       const { error: rpcError } = await client.rpc('batalkan_akta', rpcPayload);
 
       if (!rpcError) {
@@ -522,13 +519,11 @@ export async function cancelAkta(
       } else {
         lastErrorMessage = rpcError.message;
 
-        // Coba alias cancel_akta jika fungsi batalkan_akta belum ada
         if (rpcError.message.includes('schema cache') || rpcError.message.includes('does not exist')) {
           const { error: aliasErr } = await client.rpc('cancel_akta', rpcPayload);
           if (!aliasErr) {
             rpcSuccess = true;
           } else {
-            // Coba payload dengan legacy parameter jika versi fungsi lama terpasang
             const legacyPayload = {
               p_id: aktaId,
               p_alasan: reason.trim(),
@@ -544,7 +539,6 @@ export async function cancelAkta(
       }
 
       if (!rpcSuccess) {
-        // Diagnosis pesan error yang informatif
         const isSchemaCacheError =
           lastErrorMessage.toLowerCase().includes('schema cache') ||
           lastErrorMessage.toLowerCase().includes('pgrst202');
@@ -552,7 +546,7 @@ export async function cancelAkta(
         if (isSchemaCacheError) {
           return {
             success: false,
-            error: `Fungsi "public.batalkan_akta" belum terdeteksi di cache Supabase (PGRST202). Solusi: Jalankan "GRANT EXECUTE ON FUNCTION public.batalkan_akta TO anon, authenticated, service_role;" dan "NOTIFY pgrst, 'reload schema';" pada SQL Editor Supabase.`
+            error: `Fungsi "public.batalkan_akta" belum terdeteksi di cache Supabase (PGRST202).`
           };
         }
 
@@ -562,12 +556,21 @@ export async function cancelAkta(
         };
       }
 
-      // Sinkronisasi status ke tabel repertorium jika ada
-      try {
-        await client.from('repertorium').update({ status: 'BATAL' }).eq('akta_id', aktaId);
-      } catch {
-        // Abaikan jika tabel repertorium dihandle langsung oleh trigger / fungsi database
+      // 2. Sync local storage mirror secara instan untuk UI
+      if (target && targetIndex !== -1) {
+        deeds[targetIndex] = {
+          ...target,
+          status: 'BATAL',
+          alasan_pembatalan: reason.trim(),
+          cancelled_by_name: actorName,
+          updated_at: new Date().toISOString()
+        };
+        saveStoredDeeds(deeds);
       }
+
+      // KUNCI: Langsung return agar TIDAK memanggil .update('repertorium') atau saveAuditLog() client!
+      return { success: true };
+
     } catch (err: any) {
       console.error('Exception saat membatalkan akta:', err);
       return {
@@ -577,7 +580,7 @@ export async function cancelAkta(
     }
   }
 
-  // Sinkronisasi ke local storage mirror HANYA setelah database berhasil
+  // Standalone / Offline Fallback (Hanya jika client === null)
   if (target && targetIndex !== -1) {
     const beforeState = { ...target };
     const updated: Akta = {
@@ -591,7 +594,6 @@ export async function cancelAkta(
     deeds[targetIndex] = updated;
     saveStoredDeeds(deeds);
 
-    // Record audit log
     saveAuditLog(
       actorName,
       actorRole,
@@ -613,9 +615,6 @@ export async function cancelAkta(
 
 /**
  * Non-numbering field correction (FR-07, BR-15)
- * Notaris and Admin have full edit rights. Staf Input can edit their own deeds.
- * Number, repertorium, date, and time cannot be modified!
- * Menggunakan PostgreSQL Stored Function koreksi_akta (SECURITY DEFINER)
  */
 export async function correctAkta(
   aktaId: string,
@@ -634,7 +633,6 @@ export async function correctAkta(
   const targetIndex = deeds.findIndex(d => d.id === aktaId);
   const target = targetIndex !== -1 ? deeds[targetIndex] : null;
 
-  // RBAC check: Staf Input can only edit deeds they created
   if (actorRole === 'STAF_INPUT' && target) {
     if (target.created_by_name && target.created_by_name !== actorName) {
       return { 
@@ -644,8 +642,6 @@ export async function correctAkta(
     }
   }
 
-  // Sinkronisasi perubahan ke Supabase menggunakan Stored Function / RPC koreksi_akta (SECURITY DEFINER)
-  // Memungkinkan pengeditan data akta secara aman meskipun tabel akta dibatasi hanya SELECT
   const client = getSupabaseClient();
   if (client) {
     try {
@@ -654,7 +650,7 @@ export async function correctAkta(
       const pihakVal = (updates.para_pihak !== undefined ? updates.para_pihak : (target?.para_pihak ?? '')).trim();
       const sifatVal = (updates.sifat_akta !== undefined ? updates.sifat_akta : (target?.sifat_akta || namaVal)).trim();
       const bentukVal = updates.bentuk_dokumen || target?.bentuk_dokumen || 'Minuta';
-      const statusVal = updates.status || target?.status || 'AKTIF';
+      const currentStatus = target?.status || 'AKTIF';
 
       const rpcPayload = {
         p_id: aktaId,
@@ -663,13 +659,13 @@ export async function correctAkta(
         p_para_pihak: pihakVal,
         p_sifat_akta: sifatVal,
         p_bentuk_dokumen: bentukVal,
-        p_status: statusVal,
+        p_status: currentStatus,
       };
 
       let rpcSuccess = false;
       let lastErrorMessage = '';
 
-      // 1. Panggil RPC utama: koreksi_akta (skema JWT modern: identitas aktor diambil otomatis dari auth.jwt())
+      // 1. Panggil RPC utama: koreksi_akta
       const { error: rpcError } = await client.rpc('koreksi_akta', rpcPayload);
 
       if (!rpcError) {
@@ -677,13 +673,11 @@ export async function correctAkta(
       } else {
         lastErrorMessage = rpcError.message;
 
-        // Coba alias update_akta jika database memakai nama fungsi alternatif
         if (rpcError.message.includes('schema cache') || rpcError.message.includes('does not exist')) {
           const { error: aliasErr } = await client.rpc('update_akta', rpcPayload);
           if (!aliasErr) {
             rpcSuccess = true;
           } else {
-            // Coba payload legacy jika ada fungsi versi lama yang membutuhkan p_actor_name
             const legacyPayload = {
               ...rpcPayload,
               p_actor_name: actorName,
@@ -705,7 +699,7 @@ export async function correctAkta(
         if (isSchemaCacheError) {
           return {
             success: false,
-            error: `Fungsi "public.koreksi_akta" belum terdeteksi di cache PostgREST Supabase (PGRST202). Solusi: Jalankan "GRANT EXECUTE ON FUNCTION public.koreksi_akta TO anon, authenticated, service_role;" dan "NOTIFY pgrst, 'reload schema';" pada SQL Editor Supabase.`
+            error: `Fungsi "public.koreksi_akta" belum terdeteksi di cache PostgREST Supabase (PGRST202).`
           };
         }
 
@@ -715,18 +709,23 @@ export async function correctAkta(
         };
       }
 
-      // Sinkronisasi juga ke tabel repertorium jika ada perubahan terkait
-      try {
-        const repPayload: Record<string, any> = {};
-        if (updates.nama_akta !== undefined) repPayload.nama_akta = updates.nama_akta.trim();
-        if (updates.para_pihak !== undefined) repPayload.para_pihak = updates.para_pihak.trim();
-        if (updates.status !== undefined) repPayload.status = updates.status;
-        if (Object.keys(repPayload).length > 0) {
-          await client.from('repertorium').update(repPayload).eq('akta_id', aktaId);
-        }
-      } catch {
-        // abaikan
+      // 2. Sync local storage mirror secara instan untuk UI
+      if (target && targetIndex !== -1) {
+        deeds[targetIndex] = {
+          ...target,
+          nama_akta: updates.nama_akta !== undefined ? updates.nama_akta.trim() : target.nama_akta,
+          jenis_akta: updates.jenis_akta || target.jenis_akta,
+          para_pihak: updates.para_pihak !== undefined ? updates.para_pihak.trim() : target.para_pihak,
+          sifat_akta: updates.sifat_akta !== undefined ? updates.sifat_akta.trim() : target.sifat_akta,
+          bentuk_dokumen: updates.bentuk_dokumen || target.bentuk_dokumen,
+          updated_at: new Date().toISOString()
+        };
+        saveStoredDeeds(deeds);
       }
+
+      // KUNCI: Langsung return agar TIDAK memanggil .update('repertorium') atau saveAuditLog() client!
+      return { success: true };
+
     } catch (err: any) {
       console.error('Exception saat update akta ke Supabase:', err);
       return {
@@ -736,7 +735,7 @@ export async function correctAkta(
     }
   }
 
-  // Sinkronisasi ke local storage mirror HANYA setelah database berhasil
+  // Standalone / Offline Fallback (Hanya jika client === null)
   if (target && targetIndex !== -1) {
     const beforeState = { ...target };
     const updated: Akta = {
@@ -746,14 +745,12 @@ export async function correctAkta(
       para_pihak: updates.para_pihak !== undefined ? updates.para_pihak.trim() : target.para_pihak,
       sifat_akta: updates.sifat_akta !== undefined ? updates.sifat_akta.trim() : target.sifat_akta,
       bentuk_dokumen: updates.bentuk_dokumen || target.bentuk_dokumen,
-      status: updates.status || target.status,
       updated_at: new Date().toISOString()
     };
 
     deeds[targetIndex] = updated;
     saveStoredDeeds(deeds);
 
-    // Record audit log
     saveAuditLog(
       actorName,
       actorRole,

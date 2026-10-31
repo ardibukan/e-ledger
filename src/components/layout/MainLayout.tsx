@@ -24,11 +24,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   const { isConfigModalOpen, closeConfigModal } = useSupabaseConfig();
 
   const navTitles: Record<NavItemKey, string> = {
-    dashboard: 'Dashboard & Ringkasan Ledger',
+    dashboard: 'Dashboard & Ringkasan',
     pencatatan: 'Pencatatan Akta Satuan',
     khusus: 'Pencatatan Akta Khusus',
-    batch: 'Input Akta Massal / Staging',
-    repertorium: 'Buku Daftar Akta',
+    batch: 'Batch Upload & Pencatatan Massal',
+    repertorium: 'Daftar Akta Notaris',
     laporan: 'Rekapitulasi Laporan Bulanan',
     audit: 'Immutable Audit Trail & Verifikasi State',
     migrasi: 'Migrasi Periode Berjalan (September 2026)',

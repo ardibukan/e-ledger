@@ -18,48 +18,53 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { getSupabaseClient } from '../../core/supabase/client';
 import { UserRole } from '../../types';
+import { compressAvatar, MAX_AVATAR_SIZE } from '../../utils/compressAvatar';
 
 interface ProfilePageProps {
   onNavigate?: (key: any) => void;
 }
 
-// Preset Avatar Resmi Notaris & PPAT
+// Preset Avatar Notaris & PPAT
 const AVATAR_PRESETS = [
   {
-    id: 'notaris-pria',
-    name: 'Notaris Pria',
-    url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
-    description: 'Notaris Pria Jas Formal'
+    id: 'male-01',
+    url: 'https://randomuser.me/api/portraits/men/32.jpg',
+    description: 'Foto profil pria 1'
   },
   {
-    id: 'notaris-wanita',
-    name: 'Notaris Wanita',
-    url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-    description: 'Notaris Wanita Formal'
+    id: 'male-02',
+    url: 'https://randomuser.me/api/portraits/men/44.jpg',
+    description: 'Foto profil pria 2'
   },
   {
-    id: 'garuda-emas',
-    name: 'Garuda Notaris RI',
-    url: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=150&auto=format&fit=crop&q=80',
-    description: 'Simbol Lambang Kenegaraan & Hukum'
+    id: 'male-03',
+    url: 'https://randomuser.me/api/portraits/men/75.jpg',
+    description: 'Foto profil pria 3'
   },
   {
-    id: 'timbangan-keadilan',
-    name: 'Neraca Keadilan',
-    url: 'https://images.unsplash.com/photo-1453733197781-704fa5988299?w=150&auto=format&fit=crop&q=80',
-    description: 'Simbol Integritas dan Kepastian Hukum'
+    id: 'male-04',
+    url: 'https://randomuser.me/api/portraits/men/4.jpg',
+    description: 'Foto profil pria 4'
   },
   {
-    id: 'staf-input-pria',
-    name: 'Staf Legal Pria',
-    url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
-    description: 'Staf Administrasi & Entri Akta'
+    id: 'female-01',
+    url: 'https://randomuser.me/api/portraits/women/70.jpg',
+    description: 'Foto profil wanita 1'
   },
   {
-    id: 'staf-input-wanita',
-    name: 'Staf Legal Wanita',
-    url: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop&q=80',
-    description: 'Staf Sekretariat & Arsip'
+    id: 'female-02',
+    url: 'https://randomuser.me/api/portraits/women/68.jpg',
+    description: 'Foto profil wanita 2'
+  },
+  {
+    id: 'female-03',
+    url: 'https://randomuser.me/api/portraits/women/32.jpg',
+    description: 'Foto profil wanita 3'
+  },
+  {
+    id: 'female-04',
+    url: 'https://randomuser.me/api/portraits/women/63.jpg',
+    description: 'Foto profil wanita 4'
   }
 ];
 
@@ -78,6 +83,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
   const [fullName, setFullName] = useState(currentUser.name || '');
   const [selectedAvatar, setSelectedAvatar] = useState(currentUser.avatarUrl || '');
   const [customAvatarUrl, setCustomAvatarUrl] = useState('');
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [isCopiedId, setIsCopiedId] = useState(false);
 
   // State Supabase User detail from auth.getUser()
@@ -86,10 +93,118 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
     confirmedAt: string | null;
     lastSignIn: string | null;
   }>({
-    emailConfirmed: true,
+    emailConfirmed: false,
     confirmedAt: null,
     lastSignIn: null
   });
+
+  const [sessionInfo, setSessionInfo] = useState({
+    isActive: false,
+    lastSignIn: null as string | null,
+    expiresAt: null as number | null,
+    device: '-',
+    browser: '-',
+  });
+
+  const getDeviceInfo = () => {
+    const ua = navigator.userAgent;
+
+    const device =
+      /Android|iPhone|iPad|iPod/i.test(ua)
+        ? /iPad/i.test(ua)
+          ? 'iPad'
+          : /iPhone|iPod/i.test(ua)
+            ? 'iPhone'
+            : 'Android'
+        : /Windows/i.test(ua)
+          ? 'Windows PC'
+          : /Macintosh/i.test(ua)
+            ? 'Mac'
+            : /Linux/i.test(ua)
+              ? 'Linux PC'
+              : 'Perangkat tidak dikenal';
+
+    const browser =
+      /Edg\//i.test(ua)
+        ? 'Microsoft Edge'
+        : /Chrome\//i.test(ua)
+          ? 'Google Chrome'
+          : /Firefox\//i.test(ua)
+            ? 'Mozilla Firefox'
+            : /Safari\//i.test(ua)
+              ? 'Safari'
+              : 'Browser tidak dikenal';
+
+    return { device, browser };
+  };
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadSessionInfo = async () => {
+      const client = getSupabaseClient();
+
+      if (!client) return;
+
+      try {
+        const { data: sessionData, error: sessionError } =
+          await client.auth.getSession();
+
+        if (sessionError || !sessionData.session) {
+          if (mounted) {
+            setSessionInfo(prev => ({
+              ...prev,
+              isActive: false,
+            }));
+          }
+          return;
+        }
+
+        const { data: userData } = await client.auth.getUser();
+
+        const { device, browser } = getDeviceInfo();
+
+        if (mounted) {
+          setSessionInfo({
+            isActive: true,
+            lastSignIn: userData.user?.last_sign_in_at ?? null,
+            expiresAt: sessionData.session.expires_at ?? null,
+            device,
+            browser,
+          });
+        }
+      } catch (error) {
+        console.error('Gagal mengambil informasi sesi:', error);
+      }
+    };
+
+    loadSessionInfo();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const [ipAddress, setIpAddress] = useState<string>('-');
+
+  useEffect(() => {
+    const fetchIPAddress = async () => {
+      try {
+        const response = await fetch('https://api.ipify.org?format=json');
+
+        if (!response.ok) {
+          throw new Error('Gagal mengambil IP Address');
+        }
+
+        const data: { ip: string } = await response.json();
+        setIpAddress(data.ip);
+      } catch {
+        setIpAddress('Tidak tersedia');
+      }
+    };
+
+    fetchIPAddress();
+  }, []);
 
   // State Ganti Password
   const [currentPassword, setCurrentPassword] = useState('');
@@ -115,8 +230,17 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
   useEffect(() => {
     setFullName(currentUser.name);
     setSelectedAvatar(currentUser.avatarUrl || '');
+    setAvatarFile(null);
+
+    setAvatarPreview(prev => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+
+    setCustomAvatarUrl('');
 
     const client = getSupabaseClient();
+
     if (client) {
       client.auth.getUser().then(({ data: { user } }) => {
         if (user) {
@@ -145,49 +269,143 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
     setProfileNotice(null);
 
     if (!fullName.trim()) {
-      setProfileNotice({ type: 'error', text: 'Nama lengkap tidak boleh kosong.' });
+      setProfileNotice({
+        type: 'error',
+        text: 'Nama lengkap tidak boleh kosong.'
+      });
       return;
     }
 
     setIsSavingProfile(true);
+
     try {
-      const avatarToSave = customAvatarUrl.trim() || selectedAvatar;
+      let avatarToSave = customAvatarUrl.trim() || selectedAvatar;
+
+      // Upload avatar ke Supabase Storage jika ada file baru
+      if (avatarFile) {
+        if (avatarFile.size > MAX_AVATAR_SIZE) {
+          throw new Error('Ukuran foto melebihi batas maksimal 2 MB.');
+        }
+        const client = getSupabaseClient();
+
+        if (!client) {
+          throw new Error('Koneksi Supabase tidak tersedia.');
+        }
+
+        const extension = avatarFile.name.split('.').pop()?.toLowerCase();
+
+        if (!extension || !['jpg', 'jpeg', 'png', 'webp'].includes(extension)) {
+          throw new Error('Format avatar harus JPG, PNG, atau WebP.');
+        }
+
+        const filePath = `${currentUser.id}/${crypto.randomUUID()}.${extension}`;
+
+        const { error: uploadError } = await client.storage
+          .from('avatar')
+          .upload(filePath, avatarFile, {
+            cacheControl: '3600',
+            contentType: avatarFile.type,
+            upsert: false
+          });
+
+        if (uploadError) {
+          throw uploadError;
+        }
+
+        const { data: publicUrlData } = client.storage
+          .from('avatar')
+          .getPublicUrl(filePath);
+
+        avatarToSave = publicUrlData.publicUrl;
+      }
+
+      // Simpan URL avatar ke profil pengguna
       const res = await updateProfile({
         fullName: fullName.trim(),
         avatarUrl: avatarToSave || undefined
       });
 
       if (res.success) {
-        setProfileNotice({ type: 'success', text: 'Profil dan identitas berhasil diperbarui!' });
+        setSelectedAvatar(avatarToSave);
+        setAvatarFile(null);
+
+        setAvatarPreview(prev => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
+
+        setCustomAvatarUrl('');
+
+        setProfileNotice({
+          type: 'success',
+          text: 'Profil dan avatar berhasil diperbarui!'
+        });
+
         setTimeout(() => setProfileNotice(null), 4000);
       } else {
-        setProfileNotice({ type: 'error', text: res.error || 'Gagal memperbarui profil.' });
+        setProfileNotice({
+          type: 'error',
+          text: res.error || 'Gagal memperbarui profil.'
+        });
       }
+
     } catch (err: any) {
-      setProfileNotice({ type: 'error', text: err?.message || 'Terjadi kesalahan sistem.' });
+      setProfileNotice({
+        type: 'error',
+        text: err?.message || 'Terjadi kesalahan sistem.'
+      });
     } finally {
       setIsSavingProfile(false);
     }
   };
 
-  // Upload Avatar dari File Lokal (DataURL Base64)
-  const handleAvatarFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Upload Avatar dari File Lokal dengan Kompresi Otomatis
+  const handleAvatarFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 2 * 1024 * 1024) {
-      setProfileNotice({ type: 'error', text: 'Ukuran foto maksimal 2MB.' });
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+
+    if (!allowedTypes.includes(file.type)) {
+      setProfileNotice({
+        type: 'error',
+        text: 'Format foto harus JPG, PNG, atau WebP.',
+      });
+      e.target.value = '';
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSelectedAvatar(reader.result);
-        setCustomAvatarUrl('');
+    try {
+      const compressedFile = await compressAvatar(file);
+
+      if (avatarPreview) {
+        URL.revokeObjectURL(avatarPreview);
       }
-    };
-    reader.readAsDataURL(file);
+
+      setAvatarFile(compressedFile);
+      setAvatarPreview(URL.createObjectURL(compressedFile));
+      setCustomAvatarUrl('');
+
+      setProfileNotice({
+        type: 'success',
+        text:
+          file.size > MAX_AVATAR_SIZE
+            ? `Foto berhasil dikompresi dari ${(file.size / 1024 / 1024).toFixed(2)} MB menjadi ${(compressedFile.size / 1024 / 1024).toFixed(2)} MB.`
+            : 'Foto berhasil dipilih.',
+      });
+    } catch (error) {
+      setProfileNotice({
+        type: 'error',
+        text:
+          error instanceof Error
+            ? error.message
+            : 'Gagal memproses foto.',
+      });
+    } finally {
+      e.target.value = '';
+    }
   };
 
   // Ganti Password dengan Validasi Password Saat Ini
@@ -280,7 +498,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
     STAF_INPUT: {
       title: 'Staf Input & Pengadministrasi Akta',
       color: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800',
-      desc: 'Memiliki otoritas entri data pihak, pencatatan akta satuan, serta input batch staging sesuai UUJN.'
+      desc: 'Memiliki otoritas entri data pihak, pencatatan akta satuan, serta input batch staging.'
     },
     NOTARIS: {
       title: 'Notaris & Pejabat Pembuat Akta Tanah (PPAT)',
@@ -304,7 +522,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
               <User className="w-5 h-5" />
             </span>
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 font-display">
-              Profil Saya &amp; Keamanan Akun
+              Profil dan Keamanan Akun
             </h1>
           </div>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -318,18 +536,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
             type="button"
             onClick={() => setActiveTab('profile')}
             className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${activeTab === 'profile'
-                ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
           >
-            Profil &amp; Avatar
+            Informasi Akun
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('security')}
             className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${activeTab === 'security'
-                ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
           >
             Sandi &amp; Keamanan
@@ -346,9 +564,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
             <div className="flex flex-col items-center text-center">
               <div className="relative group mb-4">
                 <div className="w-24 h-24 rounded-2xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-3xl shadow-md overflow-hidden border-2 border-white dark:border-slate-800">
-                  {selectedAvatar ? (
+                  {avatarPreview || selectedAvatar ? (
                     <img
-                      src={selectedAvatar}
+                      src={avatarPreview || selectedAvatar}
                       alt={currentUser.name}
                       className="w-full h-full object-cover"
                     />
@@ -437,11 +655,56 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-slate-400">Status Akun:</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Aktif &amp; Terlindungi RLS
-                </span>
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-gray-700">
+                  Informasi Sesi Login
+                </h3>
+
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Status Sesi</span>
+
+                  <span className={` ${sessionInfo.isActive ? 'text-green-600' : 'text-red-600'
+                    }`}>
+                    {sessionInfo.isActive ? '● Aktif' : '● Tidak Aktif'}
+                  </span>
+                </div>
+
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Login Terakhir</span>
+
+                  <span className="text-gray-700">
+                    {sessionInfo.lastSignIn
+                      ? new Date(sessionInfo.lastSignIn).toLocaleString('id-ID')
+                      : '-'}
+                  </span>
+                </div>
+
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Perangkat</span>
+                  <span className="text-gray-700">{sessionInfo.device}</span>
+                </div>
+
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Browser</span>
+                  <span className="text-gray-700">{sessionInfo.browser}</span>
+                </div>
+
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">IP Address</span>
+                  <span className="text-gray-700 font-mono">
+                    {ipAddress}
+                  </span>
+                </div>
+
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Sesi Berakhir</span>
+
+                  <span className="text-gray-700">
+                    {sessionInfo.expiresAt
+                      ? new Date(sessionInfo.expiresAt * 1000).toLocaleString('id-ID')
+                      : '-'}
+                  </span>
+                </div>
               </div>
 
               <div className="flex items-center justify-between">
@@ -474,7 +737,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <User className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  <span>Informasi Akun &amp; Avatar Resmi</span>
+                  <span>Informasi Akun &amp; Avatar</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   Perbarui nama lengkap dan avatar identitas resmi yang tampil pada nota akta, log audit trail, dan topbar.
@@ -484,8 +747,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
               {profileNotice && (
                 <div
                   className={`p-3.5 rounded-xl text-xs flex items-center gap-2.5 ${profileNotice.type === 'success'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                    : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
                     }`}
                 >
                   {profileNotice.type === 'success' ? (
@@ -501,33 +764,50 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                 {/* Pilih Avatar Preset */}
                 <div className="space-y-2.5">
                   <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between">
-                    <span>Pilihan Avatar Resmi Kantor Notaris</span>
-                    <span className="text-[11px] font-normal text-slate-400">Klik untuk memilih</span>
+                    <span>Pilih Foto Profil</span>
+                    <span className="text-[11px] font-normal text-slate-400">
+                      Klik untuk memilih
+                    </span>
                   </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+
+                  <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2.5">
                     {AVATAR_PRESETS.map((preset) => {
                       const isSelected = selectedAvatar === preset.url;
+
                       return (
                         <button
                           key={preset.id}
                           type="button"
+                          title={preset.description}
+                          aria-label={preset.description}
+                          aria-pressed={isSelected}
                           onClick={() => {
                             setSelectedAvatar(preset.url);
                             setCustomAvatarUrl('');
+                            setAvatarFile(null);
+
+                            setAvatarPreview(prev => {
+                              if (prev) URL.revokeObjectURL(prev);
+                              return null;
+                            });
                           }}
-                          className={`flex flex-col items-center p-2 rounded-xl border text-center transition-all cursor-pointer ${isSelected
-                              ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/40 ring-2 ring-blue-500/20'
-                              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40'
+                          className={`relative aspect-square flex items-center justify-center rounded-xl border-2 overflow-hidden transition-all cursor-pointer ${isSelected
+                              ? 'border-blue-600 ring-2 ring-blue-500/20'
+                              : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'
                             }`}
                         >
                           <img
                             src={preset.url}
-                            alt={preset.name}
-                            className="w-12 h-12 rounded-xl object-cover mb-1.5 shadow-2xs"
+                            alt={preset.description}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
                           />
-                          <span className="text-[11px] font-medium text-slate-800 dark:text-slate-200 truncate w-full">
-                            {preset.name}
-                          </span>
+
+                          {isSelected && (
+                            <span className="absolute top-1 right-1 flex items-center justify-center w-5 h-5 rounded-full bg-blue-600 text-white shadow">
+                              <Check size={12} strokeWidth={3} />
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -544,9 +824,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                       type="url"
                       value={customAvatarUrl}
                       onChange={(e) => {
-                        setCustomAvatarUrl(e.target.value);
-                        if (e.target.value.trim()) {
-                          setSelectedAvatar(e.target.value.trim());
+                        const value = e.target.value;
+                        setCustomAvatarUrl(value);
+                        if (value.trim()) {
+                          setSelectedAvatar(value.trim());
+                          setAvatarFile(null);
+                          setAvatarPreview(prev => {
+                            if (prev) URL.revokeObjectURL(prev);
+                            return null;
+                          });
                         }
                       }}
                       placeholder="https://domain-anda.com/foto-profil.jpg"
@@ -568,7 +854,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                     </label>
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    Didukung format PNG, JPG, WebP. Foto akan disimpan dalam metadata Supabase Auth.
+                    Didukung format PNG, JPG, WebP. Foto akan disimpan di Supabase Storage (bucket avatar), sedangkan URL-nya disimpan pada profil pengguna.
                   </p>
                 </div>
 
@@ -576,7 +862,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      Nama Lengkap Resmi
+                      Nama Lengkap
                     </label>
                     <input
                       type="text"
@@ -637,7 +923,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                     className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs sm:text-sm transition-all shadow-md shadow-blue-600/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
                   >
                     {isSavingProfile ? <RefreshCw className="w-4 h-4 animate-spin" /> : null}
-                    <span>Simpan Perubahan Profil</span>
+                    <span>Perbarui Profil</span>
                   </button>
                 </div>
               </form>
@@ -662,8 +948,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                 {passwordNotice && (
                   <div
                     className={`p-3.5 rounded-xl text-xs flex items-center gap-2.5 ${passwordNotice.type === 'success'
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                        : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
                       }`}
                   >
                     {passwordNotice.type === 'success' ? (
@@ -739,10 +1025,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                         onChange={(e) => setConfirmNewPassword(e.target.value)}
                         placeholder="Ketik ulang kata sandi baru"
                         className={`w-full pl-3.5 pr-11 py-2.5 bg-slate-50 dark:bg-[#111] border rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none transition-all shadow-2xs ${confirmNewPassword.length > 0
-                            ? newPassword === confirmNewPassword
-                              ? 'border-emerald-500'
-                              : 'border-red-500'
-                            : 'border-slate-200 dark:border-slate-800 focus:border-blue-600'
+                          ? newPassword === confirmNewPassword
+                            ? 'border-emerald-500'
+                            : 'border-red-500'
+                          : 'border-slate-200 dark:border-slate-800 focus:border-blue-600'
                           }`}
                       />
                       <button
@@ -778,7 +1064,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                       <span>Kirim Tautan Reset Password ke Email</span>
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      Lupa kata sandi lama Anda? Supabase Auth dapat mengirimkan tautan pemulihan resmi langsung ke alamat email terdaftar (<strong>{currentUser.email}</strong>).
+                      Lupa kata sandi lama Anda? Supabase Auth dapat mengirimkan tautan pemulihan langsung ke alamat email terdaftar (<strong>{currentUser.email}</strong>).
                     </p>
                   </div>
                 </div>
@@ -786,8 +1072,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                 {resetEmailNotice && (
                   <div
                     className={`p-3.5 rounded-xl text-xs flex items-center gap-2.5 ${resetEmailNotice.type === 'success'
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                        : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
                       }`}
                   >
                     {resetEmailNotice.type === 'success' ? (

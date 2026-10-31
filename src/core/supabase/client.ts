@@ -45,12 +45,12 @@ export function getSavedSupabaseConfig(): SupabaseConfig {
   const envUrl = (((import.meta as any).env?.VITE_SUPABASE_URL as string) || '').trim();
   const envKey = (((import.meta as any).env?.VITE_SUPABASE_ANON_KEY as string) || '').trim();
 
-  console.info('[Supabase Deployment Check]', {
-    urlExists: Boolean(envUrl),
-    urlFormatValid: /^https:\/\/[a-zA-Z0-9-]+\.supabase\.co\/?$/.test(envUrl),
-    keyExists: Boolean(envKey),
-    keyLength: envKey.length,
-  });
+  // console.info('[Supabase Deployment Check]', {
+  //   urlExists: Boolean(envUrl),
+  //   urlFormatValid: /^https:\/\/[a-zA-Z0-9-]+\.supabase\.co\/?$/.test(envUrl),
+  //   keyExists: Boolean(envKey),
+  //   keyLength: envKey.length,
+  // });
 
   // Validasi apakah envUrl & envKey valid (bukan placeholder template)
   const isEnvConfigured = Boolean(

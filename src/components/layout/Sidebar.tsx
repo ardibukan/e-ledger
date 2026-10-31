@@ -218,7 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {currentUser.name}
             </p>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 capitalize">
-              Profil Saya · {activeRole.toLowerCase().replace('_', ' ')}
+              {activeRole.toLowerCase().replace('_', ' ')}
             </p>
           </div>
         </button>

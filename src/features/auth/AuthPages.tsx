@@ -436,11 +436,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                 </p>
               </div>
             </div>
-
-            <div className="px-3 py-1 bg-white/10 backdrop-blur-md rounded-full border border-white/15 text-[11px] text-slate-200 font-mono flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>UUJN &amp; Permenkumham No. 16/2021</span>
-            </div>
           </div>
 
           <div className="relative z-20 w-full max-w-xl flex flex-col justify-end">

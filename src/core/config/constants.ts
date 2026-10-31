@@ -4,8 +4,8 @@ export const NOTARY_OFFICE_CONFIG = {
   appName: 'E-LEDGER REKAPTA',
   fullName: 'LIA AMALIA, S.H.',
   roleTitle: 'Notaris & PPAT Kota Cirebon',
-  decreeNumber: 'SK Menteri Kehakiman dan HAM RI No. C-184.HT.03.01-Th.2008',
-  address: 'Jl. Siliwangi No. 88, Kesenden, Kec. Kejaksan, Kota Cirebon, Jawa Barat 45121',
+  decreeNumber: 'SK MENTERI KEHAKIMAN DAN HAM RI, TANGGAL 5 NOPEMBER 2002 NO. C-1701-HT.03.01-TH.2002',
+  address: 'Jl. Abiasa I No. 119, Sukapura, Kota Cirebon, Jawa Barat',
   phone: '(0231) 208899',
   email: 'notaris.liaamalia@rekapta.legal'
 };

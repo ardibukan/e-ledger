@@ -86,7 +86,6 @@ export const RepertoriumPage: React.FC = () => {
   const [editParaPihak, setEditParaPihak] = useState('');
   const [editSifatAkta, setEditSifatAkta] = useState('');
   const [editBentukDokumen, setEditBentukDokumen] = useState<BentukDokumen>('Minuta');
-  const [editStatus, setEditStatus] = useState<'AKTIF' | 'BATAL'>('AKTIF');
   const [isEditing, setIsEditing] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSuccess, setEditSuccess] = useState<string | null>(null);
@@ -163,7 +162,6 @@ export const RepertoriumPage: React.FC = () => {
     setEditParaPihak(akta.para_pihak);
     setEditSifatAkta(akta.sifat_akta || akta.nama_akta);
     setEditBentukDokumen(akta.bentuk_dokumen);
-    setEditStatus(akta.status);
     setEditError(null);
     setEditSuccess(null);
   };
@@ -193,11 +191,11 @@ export const RepertoriumPage: React.FC = () => {
     if (res.success) {
       const deed = selectedAktaForCancel;
       const successMessage = `Status Akta No. ${deed.nomor_akta} (R-${deed.nomor_repertorium}) "${deed.nama_akta}" berhasil diubah menjadi BATAL. Perubahan tercatat pada Audit Trail.`;
-      
+
       // Notifikasi sukses di dalam dialog
       setCancelSuccess(successMessage);
       setCancelError(null);
-      
+
       // Notifikasi banner halaman
       setFeedback({
         type: 'success',
@@ -241,7 +239,6 @@ export const RepertoriumPage: React.FC = () => {
         para_pihak: editParaPihak.trim(),
         sifat_akta: editSifatAkta.trim() || editNamaAkta.trim(),
         bentuk_dokumen: editBentukDokumen,
-        status: editStatus
       },
       currentUser.name,
       activeRole
@@ -505,9 +502,8 @@ export const RepertoriumPage: React.FC = () => {
                   return (
                     <tr
                       key={akta.id}
-                      className={`hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors ${
-                        isBatal ? 'bg-rose-50/20 dark:bg-rose-950/15 text-slate-500' : ''
-                      }`}
+                      className={`hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors ${isBatal ? 'bg-rose-50/20 dark:bg-rose-950/15 text-slate-500' : ''
+                        }`}
                     >
                       {/* Kolom 1: Gabungan No. Akta dan No. Urut (Repertorium) */}
                       <td className="py-3.5 px-4 tabular-nums text-center">
@@ -574,7 +570,7 @@ export const RepertoriumPage: React.FC = () => {
 
                       {/* Kolom 7: Aksi */}
                       <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex items-center justify-center gap-1">
                           {/* Lihat Detail Lengkap */}
                           <button
                             onClick={() => setDetailAkta(akta)}
@@ -585,16 +581,18 @@ export const RepertoriumPage: React.FC = () => {
                           </button>
 
                           {/* Edit Data Akta (Koreksi) */}
-                          <button
-                            onClick={() => openEditModal(akta)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors cursor-pointer"
-                            title="Edit Data Akta (Koreksi)"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
+                          {activeRole !== 'ADMIN' && (
+                            <button
+                              onClick={() => openEditModal(akta)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors cursor-pointer"
+                              title="Edit Data Akta (Koreksi)"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                          )}
 
                           {/* Cancel Akta (NOTARIS & ADMIN) */}
-                          {!isBatal && (activeRole === 'NOTARIS' || activeRole === 'ADMIN') && (
+                          {!isBatal && (activeRole === 'NOTARIS') && (
                             <button
                               onClick={() => openCancelModal(akta)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors cursor-pointer"
@@ -604,8 +602,8 @@ export const RepertoriumPage: React.FC = () => {
                             </button>
                           )}
 
-                                                    {/* Hapus Akta (Admin & Notaris) */}
-                          {(activeRole === 'ADMIN' || activeRole === 'NOTARIS') && (
+                          {/* Hapus Akta (Admin & Notaris) */}
+                          {(activeRole === 'NOTARIS') && (
                             <button
                               onClick={() => openDeleteModal(akta)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
@@ -707,11 +705,10 @@ export const RepertoriumPage: React.FC = () => {
                       key={`page-${pNum}`}
                       onClick={() => setPage(Number(pNum))}
                       disabled={isLoading}
-                      className={`min-w-7 h-7 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                        isCurrent
-                          ? 'bg-sky-600 text-white shadow-xs'
-                          : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
+                      className={`min-w-7 h-7 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${isCurrent
+                        ? 'bg-sky-600 text-white shadow-xs'
+                        : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
                     >
                       {pNum}
                     </button>
@@ -901,16 +898,19 @@ export const RepertoriumPage: React.FC = () => {
                   { value: 'Salinan', label: 'Salinan' }
                 ]}
               />
-              <Select
-                label="Status Akta"
-                value={editStatus}
-                onChange={(e) => setEditStatus(e.target.value as any)}
-                disabled={Boolean(editSuccess)}
-                options={[
-                  { value: 'AKTIF', label: 'AKTIF' },
-                  { value: 'BATAL', label: 'BATAL' }
-                ]}
-              />
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-medium text-slate-600">Status Akta</label>
+                <div>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${selectedAktaForEdit?.status === 'BATAL'
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                  >
+                    {selectedAktaForEdit?.status || 'AKTIF'}
+                  </span>
+                </div>
+              </div>
             </div>
 
             <Input

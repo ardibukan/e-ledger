@@ -423,7 +423,7 @@ export async function commitBatch(
         last_repertorium_no: lastRep,
         first_akta_no: firstAkta,
         last_akta_no: lastAkta,
-        message: `Batch ${batchLog.batch_code} BERHASIL DISIMPAN KE BASIS DATA SUPABASE (Cloud PostgreSQL)! Terbit nomor akta No. ${firstAkta} s/d No. ${lastAkta} dan repertorium R-${firstRep} s/d R-${lastRep}.`
+        message: `Batch ${batchLog.batch_code} BERHASIL DISIMPAN! Terbit nomor akta No. ${firstAkta} s/d No. ${lastAkta} dan repertorium R-${firstRep} s/d R-${lastRep}.`
       };
     } catch (err: any) {
       console.error('Error committing batch to Supabase:', err);
