@@ -24,6 +24,9 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({
 }, ref) => {
   const selectId = id || (label ? `select-${label.toLowerCase().replace(/\s+/g, '-')}` : undefined);
 
+  // Periksa apakah ada override ukuran teks dari className (misal: text-xs, text-[11px])
+  const hasTextSizeClass = /\btext-(xs|sm|base|lg|xl|\[.+?\])\b/.test(className);
+
   return (
     <div className="w-full">
       {label && (
@@ -39,7 +42,9 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({
         <select
           ref={ref}
           id={selectId}
-          className={`w-full rounded-xl border bg-slate-50/50 dark:bg-slate-900/60 px-3.5 py-2 pr-9 text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-all duration-150 appearance-none cursor-pointer ${
+          className={`w-full rounded-xl border bg-slate-50/50 dark:bg-slate-900/60 px-3.5 py-2 pr-9 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-all duration-150 appearance-none cursor-pointer ${
+            !hasTextSizeClass ? 'text-xs sm:text-sm' : ''
+          } ${
             error
               ? 'border-rose-400 dark:border-rose-600 focus:border-rose-500 focus:ring-3 focus:ring-rose-500/15'
               : 'border-slate-200 dark:border-slate-800 focus:border-sky-500 dark:focus:border-sky-500 focus:ring-3 focus:ring-sky-500/15 shadow-2xs'
@@ -47,7 +52,11 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({
           {...props}
         >
           {options.map(opt => (
-            <option key={opt.value} value={opt.value} className="bg-white dark:bg-slate-900 py-1">
+            <option 
+              key={opt.value} 
+              value={opt.value} 
+              className="bg-white dark:bg-slate-900 py-1 text-slate-900 dark:text-slate-100"
+            >
               {opt.label}
             </option>
           ))}

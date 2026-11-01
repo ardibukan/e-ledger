@@ -22,11 +22,14 @@ export function combineDateTime(date: string, time: string): string {
 
 /**
  * Validates new deed time vs last committed deed time according to BR-05 and BR-06
+ * Default minIntervalMinutes is 10 minutes (updated from 15 minutes), or 2 minutes for Fidusia deeds.
  */
 export function validateChronology(
   newDate: string,
   newTime: string,
-  lastCommittedTimestamp: string | null | undefined
+  lastCommittedTimestamp: string | null | undefined,
+  minIntervalMinutes?: number,
+  deedNameOrType?: string
 ): ValidationCheckResult {
   if (!newDate || !newTime) {
     return {
@@ -70,15 +73,19 @@ export function validateChronology(
     };
   }
 
-  // BR-05: Untuk akta pada tanggal yang sama, selisih waktu minimal 15 menit
+  // BR-05: Untuk akta pada tanggal yang sama, selisih waktu minimal 10 menit (atau 2 menit untuk Fidusia)
+
+  const isFidusia = deedNameOrType ? /fidusia/i.test(deedNameOrType) : false;
+  const effectiveMinInterval = minIntervalMinutes ?? (isFidusia ? 2 : 10);
+
   const lastDateOnly = lastCommittedTimestamp.split('T')[0];
   if (newDate === lastDateOnly) {
     const diffMinutes = (newTimeMs - lastTimeMs) / (1000 * 60);
-    if (diffMinutes < 15) {
+    if (diffMinutes < effectiveMinInterval) {
       return {
         valid: false,
         code: 'E-KRONO-02',
-        message: `E-KRONO-02: Interval antara dua akta berurutan pada tanggal yang sama minimal 15 menit. Selisih saat ini: ${Math.round(diffMinutes)} menit dari akta sebelumnya (${lastCommittedTimestamp.split('T')[1].substring(0, 5)} WIB).`,
+        message: `E-KRONO-02: Interval antara dua akta berurutan pada tanggal yang sama minimal ${effectiveMinInterval} menit${isFidusia ? ' (Khusus Fidusia)' : ''}. Selisih saat ini: ${Math.round(diffMinutes)} menit dari akta sebelumnya (${lastCommittedTimestamp.split('T')[1].substring(0, 5)} WIB).`,
         comparisonDetails: {
           lastTimestamp: lastCommittedTimestamp,
           newTimestamp: newDateTimeStr,
@@ -92,23 +99,31 @@ export function validateChronology(
 }
 
 /**
- * Validates batch items: count <= 20, internal chronological order, internal duplicates, and vs last committed
+ * Validates batch items: count <= 50, internal chronological order, internal duplicates, and vs last committed
+ * Supports 10-minute interval for regular deeds and 2-minute interval for fidusia batch
+
  */
 export function validateBatchRows(
   rows: AktaInput[],
-  lastCommittedTimestamp: string | null | undefined
+  lastCommittedTimestamp: string | null | undefined,
+  options?: {
+    minIntervalMinutes?: number;
+    isFidusia?: boolean;
+    maxLimit?: number;
+  }
 ): {
   isAllValid: boolean;
   rowResults: { rowNo: number; result: ValidationCheckResult }[];
   sortedRows: { originalIndex: number; data: AktaInput; timeMs: number }[];
 } {
   const rowResults: { rowNo: number; result: ValidationCheckResult }[] = [];
+  const maxLimit = options?.maxLimit ?? 50;
 
-  if (rows.length > 20) {
+  if (rows.length > maxLimit) {
     const errorResult: ValidationCheckResult = {
       valid: false,
       code: 'E-BATCH-LIMIT',
-      message: `Jumlah akta dalam satu batch melebihi batas maksimal 20 akta (terdapat ${rows.length} akta).`
+      message: `Jumlah akta dalam satu batch melebihi batas maksimal ${maxLimit} akta (terdapat ${rows.length} akta).`
     };
     return {
       isAllValid: false,
@@ -153,7 +168,7 @@ export function validateBatchRows(
       continue;
     }
 
-    // E-DUP-01: Cek duplikasi waktu akta dalam satu batch (tanpa merujuk judul maupun para pihak)
+    // E-DUP-01: Cek duplikasi waktu akta dalam satu batch
     const normalizedTime = (data.jam_akta || '').trim().replace(/\./g, ':');
     const identityKey = `${data.tanggal_akta}|${normalizedTime}`;
     if (seenIdentities.has(identityKey)) {
@@ -169,8 +184,19 @@ export function validateBatchRows(
     }
     seenIdentities.add(identityKey);
 
+    // Determine interval for this row
+    const isFidusiaRow = options?.isFidusia || /fidusia/i.test(data.nama_akta || '') || /fidusia/i.test(data.jenis_akta || '');
+    const rowInterval = options?.minIntervalMinutes ?? (isFidusiaRow ? 2 : 10);
+
     // Validate chronology vs currentLastTimestamp
-    const chronoCheck = validateChronology(data.tanggal_akta, data.jam_akta, currentLastTimestamp);
+    const chronoCheck = validateChronology(
+      data.tanggal_akta,
+      data.jam_akta,
+      currentLastTimestamp,
+      rowInterval,
+      data.nama_akta
+    );
+
     if (!chronoCheck.valid) {
       rowResults.push({
         rowNo,

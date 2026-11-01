@@ -483,6 +483,20 @@ export function formatDateTimeId(
   }
 }
 
+/**
+ * Memecah hasil formatDateTimeId menjadi objek { date, time }
+ */
+export function splitDateTimeId(
+  timestampStr: string | number | Date | null | undefined,
+  includeSeconds: boolean = false
+): { date: string; time: string } {
+  const formatted = formatDateTimeId(timestampStr, includeSeconds);
+  if (!formatted || formatted === '-') return { date: '-', time: '' };
+
+  const [date, time] = formatted.split(', ');
+  return { date: date || '', time: time || '' };
+}
+
 export function formatDateTimeWIB(timestampStr: string | null | undefined): string {
   return formatDateTimeId(timestampStr, false);
 }

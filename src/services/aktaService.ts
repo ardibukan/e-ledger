@@ -373,8 +373,8 @@ export async function recordSingleAkta(
         return { success: true, akta: newAkta };
       } else if (error) {
         // Return clear error message from Postgres / Supabase
-        return { 
-          success: false, 
+        return {
+          success: false,
           error: `Supabase Error: ${error.message} (Kode: ${error.code})`,
           errorCode: error.message.includes('E-KRONO') ? error.message.substring(0, 10) : 'E-DB-01'
         };
@@ -401,8 +401,12 @@ export async function recordSingleAkta(
   const counterRep = getStoredCounterRepertorium();
   const lastTimestamp = counterRep.last_waktu_akta;
 
-  // 1. Validate chronology & 15-minute interval (BR-05 & BR-06)
-  const chronoValidation = validateChronology(input.tanggal_akta, input.jam_akta, lastTimestamp);
+  // 1. Validate chronology & interval (BR-05: 10 mins general / 2 mins fidusia, & BR-06)
+  const isFidusia = /fidusia/i.test(input.nama_akta || '') || /fidusia/i.test(input.jenis_akta || '');
+  const minInterval = isFidusia ? 2 : 10;
+
+  const chronoValidation = validateChronology(input.tanggal_akta, input.jam_akta, lastTimestamp, minInterval, input.nama_akta);
+
   if (!chronoValidation.valid) {
     return {
       success: false,
@@ -635,9 +639,9 @@ export async function correctAkta(
 
   if (actorRole === 'STAF_INPUT' && target) {
     if (target.created_by_name && target.created_by_name !== actorName) {
-      return { 
-        success: false, 
-        error: `Akses ditolak: Staf Input hanya dapat mengoreksi data pada akta miliknya sendiri. Akta ini dibuat oleh ${target.created_by_name}.` 
+      return {
+        success: false,
+        error: `Akses ditolak: Staf Input hanya dapat mengoreksi data pada akta miliknya sendiri. Akta ini dibuat oleh ${target.created_by_name}.`
       };
     }
   }
@@ -849,12 +853,12 @@ export async function deleteAkta(
       deleted_at: new Date().toISOString(),
       deleted_by_name: actorName,
       deleted_by_role: actorRole,
-      alasan_penghapusan: deleteReason || 'Dihapus dari Buku Repertorium'
+      alasan_penghapusan: deleteReason || 'Dihapus dari Buku Notaris'
     }
   );
 
   return {
     success: true,
-    message: `Akta No. ${target.nomor_akta} (R-${target.nomor_repertorium}) "${target.nama_akta}" berhasil dihapus dari Buku Repertorium.`
+    message: `Akta No. ${target.nomor_akta} (R-${target.nomor_repertorium}) "${target.nama_akta}" berhasil dihapus dari Buku Notaris.`
   };
 }

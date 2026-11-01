@@ -20,7 +20,21 @@ export interface LedgerMetrics {
   isContinuous: boolean;
   duplicateCount: number;
   gapCount: number;
-  counterAktaSeptember: number;
+  counterAktaBulanLalu: number;
+  namaBulanLalu: string;
+}
+
+function getPreviousMonthInfo(currentMonthStr: string): { prevMonthPrefix: string; prevMonthName: string } {
+  const [year, month] = currentMonthStr.split('-').map(Number);
+  const date = new Date(year, month - 1, 1);
+  date.setMonth(date.getMonth() - 1);
+
+  const prevYear = date.getFullYear();
+  const prevMonthNum = String(date.getMonth() + 1).padStart(2, '0');
+  const prevMonthPrefix = `${prevYear}-${prevMonthNum}`;
+  const prevMonthName = date.toLocaleDateString('id-ID', { month: 'long' });
+
+  return { prevMonthPrefix, prevMonthName };
 }
 
 /**
@@ -34,6 +48,7 @@ export interface LedgerMetrics {
 export async function fetchLedgerMetrics(targetMonthPrefix?: string): Promise<LedgerMetrics> {
   const client = getSupabaseClient();
   const currentMonthStr = targetMonthPrefix || new Date().toISOString().substring(0, 7); // 'YYYY-MM'
+  const { prevMonthPrefix, prevMonthName } = getPreviousMonthInfo(currentMonthStr);
 
   if (client) {
     try {
@@ -94,12 +109,11 @@ export async function fetchLedgerMetrics(targetMonthPrefix?: string): Promise<Le
         maxAktaMonth = Math.max(...nums);
       }
 
-      // Ambil counter akta September 2026 (periode 2026-09-01)
-      let counterSept = monthlyMap['2026-09-01'] || 0;
-      if (counterSept === 0) {
-        const deedsInSept = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith('2026-09'));
-        if (deedsInSept.length > 0) {
-          counterSept = Math.max(...deedsInSept.map(d => d.nomor_akta));
+      let counterAktaBulanLalu = monthlyMap[`${prevMonthPrefix}-01`] || 0;
+      if (counterAktaBulanLalu === 0) {
+        const deedsInPrevMonth = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith(prevMonthPrefix));
+        if (deedsInPrevMonth.length > 0) {
+          counterAktaBulanLalu = Math.max(...deedsInPrevMonth.map(d => d.nomor_akta));
         }
       }
 
@@ -132,7 +146,8 @@ export async function fetchLedgerMetrics(targetMonthPrefix?: string): Promise<Le
         isContinuous: duplicateCount === 0 && gapCount === 0,
         duplicateCount,
         gapCount,
-        counterAktaSeptember: counterSept
+        counterAktaBulanLalu,
+        namaBulanLalu: prevMonthName
       };
 
       // Sinkronkan state counter ke penyimpanan lokal
@@ -157,8 +172,9 @@ export function calculateLedgerMetrics(targetMonthPrefix?: string): LedgerMetric
   const deeds = getStoredDeeds();
   const counterRep = getStoredCounterRepertorium();
   const monthly = getStoredMonthlyCounters();
-  
+
   const currentMonthStr = targetMonthPrefix || new Date().toISOString().substring(0, 7); // 'YYYY-MM'
+  const { prevMonthPrefix, prevMonthName } = getPreviousMonthInfo(currentMonthStr);
   const deedsInMonth = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith(currentMonthStr));
 
   const totalAktif = deedsInMonth.filter(d => d.status === 'AKTIF').length;
@@ -170,11 +186,11 @@ export function calculateLedgerMetrics(targetMonthPrefix?: string): LedgerMetric
     maxAktaMonth = Math.max(...monthAktaNumbers);
   }
 
-  let counterSept = monthly['2026-09-01'] || 0;
-  if (counterSept === 0) {
-    const deedsInSept = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith('2026-09'));
-    if (deedsInSept.length > 0) {
-      counterSept = Math.max(...deedsInSept.map(d => d.nomor_akta));
+  let counterAktaBulanLalu = monthly[`${prevMonthPrefix}-01`] || 0;
+  if (counterAktaBulanLalu === 0) {
+    const deedsInPrevMonth = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith(prevMonthPrefix));
+    if (deedsInPrevMonth.length > 0) {
+      counterAktaBulanLalu = Math.max(...deedsInPrevMonth.map(d => d.nomor_akta));
     }
   }
 
@@ -209,7 +225,8 @@ export function calculateLedgerMetrics(targetMonthPrefix?: string): LedgerMetric
     isContinuous: duplicateCount === 0 && gapCount === 0,
     duplicateCount,
     gapCount,
-    counterAktaSeptember: counterSept
+    counterAktaBulanLalu,
+    namaBulanLalu: prevMonthName
   };
 }
 
@@ -225,7 +242,7 @@ export function fetchRepertoriumRecords(userRole: UserRole): RepertoriumRecord[]
     nomor_akta: d.nomor_akta,
     tanggal_akta: formatDateIndo(d.tanggal_akta),
     nama_akta: d.nama_akta,
-    para_pihak: userRole === 'ADMIN' ? '*** DIRAHASIAKAN DARI ADMIN (BR-16) ***' : d.para_pihak,
+    para_pihak: userRole === 'ADMIN' ? '*** NAMA PARA PIHAK DIRAHASIAKAN (BR-16) ***' : d.para_pihak,
     status: d.status,
     created_at: d.created_at
   }));

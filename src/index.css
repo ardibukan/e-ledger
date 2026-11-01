@@ -171,6 +171,7 @@
   .font-display {
     font-family: var(--font-display);
     letter-spacing: -0.02em;
+    font-weight: 400;
   }
 
     .font-display {
@@ -219,4 +220,8 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.65);
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
 }

@@ -6,7 +6,7 @@ import { Modal } from '../../components/ui/Modal';
 import { useAuth } from '../../context/AuthContext';
 import { fetchPaginatedAuditLogs } from '../../services/auditService';
 import { AuditLog, AuditAction } from '../../types';
-import { formatDateTimeId } from '../../utils/dateFormatter';
+import { formatDateTimeId, splitDateTimeId } from '../../utils/dateFormatter';
 import {
   Search,
   Eye,
@@ -21,6 +21,7 @@ import {
   ChevronsRight,
   ChevronRight
 } from 'lucide-react';
+import { DateRangeFilterInput } from '../../components/ui/DateRangeFilter';
 
 export const AuditTrailPage: React.FC = () => {
   const { activeRole } = useAuth();
@@ -49,25 +50,43 @@ export const AuditTrailPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const loadLogs = async () => {
-    setIsLoading(true);
-    try {
-      const result = await fetchPaginatedAuditLogs({
-        page,
-        pageSize,
-        searchQuery: debouncedSearch,
-        actionFilter,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
-        userRole: activeRole
-      });
-      setLogs(result.data);
-      setTotalCount(result.totalCount);
-      setTotalPages(result.totalPages);
-    } finally {
-      setIsLoading(false);
+const loadLogs = async () => {
+  setIsLoading(true);
+  try {
+    let formattedStartDate: string | undefined = undefined;
+    let formattedEndDate: string | undefined = undefined;
+
+    if (startDate) {
+      // Konversi awal hari (00:00:00.000) ke ISO String murni
+      const start = new Date(`${startDate}T00:00:00`);
+      formattedStartDate = start.toISOString();
     }
-  };
+
+    if (endDate) {
+      // Konversi akhir hari (23:59:59.999) ke ISO String murni
+      const end = new Date(`${endDate}T23:59:59.999`);
+      formattedEndDate = end.toISOString();
+    }
+
+    const result = await fetchPaginatedAuditLogs({
+      page,
+      pageSize,
+      searchQuery: debouncedSearch,
+      actionFilter,
+      startDate: formattedStartDate,
+      endDate: formattedEndDate,
+      userRole: activeRole
+    });
+
+    setLogs(result.data);
+    setTotalCount(result.totalCount);
+    setTotalPages(result.totalPages);
+  } catch (error) {
+    console.error('Error fetching audit logs:', error);
+  } finally {
+    setIsLoading(false);
+  }
+};
 
   useEffect(() => {
     loadLogs();
@@ -182,6 +201,7 @@ export const AuditTrailPage: React.FC = () => {
         {/* Action Filter */}
         <div className="w-52">
           <Select
+            className="text-xs"
             value={actionFilter}
             onChange={(e) => {
               setActionFilter(e.target.value);
@@ -200,36 +220,18 @@ export const AuditTrailPage: React.FC = () => {
           />
         </div>
 
-        {/* Date Filter: Dari Tanggal */}
-        <div className="w-40">
-          <div className="relative">
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-sky-500 shadow-2xs cursor-pointer font-sans"
-              title="Dari Tanggal"
-            />
-          </div>
-        </div>
-
-        {/* Date Filter: Sampai Tanggal */}
-        <div className="w-40">
-          <div className="relative">
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-sky-500 shadow-2xs cursor-pointer font-sans"
-              title="Sampai Tanggal"
-            />
-          </div>
+        {/* Date Range Filter: Rentang Tanggal */}
+        <div className="w-72">
+          <DateRangeFilterInput
+            startDate={startDate}
+            endDate={endDate}
+            placeholder="Pilih Rentang Tanggal Filter"
+            onChange={({ startDate: newStart, endDate: newEnd }) => {
+              setStartDate(newStart);
+              setEndDate(newEnd);
+              setPage(1);
+            }}
+          />
         </div>
 
         {/* Reset Filter Button */}
@@ -250,7 +252,7 @@ export const AuditTrailPage: React.FC = () => {
         {/* Loading Overlay */}
         {isLoading && (
           <div className="absolute inset-0 bg-white/50 dark:bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center z-10">
-            <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 shadow-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300">
+            <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300">
               <Loader2 className="w-4 h-4 animate-spin text-sky-600 dark:text-sky-400" />
               <span>Memuat data audit...</span>
             </div>
@@ -279,7 +281,19 @@ export const AuditTrailPage: React.FC = () => {
                 logs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
                     <td className="py-3 px-4 text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap font-sans font-medium text-[11px]">
-                      {formatDateTimeId(log.created_at, false)}
+                      {(() => {
+                        const { date, time } = splitDateTimeId(log.created_at, false);
+                        return (
+                          <div className="flex flex-col gap-0.5">
+                            <span>{date}</span>
+                            {time && (
+                              <span className="text-slate-500 dark:text-slate-400 text-[10px]">
+                                {time}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="py-3 px-4 font-sans font-bold">
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] inline-block font-bold tracking-wide ${actionBadgeColors[log.action] || 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>
@@ -407,8 +421,8 @@ export const AuditTrailPage: React.FC = () => {
                       onClick={() => setPage(pageNum)}
                       disabled={isLoading}
                       className={`w-7 h-7 rounded-lg text-xs font-semibold transition-all cursor-pointer ${isCurrent
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                         }`}
                     >
                       {pageNum}

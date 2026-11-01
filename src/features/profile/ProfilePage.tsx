@@ -19,6 +19,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getSupabaseClient } from '../../core/supabase/client';
 import { UserRole } from '../../types';
 import { compressAvatar, MAX_AVATAR_SIZE } from '../../utils/compressAvatar';
+import { getClientIp, getCachedClientIp, getCachedIpDetails } from '../../services/ipService';
 
 interface ProfilePageProps {
   onNavigate?: (key: any) => void;
@@ -86,6 +87,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [isCopiedId, setIsCopiedId] = useState(false);
+
+  // State IP Address Pengguna
+  const [clientIp, setClientIp] = useState<string>(currentUser.ip_address || getCachedClientIp());
+  const [setIpDetails] = useState<any>(getCachedIpDetails());
+  const [isFetchingIp, setIsFetchingIp] = useState(false);
+  const [isCopiedIp, setIsCopiedIp] = useState(false);
 
   // State Supabase User detail from auth.getUser()
   const [supabaseAuthUser, setSupabaseAuthUser] = useState<{
@@ -185,27 +192,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
     };
   }, []);
 
-  const [ipAddress, setIpAddress] = useState<string>('-');
-
-  useEffect(() => {
-    const fetchIPAddress = async () => {
-      try {
-        const response = await fetch('https://api.ipify.org?format=json');
-
-        if (!response.ok) {
-          throw new Error('Gagal mengambil IP Address');
-        }
-
-        const data: { ip: string } = await response.json();
-        setIpAddress(data.ip);
-      } catch {
-        setIpAddress('Tidak tersedia');
-      }
-    };
-
-    fetchIPAddress();
-  }, []);
-
   // State Ganti Password
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -236,8 +222,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
-
     setCustomAvatarUrl('');
+
+    // Deteksi IP publik nyata pengguna
+    getClientIp().then(ip => {
+      setClientIp(ip);
+      setIpDetails(getCachedIpDetails());
+    }).catch(() => { });
 
     const client = getSupabaseClient();
 
@@ -253,6 +244,30 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
       });
     }
   }, [currentUser]);
+
+  // Handle Refresh IP Manual
+  const handleRefreshIp = async () => {
+    setIsFetchingIp(true);
+    try {
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('rekapta_client_ip');
+      }
+      const freshIp = await getClientIp();
+      setClientIp(freshIp);
+      setIpDetails(getCachedIpDetails());
+    } finally {
+      setIsFetchingIp(false);
+    }
+  };
+
+  // Handle Copy IP
+  const handleCopyIp = () => {
+    if (navigator.clipboard && clientIp) {
+      navigator.clipboard.writeText(clientIp.replace(/\s*\(.*\)$/, ''));
+      setIsCopiedIp(true);
+      setTimeout(() => setIsCopiedIp(false), 2000);
+    }
+  };
 
   // Handle Copy User ID
   const handleCopyId = () => {
@@ -689,12 +704,32 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                   <span className="text-gray-700">{sessionInfo.browser}</span>
                 </div>
 
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">IP Address</span>
-                  <span className="text-gray-700 font-mono">
-                    {ipAddress}
-                  </span>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">Alamat IP Anda:</span>
+                  <div className="flex items-center gap-1 font-mono text-[11px] text-slate-800 dark:text-slate-200">
+                    <span className="font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-sky-700 dark:text-sky-300">
+                      {clientIp || 'Memeriksa IP...'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyIp}
+                      className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                      title="Salin Alamat IP"
+                    >
+                      {isCopiedIp ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRefreshIp}
+                      disabled={isFetchingIp}
+                      className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-sky-600 transition-colors cursor-pointer"
+                      title="Deteksi Ulang IP"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isFetchingIp ? 'animate-spin text-sky-600' : ''}`} />
+                    </button>
+                  </div>
                 </div>
+
 
                 <div className="flex justify-between items-center">
                   <span className="text-gray-500">Sesi Berakhir</span>
@@ -792,8 +827,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
                             });
                           }}
                           className={`relative aspect-square flex items-center justify-center rounded-xl border-2 overflow-hidden transition-all cursor-pointer ${isSelected
-                              ? 'border-blue-600 ring-2 ring-blue-500/20'
-                              : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                            ? 'border-blue-600 ring-2 ring-blue-500/20'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'
                             }`}
                         >
                           <img

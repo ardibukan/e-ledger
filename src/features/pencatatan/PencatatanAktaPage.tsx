@@ -122,9 +122,9 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
           ].join('-');
 
           if (lastDate === selectedDate) {
-            // Tanggal sama: sarankan 15 menit setelah akta terakhir.
+            // Tanggal sama: sarankan 10 menit setelah akta terakhir (BR-05).
             const nextDateTime = new Date(
-              lastDateTime.getTime() + 15 * 60 * 1000
+              lastDateTime.getTime() + 10 * 60 * 1000
             );
 
             const hh = String(nextDateTime.getHours()).padStart(2, '0');
@@ -169,17 +169,21 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     }
   }, [tanggal]);
 
-  // Live Inline Chronological Validation (FR-02)
+  // Live Inline Chronological Validation (FR-02 & BR-05 / BR-06)
   useEffect(() => {
     if (tanggal && jam) {
-      const check = validateChronology(tanggal, jam, lastCommittedTimestamp);
+      const isFidusia = /fidusia/i.test(namaAkta || '') || /fidusia/i.test(jenisAkta || '');
+      const minInterval = isFidusia ? 2 : 10;
+      const check = validateChronology(tanggal, jam, lastCommittedTimestamp, minInterval, namaAkta);
+
       if (!check.valid) {
         setValidationError(check.message);
       } else {
         setValidationError(null);
       }
     }
-  }, [tanggal, jam, lastCommittedTimestamp]);
+  }, [tanggal, jam, lastCommittedTimestamp, namaAkta, jenisAkta]);
+
 
   // Quick 15-minute adder buttons in 24-hour format (BR-04)
   const addMinutes = (mins: number) => {
@@ -343,10 +347,10 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   id="success-popup-title"
                   className="text-lg sm:text-xl font-bold font-display text-slate-900 dark:text-slate-100 tracking-tight"
                 >
-                  Akta Berhasil Dicatat &amp; Bernomor Resmi!
+                  Akta Berhasil Dicatat!
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Nomor akta resmi dan nomor repertorium berhasil dialokasikan secara atomik tanpa duplikasi.
+                  Akta berhasil dicatat di dalam sistem.
                 </p>
               </div>
             </div>
@@ -358,7 +362,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 sm:gap-4">
               {/* Kolom Kiri */}
               <div className="sm:col-span-5 p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800/80 flex flex-col justify-between">
-                <div>
+                <div className="flex flex-col items-center">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     No. Akta
                   </span>
@@ -367,7 +371,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-slate-800/80">
+                <div className="mt-4 pt-3 border-t flex flex-col gap-1 items-center border-slate-200/80 dark:border-slate-800/80">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">
                     No. Repertorium
                   </span>
@@ -427,7 +431,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   icon={<ArrowRight className="w-4 h-4" />}
                   className="w-full sm:w-auto"
                 >
-                  Buka di Buku Repertorium
+                  Buka di Buku Notaris
                 </Button>
               )}
             </div>
@@ -478,6 +482,8 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                 minDate={minDate}
                 maxDate={maxDate}
                 required
+                helperText={`Perhatikan tanggal akta: tidak boleh lebih awal dari akta terakhir ${lastCommittedTimestamp ? formatDateTimeWIB(lastCommittedTimestamp) : 'Belum ada data'
+                  }.`}
               />
 
               <div>
@@ -485,13 +491,13 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   label="Jam Akta (WIB)"
                   value={jam}
                   onChange={(newJam) => setJam(newJam)}
-                  helperText="Format 24 jam. Minimal selisih 15 menit"
+                  helperText="Format 24 jam. Minimal selisih 10 menit (2 menit khusus Fidusia)"
                 />
 
                 {/* Tactical Quick Jump Chips (BR-04) */}
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap w-full">
                   <span className="text-[11px] text-slate-400 font-medium shrink-0">Tambah:</span>
-                  {[15, 30, 45, 60].map(mins => (
+                  {[10, 15, 30, 45].map(mins => (
                     <button
                       key={mins}
                       type="button"

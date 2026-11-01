@@ -14,6 +14,7 @@ import {
   PRESET_DEMO_USERS,
   AuthResponse
 } from '../services/authService';
+import { initClientIp, getClientIp } from '../services/ipService';
 
 interface AuthContextType {
   currentUser: UserProfile;
@@ -88,8 +89,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Sync Supabase Auth session on mount and listen to changes
   useEffect(() => {
+    // Inisialisasi pendeteksian IP publik asli pengguna
+    initClientIp();
+
     const client = getSupabaseClient();
-    if (!client) return;
+    if (!client) {
+      // In demo mode, ensure IP is set
+      getClientIp().then(ip => {
+        setCurrentUser(prev => ({ ...prev, ip_address: ip, last_sign_in_ip: ip }));
+      }).catch(() => { });
+      return;
+    }
 
     let mounted = true;
 
@@ -100,11 +110,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (session?.user && mounted) {
           // Pemeriksaan melalui UUID Supabase Auth (session.user.id) untuk baca tabel user_profiles
           const profile = await fetchUserProfile(session.user.id, session.user.email || '');
-          setCurrentUser(profile);
-          setActualRole(profile.role);
-          setActiveRole(profile.role);
+          const realIp = await getClientIp();
+          const profileWithIp: UserProfile = {
+            ...profile,
+            ip_address: realIp,
+            last_sign_in_ip: realIp
+          };
+          setCurrentUser(profileWithIp);
+          setActualRole(profileWithIp.role);
+          setActiveRole(profileWithIp.role);
           setIsAuthenticated(true);
-          localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(profile));
+          localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(profileWithIp));
         }
       } catch (err) {
         console.warn('Error checking Supabase session:', err);
@@ -121,11 +137,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (session?.user) {
         const profile = await fetchUserProfile(session.user.id, session.user.email || '');
-        setCurrentUser(profile);
-        setActualRole(profile.role);
-        setActiveRole(profile.role);
+        const realIp = await getClientIp();
+        const profileWithIp: UserProfile = {
+          ...profile,
+          ip_address: realIp,
+          last_sign_in_ip: realIp
+        };
+        setCurrentUser(profileWithIp);
+        setActualRole(profileWithIp.role);
+        setActiveRole(profileWithIp.role);
         setIsAuthenticated(true);
-        localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(profile));
+        localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(profileWithIp));
       } else if (event === 'SIGNED_OUT') {
         const fallback = PRESET_DEMO_USERS.STAF_INPUT;
         setCurrentUser(fallback);

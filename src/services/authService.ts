@@ -1,5 +1,7 @@
 import { getSupabaseClient } from '../core/supabase/client';
 import { UserProfile, UserRole } from '../types';
+import { getClientIp } from './ipService';
+import { saveAuditLog } from './auditService';
 
 export interface AuthResponse {
   success: boolean;
@@ -142,6 +144,36 @@ export async function loginUser(identifier: string, password: string): Promise<A
 
     // 3. Fetch user profile from user_profiles
     const userProfile = await fetchUserProfile(authData.user.id, authData.user.email || resolution.email);
+    const clientIp = await getClientIp();
+
+    // 4. Update IP ke user metadata dan catat audit log login
+    try {
+      await client.auth.updateUser({
+        data: {
+          last_sign_in_ip: clientIp,
+          last_ip: clientIp
+        }
+      });
+    } catch {
+      // non-fatal
+    }
+
+    saveAuditLog(
+      userProfile.name,
+      userProfile.role,
+      'INSERT',
+      'user_sessions',
+      authData.user.id,
+      `Autentikasi Pengguna: ${userProfile.name} (${userProfile.email})`,
+      null,
+      {
+        login_time: new Date().toISOString(),
+        client_ip: clientIp,
+        email: userProfile.email,
+        role: userProfile.role
+      }
+    );
+
     return {
       success: true,
       user: userProfile,

@@ -9,6 +9,8 @@ export interface UserProfile {
   isActive: boolean;
   avatarUrl?: string;
   createdAt: string;
+  ip_address?: string;
+  last_sign_in_ip?: string;
 }
 
 export interface RolePermission {

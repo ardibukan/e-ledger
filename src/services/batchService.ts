@@ -38,7 +38,8 @@ export function createBatchStaging(
   rawRows: AktaInput[],
   actorName: string,
   actorRole: UserRole,
-  testRunId?: string
+  testRunId?: string,
+  options?: { minIntervalMinutes?: number; isFidusia?: boolean }
 ): {
   batchLog: BatchLog;
   stagingRows: BatchStagingRow[];
@@ -53,7 +54,7 @@ export function createBatchStaging(
   const batchCode = `BATCH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
 
   const counterRep = getStoredCounterRepertorium();
-  const validation = validateBatchRows(rawRows, counterRep.last_waktu_akta);
+  const validation = validateBatchRows(rawRows, counterRep.last_waktu_akta, options);
 
   const stagingRows: BatchStagingRow[] = rawRows.map((row, idx) => {
     const rowCheck = validation.rowResults.find((r) => r.rowNo === idx + 1);
@@ -167,8 +168,8 @@ export async function commitBatch(
 ): Promise<BatchCommitResult> {
   const client = clientOverride || getSupabaseClient();
 
-  // Pre-condition: check quota (BR-15 max 20 akta per batch)
-  if (stagingRows.length > 20) {
+  // Pre-condition: check quota (BR-15 max 50 akta per batch)
+  if (stagingRows.length > 50) {
     if (client) {
       await client.from('batch_logs').upsert({
         id: batchLog.id,
@@ -180,7 +181,7 @@ export async function commitBatch(
         status: 'REJECTED',
         test_run_id: batchLog.test_run_id || null,
         error_summary: {
-          error: 'Kuota melebihi batas maksimal 20 akta per batch (BR-15).'
+          error: 'Kuota melebihi batas maksimal 50 akta per batch (BR-15).'
         },
         uploaded_by_name: actorName,
         uploaded_at: batchLog.uploaded_at || new Date().toISOString()
@@ -191,7 +192,7 @@ export async function commitBatch(
       batch_id: batchLog.id,
       batch_code: batchLog.batch_code,
       committed_count: 0,
-      message: 'Batch ditolak: Kuota melebihi batas maksimal 20 akta per batch (BR-15).'
+      message: 'Batch ditolak: Kuota melebihi batas maksimal 50 akta per batch (BR-15).'
     };
   }
 
@@ -307,124 +308,114 @@ export async function commitBatch(
       }));
       await client.from('batch_staging').upsert(stagingToUpsert);
 
-      // 2. Commit setiap baris secara berurutan melalui stored procedure atomik catat_akta di Supabase
-      const committedSupabaseDeeds: Akta[] = [];
-      let firstRep = 0;
-      let lastRep = 0;
-      let firstAkta = 0;
-      let lastAkta = 0;
+// 2. Atomic Batch Commit melalui satu RPC PostgreSQL
+const { data: rpcResult, error: rpcErr } = await client.rpc(
+  'catat_akta_batch',
+  {
+    p_batch_id: batchLog.id,
+    p_test_run_id: batchLog.test_run_id ?? null
+  }
+);
 
-      for (let i = 0; i < sortedStaging.length; i++) {
-        const item = sortedStaging[i];
-        const data = item.data;
+// Jika RPC gagal, seluruh transaksi PostgreSQL otomatis rollback
+if (rpcErr || !rpcResult?.success) {
+  const errMsg = rpcErr?.message || 'Batch commit gagal di PostgreSQL.';
 
-        // Gunakan admin_test_catat_akta jika ada test_run_id agar tagging test_run_id terisolasi
-        const rpcName = batchLog.test_run_id ? 'admin_test_catat_akta' : 'catat_akta';
-        const rpcParams: Record<string, any> = {
-          p_tanggal: data.tanggal_akta,
-          p_jam: data.jam_akta.length === 5 ? `${data.jam_akta}:00` : data.jam_akta,
-          p_nama_akta: data.nama_akta,
-          p_jenis_akta: data.jenis_akta,
-          p_para_pihak: data.para_pihak,
-          p_sifat_akta: data.sifat_akta || data.nama_akta,
-          p_bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
-          p_actor_name: actorName,
-          p_actor_role: actorRole,
-          p_batch_id: batchLog.id
-        };
-        if (batchLog.test_run_id) {
-          rpcParams.p_test_run_id = batchLog.test_run_id;
-        }
+  console.error('Atomic batch commit failed:', rpcErr);
 
-        const { data: rpcRows, error: rpcErr } = await client.rpc(rpcName, rpcParams);
+  return {
+    success: false,
+    batch_id: batchLog.id,
+    batch_code: batchLog.batch_code,
+    committed_count: 0,
+    message: `Gagal commit batch ${batchLog.batch_code}: ${errMsg}`
+  };
+}
 
-        if (rpcErr || !rpcRows || rpcRows.length === 0) {
-          const errMsg = rpcErr?.message || `Gagal mengeksekusi catat_akta pada baris #${item.row_no}`;
-          return {
-            success: false,
-            batch_id: batchLog.id,
-            batch_code: batchLog.batch_code,
-            committed_count: 0,
-            message: `Gagal commit ke Supabase pada baris #${item.row_no} (${data.nama_akta}): ${errMsg}`
-          };
-        }
+// 3. Bangun data Akta lokal berdasarkan hasil RPC
+const now = new Date().toISOString();
 
-        const outRow = rpcRows[0];
-        if (i === 0) {
-          firstRep = outRow.out_nomor_repertorium;
-          firstAkta = outRow.out_nomor_akta;
-        }
-        lastRep = outRow.out_nomor_repertorium;
-        lastAkta = outRow.out_nomor_akta;
+const committedSupabaseDeeds: Akta[] = rpcResult.results.map(
+  (item: any) => {
+    const data = item.data;
 
-        committedSupabaseDeeds.push({
-          id: outRow.out_id,
-          nomor_akta: outRow.out_nomor_akta,
-          periode: getPeriodeMonth(data.tanggal_akta),
-          nomor_repertorium: outRow.out_nomor_repertorium,
-          tanggal_akta: data.tanggal_akta,
-          jam_akta: data.jam_akta,
-          waktu_akta: outRow.out_waktu_akta,
-          nama_akta: data.nama_akta,
-          jenis_akta: data.jenis_akta,
-          para_pihak: data.para_pihak,
-          sifat_akta: data.sifat_akta || data.nama_akta,
-          bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
-          status: 'AKTIF',
-          batch_id: batchLog.id,
-          test_run_id: batchLog.test_run_id || null,
-          created_by: `user-${actorRole.toLowerCase()}`,
-          created_by_name: actorName,
-          created_at: new Date().toISOString(),
-          committed_at: new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        });
-      }
+    return {
+      id: item.out_id,
+      nomor_akta: item.out_nomor_akta,
+      periode: getPeriodeMonth(data.tanggal_akta),
+      nomor_repertorium: item.out_nomor_repertorium,
+      tanggal_akta: data.tanggal_akta,
+      jam_akta: data.jam_akta,
+      waktu_akta: item.out_waktu_akta,
+      nama_akta: data.nama_akta,
+      jenis_akta: data.jenis_akta,
+      para_pihak: data.para_pihak,
+      sifat_akta: data.sifat_akta || data.nama_akta,
+      bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
+      status: 'AKTIF',
+      batch_id: batchLog.id,
+      test_run_id: batchLog.test_run_id ?? null,
+      created_by: `user-${actorRole.toLowerCase()}`,
+      created_by_name: actorName,
+      created_at: now,
+      committed_at: now,
+      updated_at: now
+    };
+  }
+);
 
-      // 3. Update status batch_logs menjadi COMMITTED di Supabase
-      await client
-        .from('batch_logs')
-        .update({
-          status: 'COMMITTED',
-          committed_at: new Date().toISOString()
-        })
-        .eq('id', batchLog.id);
+// 4. Ambil nomor hasil commit dari PostgreSQL
+const firstRep = rpcResult.first_repertorium_no;
+const lastRep = rpcResult.last_repertorium_no;
+const firstAkta = rpcResult.first_akta_no;
+const lastAkta = rpcResult.last_akta_no;
 
-      // 4. Catat event batch commit di audit_logs Supabase
-      await client.from('audit_logs').insert({
-        actor_name: actorName,
-        actor_role: actorRole,
-        action: 'BATCH_COMMIT',
-        table_name: 'batch_logs',
-        record_id: batchLog.id,
-        record_identifier: `Commit Batch ${batchLog.batch_code} (${committedSupabaseDeeds.length} Akta, R-${firstRep} - R-${lastRep})`,
-        test_run_id: batchLog.test_run_id || null,
-        ip_address: '127.0.0.1',
-        created_at: new Date().toISOString()
-      });
+// 5. Sinkronisasi mirror lokal
+// Kegagalan localStorage tidak boleh dianggap sebagai kegagalan commit,
+// karena transaksi PostgreSQL sudah berhasil.
+let mirrorWarning = '';
 
-      // 5. Sinkronisasi mirror lokal agar tampilan tabel langsung mutakhir
-      const existingDeeds = getStoredDeeds();
-      saveStoredDeeds([...existingDeeds, ...committedSupabaseDeeds]);
-      saveStoredCounterRepertorium({
-        id: 1,
-        last_number: lastRep,
-        last_waktu_akta: committedSupabaseDeeds[committedSupabaseDeeds.length - 1].waktu_akta,
-        updated_at: new Date().toISOString()
-      });
+try {
+  const existingDeeds = getStoredDeeds();
 
-      return {
-        success: true,
-        persistedTo: 'SUPABASE',
-        batch_id: batchLog.id,
-        batch_code: batchLog.batch_code,
-        committed_count: committedSupabaseDeeds.length,
-        first_repertorium_no: firstRep,
-        last_repertorium_no: lastRep,
-        first_akta_no: firstAkta,
-        last_akta_no: lastAkta,
-        message: `Batch ${batchLog.batch_code} BERHASIL DISIMPAN! Terbit nomor akta No. ${firstAkta} s/d No. ${lastAkta} dan repertorium R-${firstRep} s/d R-${lastRep}.`
-      };
+  saveStoredDeeds([
+    ...existingDeeds,
+    ...committedSupabaseDeeds
+  ]);
+
+  saveStoredCounterRepertorium({
+    id: 1,
+    last_number: lastRep,
+    last_waktu_akta:
+      committedSupabaseDeeds[
+        committedSupabaseDeeds.length - 1
+      ].waktu_akta,
+    updated_at: now
+  });
+} catch (mirrorErr: any) {
+  console.error('Local mirror synchronization failed:', mirrorErr);
+
+  mirrorWarning =
+    ' Commit PostgreSQL berhasil, tetapi sinkronisasi data lokal gagal. Silakan muat ulang data dari Supabase.';
+}
+
+// 6. Hasil commit
+return {
+  success: true,
+  persistedTo: 'SUPABASE',
+  batch_id: batchLog.id,
+  batch_code: batchLog.batch_code,
+  committed_count: rpcResult.committed_count,
+  first_repertorium_no: firstRep,
+  last_repertorium_no: lastRep,
+  first_akta_no: firstAkta,
+  last_akta_no: lastAkta,
+  message:
+    `Batch ${batchLog.batch_code} BERHASIL DISIMPAN! ` +
+    `Terbit nomor akta No. ${firstAkta} s/d No. ${lastAkta} ` +
+    `dan repertorium R-${firstRep} s/d R-${lastRep}.` +
+    mirrorWarning
+};
     } catch (err: any) {
       console.error('Error committing batch to Supabase:', err);
       return {

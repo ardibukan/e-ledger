@@ -1,5 +1,11 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
+declare global {
+  interface Window {
+    __REKAPTA_SUPABASE__?: SupabaseClient | null;
+  }
+}
+
 const STORAGE_KEY_URL = 'rekapta_supabase_url';
 const STORAGE_KEY_KEY = 'rekapta_supabase_anon_key';
 
@@ -399,4 +405,8 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
       message: `Gagal terhubung ke host Supabase (${err?.message || 'Periksa koneksi jaringan atau URL Project'}).`
     };
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.__REKAPTA_SUPABASE__ = getSupabaseClient();
 }

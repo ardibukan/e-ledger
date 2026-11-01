@@ -132,7 +132,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onSelectNav(item.key);
                 onCloseMobile();
               }}
-              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-150 text-left ${isActive
+              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-150 text-left cursor-pointer ${isActive
                   ? 'bg-gradient-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
                 }`}
@@ -228,7 +228,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
             Rekapta v1.0
           </span>
-          <span className="font-mono">2026</span>
+          <span className="font-mono">Copyright © 2026</span>
         </div>
       </div>
     </aside>

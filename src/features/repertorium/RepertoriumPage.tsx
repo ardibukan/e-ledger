@@ -17,7 +17,6 @@ import {
   AlertTriangle,
   BookOpen,
   ShieldAlert,
-  Calendar,
   X,
   Trash2,
   ChevronLeft,
@@ -27,6 +26,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { formatParaPihakMultilist } from '../../utils/spellNumber';
+import { DateRangeFilterInput } from '../../components/ui/DateRangeFilter';
 
 export const RepertoriumPage: React.FC = () => {
   const { activeRole, currentUser } = useAuth();
@@ -385,7 +385,7 @@ export const RepertoriumPage: React.FC = () => {
 
           {/* Status Filter */}
           <div className="lg:col-span-3">
-            <Select
+            <Select className="text-xs"
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value as any);
@@ -401,7 +401,7 @@ export const RepertoriumPage: React.FC = () => {
 
           {/* Category Filter */}
           <div className="lg:col-span-3">
-            <Select
+            <Select className="text-xs"
               value={categoryFilter}
               onChange={(e) => {
                 setCategoryFilter(e.target.value);
@@ -414,34 +414,22 @@ export const RepertoriumPage: React.FC = () => {
             />
           </div>
         </div>
-
+  
         {/* Date range filters */}
         <div className="flex flex-wrap items-center gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs">
-          <span className="text-slate-500 font-medium flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5" />
-            Rentang Tanggal:
-          </span>
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setPage(1);
-              }}
-              className="p-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 font-mono"
-            />
-            <span className="text-slate-400">s/d</span>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setPage(1);
-              }}
-              className="p-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 font-mono"
-            />
-          </div>
+        {/* Date Range Filter: Rentang Tanggal */}
+        <div className="w-72">
+          <DateRangeFilterInput
+            startDate={startDate}
+            endDate={endDate}
+            placeholder="Pilih Rentang Tanggal Filter"
+            onChange={({ startDate: newStart, endDate: newEnd }) => {
+              setStartDate(newStart);
+              setEndDate(newEnd);
+              setPage(1);
+            }}
+          />
+        </div>
           {(searchQuery || statusFilter !== 'ALL' || categoryFilter !== 'ALL' || startDate || endDate) && (
             <button
               onClick={() => {
