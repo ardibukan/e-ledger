@@ -335,9 +335,9 @@ export const RepertoriumPage: React.FC = () => {
       {/* Header & Subtitle */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight flex items-center gap-2">
-            <span>Buku Notaris</span>
+         <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-sky-600 dark:text-sky-400" />
+            <span>Buku Notaris</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Daftar register terpadu berurutan ketat tanpa celah (gapless). Menampilkan Nomor Akta bulanan dan Nomor Urut kumulatif.

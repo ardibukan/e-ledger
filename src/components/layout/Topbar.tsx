@@ -80,7 +80,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   const formattedTime = currentDateTime.toLocaleTimeString('id-ID', {
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit'
+    // second: '2-digit'
   });
 
   const roleLabels: Record<UserRole, { label: string; badge: string; desc: string }> = {
@@ -91,7 +91,28 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   return (
     <header className="h-16 px-4 md:px-6 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-3 sticky top-0 z-30 transition-colors">
-      {/* Zona 1: Mobile Hamburger & Judul Halaman */}
+
+      {/* Zona 1: Live Date & Time */}
+      <div className="hidden xl:flex flex-col justify-center gap-0.5 pl-3 border-l border-slate-200 dark:border-slate-700">
+        <div className="flex items-center gap-1.5">
+          <Clock className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+          <span className="font-mono text-sm font-semibold leading-tight tracking-wide tabular-nums text-slate-800 dark:text-slate-100">
+            {formattedTime}
+          </span>
+          <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+            WIB
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <Calendar className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
+          <span className="text-[11px] leading-tight font-medium capitalize text-slate-500 dark:text-slate-400">
+            {formattedFullDate}
+          </span>
+        </div>
+      </div>
+
+      {/* Zona 2: Mobile Hamburger & Judul Halaman */}
       <div className="flex items-center gap-3 min-w-0">
         <button
           onClick={onOpenMobileMenu}
@@ -105,20 +126,12 @@ export const Topbar: React.FC<TopbarProps> = ({
           <h1 className="text-sm md:text-base font-bold text-slate-900 dark:text-slate-100 font-display flex items-center gap-2 tracking-tight truncate">
             <span>{pageTitle}</span>
           </h1>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+          {/* <p className="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
             Kantor Notaris &amp; PPAT Lia Amalia, S.H. · Kota Cirebon
-          </p>
+          </p> */}
         </div>
       </div>
 
-      {/* Zona 2: Live Hari dan Tanggal Full */}
-      <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 text-xs text-slate-700 dark:text-slate-300 shadow-2xs">
-        <Calendar className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-        <span className="font-semibold capitalize">{formattedFullDate}</span>
-        <span className="text-slate-300 dark:text-slate-600">|</span>
-        <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-        <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">{formattedTime} WIB</span>
-      </div>
 
       {/* Zona 3: Actions & Role Guards */}
       <div className="flex items-center gap-2 shrink-0">

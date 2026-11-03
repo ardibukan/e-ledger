@@ -1,13 +1,14 @@
 import * as XLSX from 'xlsx';
-import { AktaInput, BentukDokumen, MonthlyReportMetadata, MonthlyReportRow } from '../types';
+import { Akta, AktaInput, BentukDokumen, MonthlyReportMetadata, MonthlyReportRow } from '../types';
 import {
+  formatDateToId,
   parseExcelDateToIso,
   parseExcelDateToId,
   parseExcelTimeToFormat
 } from './dateFormatter';
 import { extractCellValue } from '../services/migrationService';
 
-export { parseExcelDateToIso, parseExcelDateToId, parseExcelTimeToFormat };
+export { parseExcelDateToIso, parseExcelDateToId, parseExcelTimeToFormat, formatDateToId };
 
 export function parseExcelOrCsv(file: File): Promise<AktaInput[]> {
   return new Promise((resolve, reject) => {
@@ -122,6 +123,48 @@ export function formatProperName(rawName: string): string {
     .join(' ');
 }
 
+
+/**
+ * Normalisasi gelar / sapaan:
+ * regex Tuan/Nyonya/Nona -> Tn./Ny./Nn.
+ */
+export function normalizeHonorific(title: string): string {
+  if (!title) return '';
+  const clean = String(title).trim();
+  if (/^tuan\.?$/i.test(clean) || /^tn\.?$/i.test(clean)) return 'Tn.';
+  if (/^nyonya\.?$/i.test(clean) || /^ny\.?$/i.test(clean)) return 'Ny.';
+  if (/^nona\.?$/i.test(clean) || /^nn\.?$/i.test(clean)) return 'Nn.';
+  return clean;
+}
+
+/**
+ * Format nama orang dengan gelar singkatan Tn./Ny./Nn.
+ * Memastikan tidak ada duplikasi gelar jika di kolom nama sudah tertulis gelar
+ */
+export function formatPersonWithHonorific(title: string, rawName: string): string {
+  if (!rawName && !title) return '';
+  let name = formatProperName(rawName);
+
+  // Ganti kemunculan kata Tuan, Nyonya, Nona di dalam nama ke Tn., Ny., Nn.
+  name = name
+    .replace(/\bTuan\b\.?/gi, 'Tn.')
+    .replace(/\bNyonya\b\.?/gi, 'Ny.')
+    .replace(/\bNona\b\.?/gi, 'Nn.')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Jika nama sudah berawalan Tn./Ny./Nn., jangan tambahkan gelar lagi
+  if (/^(Tn|Ny|Nn)\./i.test(name)) {
+    return name;
+  }
+
+  const normTitle = normalizeHonorific(title);
+  if (normTitle) {
+    return `${normTitle} ${name}`.trim();
+  }
+  return name;
+}
+
 /**
  * Parser khusus untuk Template Excel Jaminan Fidusia
  * Format kolom:
@@ -162,31 +205,31 @@ export function parseFidusiaExcel(file: File): Promise<AktaInput[]> {
           const row = dataRows[r];
           if (!row || row.length === 0) continue;
 
-          // Ekstraksi nilai kolom berdasarkan posisi index
+          // Ekstraksi nilai kolom berdasarkan posisi index:
           // 0: No
           // 1: Tanggal Akta (misal "15-10-2026")
           // 2: Jam Akta (misal "09.00" atau "09:00")
-          // 3: Pihak 1 Title (misal "Tuan")
-          // 4: Pihak 1 Nama (misal "ARDI")
-          // 5: Persetujuan P1 Title (misal "Nyonya")
-          // 6: Persetujuan P1 Nama (misal "DESI")
-          // 7: Pihak 2 Title (misal "Tuan")
-          // 8: Pihak 2 Nama (misal "YOVIE SETIAWAN")
-          // 9: Persetujuan P2 Title (misal "Nyonya")
-          // 10: Persetujuan P2 Nama (misal "VANIA")
-          // 11: qq Finance (misal "PT. Federal Internasional Finance")
+          // 3: Pihak 1 Title (misal "Tuan" / "Tn.")
+          // 4: Pihak 1 Nama (misal "Ardi Saputra")
+          // 5: Persetujuan P1 Title (misal "Nyonya" / "Ny.")
+          // 6: Persetujuan P1 Nama (misal "Dania")
+          // 7: Pihak 2 Title (misal "Tuan" / "Tn.")
+          // 8: Pihak 2 Nama (misal "Andriyana")
+          // 9: Persetujuan P2 Title (misal "Nyonya" / "Ny.")
+          // 10: Persetujuan P2 Nama (misal "Azkia")
+          // 11: qq Finance (misal "PT. ABC Finance")
 
           const rawTanggal = row[1];
           const rawJam = row[2];
           const p1Title = String(row[3] || '').trim();
-          const p1Name = formatProperName(String(row[4] || ''));
+          const p1Name = String(row[4] || '').trim();
           const persetujuanP1Title = String(row[5] || '').trim();
-          const persetujuanP1Name = formatProperName(String(row[6] || ''));
+          const persetujuanP1Name = String(row[6] || '').trim();
 
           const p2Title = String(row[7] || '').trim();
-          const p2Name = formatProperName(String(row[8] || ''));
+          const p2Name = String(row[8] || '').trim();
           const persetujuanP2Title = String(row[9] || '').trim();
-          const persetujuanP2Name = formatProperName(String(row[10] || ''));
+          const persetujuanP2Name = String(row[10] || '').trim();
           const qqFinance = String(row[11] || '').trim();
 
           // Lewati baris kosong tanpa nama pihak 1 dan tanpa tanggal
@@ -195,54 +238,76 @@ export function parseFidusiaExcel(file: File): Promise<AktaInput[]> {
           const tanggalIso = parseExcelDateToIso(rawTanggal);
           const jamFormat = parseExcelTimeToFormat(rawJam);
 
-          // 1. Susun Pihak 1 (Debitur / Pemberi Fidusia)
-          let pihak1Text = [p1Title, p1Name].filter(Boolean).join(' ');
-          if (persetujuanP1Name) {
-            const persetujuanP1Full = [persetujuanP1Title, persetujuanP1Name].filter(Boolean).join(' ');
-            pihak1Text += ` (dengan persetujuan ${persetujuanP1Full})`;
+          // 1. Susun Pihak 1 (Pemberi Fidusia / Debitur)
+          // Format:
+          // 1. Tn. Ardi Saputra
+          //    Ny. Dania (ditulis langsung nama tidak ada penambahan tulisan persetujuan)
+          const p1Main = formatPersonWithHonorific(p1Title, p1Name);
+          const p1Pers = persetujuanP1Name ? formatPersonWithHonorific(persetujuanP1Title, persetujuanP1Name) : '';
+
+          const p1Lines: string[] = [];
+          if (p1Main) {
+            p1Lines.push(`1. ${p1Main}`);
+          }
+          if (p1Pers) {
+            // Ditulis langsung nama, tanpa kata 'persetujuan'
+            p1Lines.push(p1Pers);
           }
 
           // 2. Susun Pihak 2 (Kreditur / Penerima Fidusia / Finance)
-          let pihak2Text = [p2Title, p2Name].filter(Boolean).join(' ');
-          if (persetujuanP2Name) {
-            const persetujuanP2Full = [persetujuanP2Title, persetujuanP2Name].filter(Boolean).join(' ');
-            pihak2Text += ` bersama-sama dengan ${persetujuanP2Full}`;
+          // Format:
+          // 2. Tn. Andriyana
+          //    Ny. Azkia (Bisa kosong bisa ada, namun tidak ada penulisan bersama-sama dengan..)
+          //    qq. ABC Finance (baris baru)
+          const p2Main = formatPersonWithHonorific(p2Title, p2Name);
+          const p2Pers = persetujuanP2Name ? formatPersonWithHonorific(persetujuanP2Title, persetujuanP2Name) : '';
+
+          const p2Lines: string[] = [];
+          if (p2Main) {
+            p2Lines.push(`2. ${p2Main}`);
+          }
+          if (p2Pers) {
+            // Ditulis langsung nama, tanpa kata 'bersama-sama dengan..'
+            p2Lines.push(p2Pers);
           }
           if (qqFinance) {
-            pihak2Text += ` q.q. ${qqFinance}`;
+            const cleanFinance = qqFinance.trim().replace(/^q\.?q\.?\s*/i, '');
+            p2Lines.push(`qq. ${cleanFinance}`);
           }
 
-          // Format komparisi 2 Pihak Terstruktur
-          const paraPihak = `1. ${pihak1Text}\n2. ${pihak2Text}`;
+            // Format komparisi para pihak menurun per nama
+            const paraPihak = [...p1Lines, ...p2Lines].join('\n');
 
-          // Judul Akta Otomatis
-          const financeLabel = qqFinance || 'Lembaga Pembiayaan';
-          const namaAkta = "Jaminan Fidusia";
+            // Judul fidusia -> Jaminan Fidusia (tanpa akta)
+            const namaAkta = 'Jaminan Fidusia';
+            // Sifat dalam database = judul sehingga tidak diperlukan untuk fidusia ganti dengan financeLabel
+            const financeLabel = (qqFinance || 'Lembaga Pembiayaan').trim().replace(/^q\.?q\.?\s*/i, '');
+            const sifatAkta = financeLabel;
 
-          mappedList.push({
-            tanggal_akta: tanggalIso,
-            jam_akta: jamFormat,
-            nama_akta: namaAkta,
-            jenis_akta: 'Jaminan Fidusia',
-            para_pihak: paraPihak,
-            sifat_akta: 'Fidusia',
-            bentuk_dokumen: 'Minuta' as BentukDokumen
-          });
+            mappedList.push({
+              tanggal_akta: tanggalIso,
+              jam_akta: jamFormat,
+              nama_akta: namaAkta,
+              jenis_akta: 'Jaminan Fidusia',
+              sifat_akta: sifatAkta,
+              para_pihak: paraPihak,
+              bentuk_dokumen: 'Minuta' as BentukDokumen
+            });
+          }
+
+          if (mappedList.length === 0) {
+            throw new Error('Tidak ada data akta fidusia yang valid ditemukan dalam file Excel.');
+          }
+
+          resolve(mappedList);
+        } catch (err: any) {
+          reject(new Error(err?.message || 'Gagal memproses file Excel Jaminan Fidusia.'));
         }
+      };
 
-        if (mappedList.length === 0) {
-          throw new Error('Tidak ada data akta fidusia yang valid ditemukan dalam file Excel.');
-        }
-
-        resolve(mappedList);
-      } catch (err: any) {
-        reject(new Error(err?.message || 'Gagal memproses file Excel Jaminan Fidusia.'));
-      }
-    };
-
-    reader.onerror = () => reject(new Error('Gagal membaca file dari disk.'));
-    reader.readAsArrayBuffer(file);
-  });
+      reader.onerror = () => reject(new Error('Gagal membaca file dari disk.'));
+      reader.readAsArrayBuffer(file);
+    });
 }
 
 export function downloadSampleExcelTemplate(): void {
@@ -294,16 +359,16 @@ export function downloadFidusiaExcelTemplate(): void {
   ];
 
   const fidusiaRows = [
-    ['1', '15-10-2026', '09.00', 'Tuan', 'ARDI', 'Nyonya', 'DESI', 'Tuan', 'YOVIE SETIAWAN', '', '', 'PT. Federal Internasional Finance'],
-    ['2', '15-10-2026', '09.02', 'Nyonya', 'LUNA', 'Tuan', 'ANDRE', 'Tuan', 'ADHIA', 'Nyonya', 'VANIA', 'BCA Finance'],
-    ['3', '15-10-2026', '09.04', 'Nona', 'SANTI', 'Tuan', 'LUKMAN', 'Tuan', 'YOVIE SETIAWAN', '', '', 'Astra'],
-    ['4', '15-10-2026', '09.06', 'Nyonya', 'SITI JUHENI', 'Tuan', 'JUMADI', 'Tuan', 'ADHIA', 'Nyonya', 'VANIA', 'Adira Finance'],
-    ['5', '15-10-2026', '09.08', 'Tuan', 'MASAYOSHI ALAMSYAH PUTRA NST', '', '', 'Tuan', 'YOVIE SETIAWAN', '', '', 'Mandiri Finance'],
-    ['6', '15-10-2026', '09.10', 'Nyonya', 'WARYETI', '', '', 'Tuan', 'ADHIA', 'Nyonya', 'VANIA', 'BPR'],
-    ['7', '15-10-2026', '09.12', 'Nyonya', 'WIWIN INDRAWATI', 'Tuan', 'MOH RIFAIS', 'Tuan', 'YOVIE SETIAWAN', '', '', 'BFI'],
-    ['8', '15-10-2026', '09.14', 'Tuan', 'WENDI PETRA SIJABAT', 'Tuan', 'JEFRY ELI VERTON SIJABAT', 'Tuan', 'ADHIA', 'Nyonya', 'VANIA', 'ACA'],
-    ['9', '15-10-2026', '09.16', 'Tuan', 'MUHAMMAD SAPII', '', '', 'Tuan', 'YOVIE SETIAWAN', '', '', 'BSI'],
-    ['10', '15-10-2026', '09.18', 'Tuan', 'BENGET PARULIAN NAIBAHO', '', '', 'Tuan', 'ADHIA', 'Nyonya', 'VANIA', 'BAF']
+    ['1', '15-10-2026', '09.00', 'Tn.', 'Pidin', 'Ny.', 'Dakiyah', 'Tn.', 'Rino Andriyana', 'Ny.', 'Dakiyah', 'Multindo Auto Finance'],
+    ['2', '15-10-2026', '09.02', 'Tn.', 'Ahmad Fauzi', 'Ny.', 'Siti Nurhaliza', 'Tn.', 'Yovie Setiawan', '', '', 'PT. Federal International Finance'],
+    ['3', '15-10-2026', '09.04', 'Ny.', 'Sri Wahyuni', '', '', 'Tn.', 'Adhia Pratama', 'Ny.', 'Vania Lestari', 'BCA Finance'],
+    ['4', '15-10-2026', '09.06', 'Tn.', 'Masayoshi Alamsyah Putra', '', '', 'Tn.', 'Yovie Setiawan', '', '', 'Mandiri Finance'],
+    ['5', '15-10-2026', '09.08', 'Ny.', 'Siti Juheni', 'Tn.', 'Jumadi', 'Tn.', 'Adhia Pratama', 'Ny.', 'Vania Lestari', 'Adira Finance'],
+    ['6', '15-10-2026', '09.10', 'Tn.', 'Wendi Petra Sijabat', 'Tn.', 'Jefry Eli Verton Sijabat', 'Tn.', 'Yovie Setiawan', '', '', 'BPR Cirebon'],
+    ['7', '15-10-2026', '09.12', 'Ny.', 'Wiwin Indrawati', 'Tn.', 'Moh Rifais', 'Tn.', 'Adhia Pratama', 'Ny.', 'Vania Lestari', 'BFI Finance'],
+    ['8', '15-10-2026', '09.14', 'Tn.', 'Muhammad Sapii', '', '', 'Tn.', 'Yovie Setiawan', '', '', 'BSI'],
+    ['9', '15-10-2026', '09.16', 'Tn.', 'Benget Parulian Naibaho', '', '', 'Tn.', 'Adhia Pratama', 'Ny.', 'Vania Lestari', 'BAF'],
+    ['10', '15-10-2026', '09.18', 'Ny.', 'Waryeti', '', '', 'Tn.', 'Yovie Setiawan', '', '', 'ACA']
   ];
 
   const wsData = [headers, ...fidusiaRows];
@@ -328,6 +393,77 @@ export function downloadFidusiaExcelTemplate(): void {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Batch Jaminan Fidusia');
   XLSX.writeFile(wb, 'Template_Batch_Jaminan_Fidusia.xlsx');
+}
+
+
+/**
+ * Unduh daftar akta batch dari database dalam format Excel tabel yang rapi
+ */
+export function exportBatchDeedsToExcel(
+  batchCode: string,
+  filename: string,
+  deeds: Akta[]
+  
+): void {
+  if (!deeds || deeds.length === 0) {
+    alert('Tidak ada data akta batch untuk diunduh.');
+    return;
+  }
+
+  const titleRows = [
+    ['KANTOR NOTARIS & PPAT LIA AMALIA, S.H.'],
+    ['KOTA CIREBON — JAWA BARAT'],
+    ['DAFTAR PENCATATAN AKTA BATCH (DATABASE REKAPTA)'],
+    [`Kode Batch: ${batchCode} | Berkas Asal: ${filename || 'Upload'} | Total: ${deeds.length} Akta | Tanggal Cetak: ${new Date().toLocaleDateString('id-ID')}`],
+    [] // baris kosong pemisah
+  ];
+
+  const headers = [
+    'No',
+    'No. Akta',
+    'No. Repertorium',
+    'Tanggal Akta',
+    'Jam Akta',
+    'Nama / Judul Akta',
+    'Sifat Akta (Finance/Kategori)',
+    'Para Pihak',
+    'Bentuk Dokumen',
+    'Status'
+  ];
+
+  const dataRows = deeds.map((d, index) => [
+    index + 1,
+    `No. ${d.nomor_akta}`,
+    `R-${d.nomor_repertorium}`,
+    formatDateToId(d.tanggal_akta),
+    `${d.jam_akta || '09:00'} WIB`,
+    d.nama_akta,
+    d.sifat_akta || '—',
+    d.para_pihak,
+    d.bentuk_dokumen || 'Minuta',
+    d.status || 'AKTIF'
+  ]);
+
+  const wsData = [...titleRows, headers, ...dataRows];
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+  // Lebar kolom tabel rapi
+  ws['!cols'] = [
+    { wch: 6 },  // No
+    { wch: 14 }, // No. Akta
+    { wch: 18 }, // No. Repertorium
+    { wch: 16 }, // Tanggal Akta
+    { wch: 14 }, // Jam Akta
+    { wch: 32 }, // Nama Akta
+    { wch: 30 }, // Sifat Akta
+    { wch: 48 }, // Para Pihak
+    { wch: 16 }, // Bentuk Dokumen
+    { wch: 12 }  // Status
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Daftar Akta Batch');
+  XLSX.writeFile(wb, `Daftar_Akta_${batchCode}.xlsx`);
 }
 
 import { generateStyledReportExcel } from './excelReportGenerator';

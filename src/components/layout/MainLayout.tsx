@@ -27,12 +27,12 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     dashboard: 'Dashboard & Ringkasan',
     pencatatan: 'Pencatatan Akta Satuan',
     khusus: 'Pencatatan Akta Khusus',
-    batch: 'Batch Upload & Pencatatan Massal',
+    batch: 'Pencatatan Massal',
     repertorium: 'Daftar Akta Notaris',
     laporan: 'Rekapitulasi Laporan Bulanan',
-    audit: 'Immutable Audit Trail & Verifikasi State',
-    migrasi: 'Migrasi Periode Berjalan (September 2026)',
-    analitik: 'Analitik Visual & Klasifikasi Jenis Akta',
+    audit: 'Immutable Audit Trail',
+    migrasi: 'Migrasi Periode Akta',
+    analitik: 'Analitik & Visualisasi Data',
     profile: 'Profil Saya & Pengaturan Akun'
   };
 

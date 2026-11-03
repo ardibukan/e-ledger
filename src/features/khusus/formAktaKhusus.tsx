@@ -216,12 +216,12 @@ export const FormAktaKhusus: React.FC = () => {
             <Scale className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight flex items-center gap-2">
+            <h2 className="text-xl sm:text-2xl font-medium text-slate-900 dark:text-slate-100 font-display flex items-center gap-2">
               Pencatatan Akta Khusus
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-700">
+              <span className="text-[10px] font-mono px-2 py-0.5 text-center rounded-full bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-700">
                 Wewenang Notaris
               </span>
-            </h1>
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Input nomor repertorium dan nomor akta format string (contoh: <code>1234a</code>, <code>102a</code>, <code>15 bis</code>) yang terisolasi dari tabel akta utama dan tidak menyentuh counter sekuensial.
             </p>
@@ -234,11 +234,11 @@ export const FormAktaKhusus: React.FC = () => {
         <Info className="w-5 h-5 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
         <div className="text-xs text-slate-700 dark:text-slate-300 space-y-1">
           <p className="font-semibold text-purple-900 dark:text-purple-200">
-            Prinsip Isolasi & Keterpaduan Laporan:
+            Prinsip Isolasi dan Keterpaduan Laporan:
           </p>
           <ul className="list-disc list-inside space-y-0.5 text-slate-600 dark:text-slate-400">
             <li>
-              Data tersimpan di tabel khusus <strong><code>akta_khusus</code></strong> (Supabase & mirror lokal), menjaga tabel utama <code>akta</code> tetap bersih dengan integritas angka murni.
+              Data tersimpan di tabel khusus <strong><code>akta_khusus</code></strong>, menjaga tabel utama <code>akta</code> tetap bersih dengan integritas angka murni.
             </li>
             <li>
               <strong>Counter Tidak Berubah:</strong> Sistem tidak akan menaikkan <code>counter_repertorium</code> atau <code>counter_akta_bulanan</code>, menjaga rumus $C_{"{akhir}"} = C_0 + k$ tetap konsisten.

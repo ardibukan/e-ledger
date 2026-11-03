@@ -142,8 +142,8 @@ const loadLogs = async () => {
       {/* Title & Privacy Policy Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-display flex items-center gap-2 tracking-tight">
-            <span>Log Audit Imutabel (Immutable Audit Trail)</span>
+          <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <span>Jejak Audit</span>
             <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">

@@ -214,6 +214,7 @@ export function saveAuditLog(
 
         const { data, count, error } = await query
           .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
           .range(from, to);
 
         if (!error && data !== null) {

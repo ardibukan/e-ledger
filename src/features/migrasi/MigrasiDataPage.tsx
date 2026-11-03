@@ -990,7 +990,7 @@ const confirmPendingAction = async () => {
       {/* Title & Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-display flex items-center gap-2 tracking-tight">
+          <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
             <span>Migrasi Akta Fisik &amp; Counter Baseline</span>
             <Database className="w-5 h-5 text-sky-600 dark:text-sky-400" />
           </h2>

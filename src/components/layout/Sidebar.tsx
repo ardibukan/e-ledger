@@ -69,7 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       },
       {
         key: 'batch',
-        label: 'Input Akta Massal',
+        label: 'Catat Akta Massal',
         icon: <Layers className="w-4 h-4" />,
         visible: permissions.canRecordBatch,
         badge: 'Staging'
@@ -97,7 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }[] = [
       {
         key: 'audit',
-        label: 'Audit Trail',
+        label: 'Jejak Audit',
         icon: <ShieldAlert className="w-4 h-4" />,
         visible: permissions.canViewAuditTrail,
         badge: activeRole === 'ADMIN' ? 'Masked' : 'Append'

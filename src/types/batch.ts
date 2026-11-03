@@ -1,4 +1,4 @@
-import { BentukDokumen } from './akta';
+import { Akta, BentukDokumen } from './akta';
 
 export type BatchStatus = 'STAGED' | 'VALIDATED' | 'COMMITTED' | 'REJECTED';
 
@@ -51,4 +51,5 @@ export interface BatchCommitResult {
   last_akta_no?: number;
   message?: string;
   errors?: { row_no: number; message: string }[];
+  deeds?: Akta[];
 }

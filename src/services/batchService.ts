@@ -84,14 +84,14 @@ export function createBatchStaging(
     error_summary: validation.isAllValid
       ? null
       : {
-          invalidCount,
-          errors: validation.rowResults
-            .filter((r) => !r.result.valid)
-            .map((r) => ({
-              row_no: r.rowNo,
-              message: r.result.message
-            }))
-        },
+        invalidCount,
+        errors: validation.rowResults
+          .filter((r) => !r.result.valid)
+          .map((r) => ({
+            row_no: r.rowNo,
+            message: r.result.message
+          }))
+      },
     uploaded_by: `user-${actorRole.toLowerCase()}`,
     uploaded_by_name: actorName,
     uploaded_at: new Date().toISOString()
@@ -292,8 +292,8 @@ export async function commitBatch(
           message: isTableMissing
             ? `Tabel 'batch_logs' belum dibuat di basis data Supabase Anda. Buka menu Skrip SQL di bilah atas dan jalankan skrip migrasi lengkap pada SQL Editor Supabase.`
             : isRlsError
-            ? `Izin INSERT pada tabel 'batch_logs' diblokir oleh RLS Supabase. Pastikan kebijakan RLS telah dijalankan di SQL Editor Supabase.`
-            : `Gagal membuat batch di Supabase: ${batchInsertErr.message} (Kode: ${batchInsertErr.code}).`
+              ? `Izin INSERT pada tabel 'batch_logs' diblokir oleh RLS Supabase. Pastikan kebijakan RLS telah dijalankan di SQL Editor Supabase.`
+              : `Gagal membuat batch di Supabase: ${batchInsertErr.message} (Kode: ${batchInsertErr.code}).`
         };
       }
 
@@ -308,114 +308,111 @@ export async function commitBatch(
       }));
       await client.from('batch_staging').upsert(stagingToUpsert);
 
-// 2. Atomic Batch Commit melalui satu RPC PostgreSQL
-const { data: rpcResult, error: rpcErr } = await client.rpc(
-  'catat_akta_batch',
-  {
-    p_batch_id: batchLog.id,
-    p_test_run_id: batchLog.test_run_id ?? null
-  }
-);
+      // 2. Atomic Batch Commit melalui satu RPC PostgreSQL
+      const { data: rpcResult, error: rpcErr } = await client.rpc(
+        'catat_akta_batch',
+        {
+          p_batch_id: batchLog.id,
+          p_test_run_id: batchLog.test_run_id ?? null
+        }
+      );
 
-// Jika RPC gagal, seluruh transaksi PostgreSQL otomatis rollback
-if (rpcErr || !rpcResult?.success) {
-  const errMsg = rpcErr?.message || 'Batch commit gagal di PostgreSQL.';
+      // Jika RPC gagal, seluruh transaksi PostgreSQL otomatis rollback
+      if (rpcErr || !rpcResult?.success) {
+        const errMsg = rpcErr?.message || 'Batch commit gagal di PostgreSQL.';
 
-  console.error('Atomic batch commit failed:', rpcErr);
+        console.error('Atomic batch commit failed:', rpcErr);
 
-  return {
-    success: false,
-    batch_id: batchLog.id,
-    batch_code: batchLog.batch_code,
-    committed_count: 0,
-    message: `Gagal commit batch ${batchLog.batch_code}: ${errMsg}`
-  };
-}
+        return {
+          success: false,
+          batch_id: batchLog.id,
+          batch_code: batchLog.batch_code,
+          committed_count: 0,
+          message: `Gagal commit batch ${batchLog.batch_code}: ${errMsg}`
+        };
+      }
 
-// 3. Bangun data Akta lokal berdasarkan hasil RPC
-const now = new Date().toISOString();
+      // 3. Bangun data Akta lokal berdasarkan hasil RPC
+      const now = new Date().toISOString();
 
-const committedSupabaseDeeds: Akta[] = rpcResult.results.map(
-  (item: any) => {
-    const data = item.data;
+      const committedSupabaseDeeds: Akta[] = rpcResult.results.map(
+        (item: any) => {
+          const data = item.data;
 
-    return {
-      id: item.out_id,
-      nomor_akta: item.out_nomor_akta,
-      periode: getPeriodeMonth(data.tanggal_akta),
-      nomor_repertorium: item.out_nomor_repertorium,
-      tanggal_akta: data.tanggal_akta,
-      jam_akta: data.jam_akta,
-      waktu_akta: item.out_waktu_akta,
-      nama_akta: data.nama_akta,
-      jenis_akta: data.jenis_akta,
-      para_pihak: data.para_pihak,
-      sifat_akta: data.sifat_akta || data.nama_akta,
-      bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
-      status: 'AKTIF',
-      batch_id: batchLog.id,
-      test_run_id: batchLog.test_run_id ?? null,
-      created_by: `user-${actorRole.toLowerCase()}`,
-      created_by_name: actorName,
-      created_at: now,
-      committed_at: now,
-      updated_at: now
-    };
-  }
-);
+          return {
+            id: item.out_id,
+            nomor_akta: item.out_nomor_akta,
+            periode: getPeriodeMonth(data.tanggal_akta),
+            nomor_repertorium: item.out_nomor_repertorium,
+            tanggal_akta: data.tanggal_akta,
+            jam_akta: data.jam_akta,
+            waktu_akta: item.out_waktu_akta,
+            nama_akta: data.nama_akta,
+            jenis_akta: data.jenis_akta,
+            para_pihak: data.para_pihak,
+            sifat_akta: data.sifat_akta || data.nama_akta,
+            bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
+            status: 'AKTIF',
+            batch_id: batchLog.id,
+            test_run_id: batchLog.test_run_id ?? null,
+            created_by: `user-${actorRole.toLowerCase()}`,
+            created_by_name: actorName,
+            created_at: now,
+            committed_at: now,
+            updated_at: now
+          };
+        }
+      );
 
-// 4. Ambil nomor hasil commit dari PostgreSQL
-const firstRep = rpcResult.first_repertorium_no;
-const lastRep = rpcResult.last_repertorium_no;
-const firstAkta = rpcResult.first_akta_no;
-const lastAkta = rpcResult.last_akta_no;
+      // 4. Ambil nomor hasil commit dari PostgreSQL
+      const firstRep = rpcResult.first_repertorium_no;
+      const lastRep = rpcResult.last_repertorium_no;
+      const firstAkta = rpcResult.first_akta_no;
+      const lastAkta = rpcResult.last_akta_no;
 
-// 5. Sinkronisasi mirror lokal
-// Kegagalan localStorage tidak boleh dianggap sebagai kegagalan commit,
-// karena transaksi PostgreSQL sudah berhasil.
-let mirrorWarning = '';
+      // 5. Sinkronisasi mirror lokal
+      // Kegagalan localStorage tidak boleh dianggap sebagai kegagalan commit,
+      // karena transaksi PostgreSQL sudah berhasil.
+      let mirrorWarning = '';
 
-try {
-  const existingDeeds = getStoredDeeds();
+      try {
+        const existingDeeds = getStoredDeeds();
 
-  saveStoredDeeds([
-    ...existingDeeds,
-    ...committedSupabaseDeeds
-  ]);
+        saveStoredDeeds([
+          ...existingDeeds,
+          ...committedSupabaseDeeds
+        ]);
 
-  saveStoredCounterRepertorium({
-    id: 1,
-    last_number: lastRep,
-    last_waktu_akta:
-      committedSupabaseDeeds[
-        committedSupabaseDeeds.length - 1
-      ].waktu_akta,
-    updated_at: now
-  });
-} catch (mirrorErr: any) {
-  console.error('Local mirror synchronization failed:', mirrorErr);
+        saveStoredCounterRepertorium({
+          id: 1,
+          last_number: lastRep,
+          last_waktu_akta:
+            committedSupabaseDeeds[
+              committedSupabaseDeeds.length - 1
+            ].waktu_akta,
+          updated_at: now
+        });
+      } catch (mirrorErr: any) {
+        console.error('Local mirror synchronization failed:', mirrorErr);
 
-  mirrorWarning =
-    ' Commit PostgreSQL berhasil, tetapi sinkronisasi data lokal gagal. Silakan muat ulang data dari Supabase.';
-}
+        mirrorWarning =
+          ' Commit PostgreSQL berhasil, tetapi sinkronisasi data lokal gagal. Silakan muat ulang data dari Supabase.';
+      }
 
-// 6. Hasil commit
-return {
-  success: true,
-  persistedTo: 'SUPABASE',
-  batch_id: batchLog.id,
-  batch_code: batchLog.batch_code,
-  committed_count: rpcResult.committed_count,
-  first_repertorium_no: firstRep,
-  last_repertorium_no: lastRep,
-  first_akta_no: firstAkta,
-  last_akta_no: lastAkta,
-  message:
-    `Batch ${batchLog.batch_code} BERHASIL DISIMPAN! ` +
-    `Terbit nomor akta No. ${firstAkta} s/d No. ${lastAkta} ` +
-    `dan repertorium R-${firstRep} s/d R-${lastRep}.` +
-    mirrorWarning
-};
+      // 6. Hasil commit
+      return {
+        success: true,
+        persistedTo: 'SUPABASE',
+        batch_id: batchLog.id,
+        batch_code: batchLog.batch_code,
+        committed_count: rpcResult.committed_count,
+        first_repertorium_no: firstRep,
+        last_repertorium_no: lastRep,
+        first_akta_no: firstAkta,
+        last_akta_no: lastAkta,
+        message: `Batch ${batchLog.batch_code} BERHASIL DISIMPAN! Terbit nomor akta No. ${firstAkta} s/d No. ${lastAkta} dan repertorium R-${firstRep} s/d R-${lastRep}.${mirrorWarning}`,
+        deeds: committedSupabaseDeeds
+      };
     } catch (err: any) {
       console.error('Error committing batch to Supabase:', err);
       return {
@@ -436,6 +433,8 @@ return {
       message: 'Komit batch diblokir: Supabase belum terhubung. Sebagai Single Source of Truth (SOT), nomor akta massal wajib dialokasikan langsung oleh PostgreSQL untuk mencegah nomor ganda/race condition. Sambungkan Supabase di menu Basis Data terlebih dahulu.'
     };
   }
+
+
 
   // === LOCAL TRANSACTION ENGINE FALLBACK ===
   const counterRep = getStoredCounterRepertorium();
@@ -508,10 +507,10 @@ return {
   const updatedLogs = logs.map((l) =>
     l.id === batchLog.id
       ? {
-          ...l,
-          status: 'COMMITTED' as const,
-          committed_at: new Date().toISOString()
-        }
+        ...l,
+        status: 'COMMITTED' as const,
+        committed_at: new Date().toISOString()
+      }
       : l
   );
   saveStoredBatchLogs(updatedLogs);
@@ -547,4 +546,37 @@ return {
     last_akta_no: lastAktaNo,
     message: `Batch ${batchLog.batch_code} berhasil dicatat di PENYIMPANAN LOKAL BROWSER (ACID Mirror). PERHATIAN: Data belum tersimpan ke Supabase karena kredensial Supabase belum terhubung.`
   };
+}
+
+/**
+ * Mengambil daftar akta yang tercatat pada batch tertentu langsung dari Supabase
+ * dengan fallback ke penyimpanan lokal jika offline.
+ */
+export async function fetchBatchCommittedDeeds(batchId: string): Promise<Akta[]> {
+  const client = getSupabaseClient();
+  if (client) {
+    try {
+      const { data, error } = await client
+        .from('akta')
+        .select('*')
+        .eq('batch_id', batchId)
+        .order('nomor_repertorium', { ascending: true });
+
+      if (!error && data && data.length > 0) {
+        return (data as any[]).map((d) => ({
+          ...d,
+          jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
+          waktu_akta: d.waktu_akta
+            ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
+            : `${d.tanggal_akta}T${d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'}`
+        })) as Akta[];
+      }
+    } catch (err) {
+      console.warn('Gagal fetchBatchCommittedDeeds dari Supabase:', err);
+    }
+  }
+
+  // Fallback ke penyimpanan lokal
+  const stored = getStoredDeeds();
+  return stored.filter((d) => d.batch_id === batchId);
 }

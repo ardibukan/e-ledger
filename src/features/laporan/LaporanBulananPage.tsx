@@ -242,8 +242,8 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
       {/* Title & Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
+          <div className="flex items-center gap-4 flex-wrap">
+            <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100">
               Laporan Bulanan
             </h2>
             <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full flex items-center gap-1 border ${isSupabaseActive
@@ -259,7 +259,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 justify-center flex-wrap">
           <Button
             size="sm"
             variant="outline"
@@ -268,7 +268,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
             icon={<RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />}
             title="Segarkan data dari database Supabase"
           >
-            Sinkronkan Data
+            Perbarui Data
           </Button>
           <Button
             size="sm"

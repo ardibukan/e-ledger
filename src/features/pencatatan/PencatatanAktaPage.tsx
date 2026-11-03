@@ -306,8 +306,8 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     <div className="space-y-6 max-w-6xl">
       {/* Page Title */}
       <div>
-        <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
-          Pencatatan Akta Satuan (E-LEDGER AKTA)
+        <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100">
+          Pencatatan Akta Satuan
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
           Formulir presisi keyboard-first dengan alokasi nomor akta dan nomor repertorium atomik R- (FR-01, FR-02).

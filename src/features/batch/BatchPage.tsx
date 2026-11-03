@@ -7,9 +7,10 @@ import {
   parseExcelOrCsv,
   downloadSampleExcelTemplate,
   parseFidusiaExcel,
-  downloadFidusiaExcelTemplate
+  downloadFidusiaExcelTemplate,
+  exportBatchDeedsToExcel
 } from '../../utils/excelParser';
-import { createBatchStaging, commitBatch } from '../../services/batchService';
+import { createBatchStaging, commitBatch, fetchBatchCommittedDeeds } from '../../services/batchService';
 import { getStoredCounterRepertorium } from '../../services/migrationService';
 import { AktaInput, BatchLog, BatchStagingRow, BatchCommitResult, BentukDokumen } from '../../types';
 import {
@@ -107,7 +108,7 @@ function autoClassify(nama: string): string {
  * Inline Indonesian Date Input (dd-mm-yyyy) with strict calendar validation & sanitization
  */
 const InlineDateIdInput: React.FC<{
-  value: string; // ISO yyyy-mm-dd
+  value: string;
   onChange: (iso: string) => void;
 }> = ({ value, onChange }) => {
   const [text, setText] = useState<string>(() => formatDateToId(value));
@@ -119,17 +120,13 @@ const InlineDateIdInput: React.FC<{
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let raw = e.target.value.replace(/[^\d-]/g, '');
-
-    // Auto insert hyphen when user types digits sequentially
     if (raw.length === 2 && !raw.includes('-')) {
       raw = `${raw}-`;
     } else if (raw.length === 5 && raw.split('-').length === 2) {
       raw = `${raw}-`;
     }
-
     setText(raw);
 
-    // If complete 10 chars (dd-mm-yyyy) or 8 continuous digits, sanitize & validate
     if (raw.length === 10 || /^\d{8}$/.test(raw.replace(/-/g, ''))) {
       const sanitized = sanitizeAndValidateDate(raw);
       if (sanitized.isValid) {
@@ -143,14 +140,13 @@ const InlineDateIdInput: React.FC<{
       setText(formatDateToId(value));
       return;
     }
-    // Strict sanitization: returns guaranteed valid day, month, and year
     const sanitized = sanitizeAndValidateDate(text);
     setText(sanitized.ddMmYyyy);
     onChange(sanitized.iso);
   };
 
   return (
-    <div className="flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 shadow-2xs focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/15">
+    <div className="flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 sm:px-2 shadow-2xs focus-within:border-sky-500 focus-within:ring-1 focus-within:ring-sky-500/15 w-full min-w-[105px] sm:min-w-[125px]">
       <input
         type="text"
         placeholder="dd-mm-yyyy"
@@ -158,8 +154,8 @@ const InlineDateIdInput: React.FC<{
         onChange={handleChange}
         onBlur={handleBlur}
         maxLength={10}
-        className="w-full font-mono text-xs text-slate-900 dark:text-slate-100 bg-transparent border-none outline-none focus:ring-0"
-        title="Format tanggal: dd-mm-yyyy (Otomatis divalidasi & disanitasi)"
+        className="w-full font-mono text-[11px] sm:text-xs text-slate-900 dark:text-slate-100 bg-transparent border-none outline-none focus:ring-0 p-0 text-center sm:text-left"
+        title="Format tanggal: dd-mm-yyyy"
       />
       <input
         ref={nativeRef}
@@ -188,7 +184,7 @@ const InlineDateIdInput: React.FC<{
             nativeRef.current?.click();
           }
         }}
-        className="text-slate-400 hover:text-sky-600 p-0.5 cursor-pointer shrink-0"
+        className="text-slate-400 hover:text-sky-600 p-0.5 cursor-pointer shrink-0 hidden sm:block"
         title="Pilih kalender"
       >
         <Calendar className="w-3.5 h-3.5" />
@@ -202,7 +198,7 @@ const InlineDateIdInput: React.FC<{
  * Fast, pure keyboard input with automatic colon formatting and sanitization (00:00 - 23:59)
  */
 const InlineTimeInput: React.FC<{
-  value: string; // "HH:mm"
+  value: string;
   onChange: (val: string) => void;
 }> = ({ value, onChange }) => {
   const [text, setText] = useState<string>(() => value || '09:00');
@@ -213,15 +209,11 @@ const InlineTimeInput: React.FC<{
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let raw = e.target.value.replace(/[^\d:.]/g, '');
-
-    // Auto insert colon after 2 digits if typing pure numbers
     if (raw.length === 2 && !raw.includes(':') && !raw.includes('.') && !e.target.value.endsWith(':') && !e.target.value.endsWith('.')) {
       raw = `${raw}:`;
     }
-
     setText(raw);
 
-    // If complete 5 chars (HH:mm or HH.mm), sanitize and update
     if (/^\d{2}[:.]\d{2}$/.test(raw)) {
       const sanitized = sanitizeTime(raw);
       onChange(sanitized.formatted);
@@ -235,8 +227,8 @@ const InlineTimeInput: React.FC<{
   };
 
   return (
-    <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 shadow-2xs focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/15">
-      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+    <div className="flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 sm:px-2 shadow-2xs focus-within:border-sky-500 focus-within:ring-1 focus-within:ring-sky-500/15 w-full min-w-[70px] sm:min-w-[90px]">
+      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:block" />
       <input
         type="text"
         placeholder="09:00"
@@ -244,10 +236,12 @@ const InlineTimeInput: React.FC<{
         onChange={handleChange}
         onBlur={handleBlur}
         maxLength={5}
-        className="w-full font-mono text-xs text-slate-900 dark:text-slate-100 bg-transparent border-none outline-none focus:ring-0"
-        title="Jam Akta (24 Jam WIB, format HH:mm)"
+        className="w-full font-mono text-[11px] sm:text-xs text-slate-900 dark:text-slate-100 bg-transparent border-none outline-none focus:ring-0 p-0 text-center"
+        title="Jam Akta (24 Jam WIB)"
       />
-      <span className="text-[10px] font-mono text-slate-400 font-semibold shrink-0 select-none">WIB</span>
+      <span className="text-[9px] sm:text-[10px] font-mono text-slate-400 font-semibold shrink-0 select-none">
+        WIB
+      </span>
     </div>
   );
 };
@@ -255,7 +249,7 @@ const InlineTimeInput: React.FC<{
 export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ onNavigateToRepertorium }) => {
   const { currentUser, activeRole } = useAuth();
   const [activeTab, setActiveTab] = useState<'upload' | 'inline'>('upload');
-  const [batchFormat, setBatchFormat] = useState<'standard' | 'fidusia'>('standard');
+  const [batchFormat, setBatchFormat] = useState<'standard' | 'fidusia'>('fidusia');
 
   // Staging state
   const [currentBatchLog, setCurrentBatchLog] = useState<BatchLog | null>(null);
@@ -282,10 +276,10 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
     {
       tanggal_akta: getTodayDateString(),
       jam_akta: '10:10',
-      nama_akta: 'Akta Jual Beli Tanah Pekarangan No. 5',
+      nama_akta: 'Jaminan Fidusia',
       jenis_akta: 'Peralihan Hak/Pertanahan',
       para_pihak: '1. Budi Darmawan\n2. Hj. Masitoh',
-      sifat_akta: 'Akta Jual Beli Tanah Pekarangan No. 5',
+      sifat_akta: 'Jaminan Fidusia',
       bentuk_dokumen: 'Minuta'
     }
   ]);
@@ -294,6 +288,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [commitResult, setCommitResult] = useState<BatchCommitResult | null>(null);
   const [lastCommittedTime, setLastCommittedTime] = useState<string | null>(null);
+  const [lastCommittedFilename, setLastCommittedFilename] = useState<string>('');
 
   const refreshLastTime = () => {
     const counter = getStoredCounterRepertorium();
@@ -400,16 +395,25 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
     if (!currentBatchLog || !stagingRows.length) return;
     setIsProcessing(true);
 
+    const logToCommit = currentBatchLog;
     const result = await commitBatch(currentBatchLog, stagingRows, currentUser.name, activeRole);
     setIsProcessing(false);
     setCommitResult(result);
 
     if (result.success) {
+      // Pastikan data akta lengkap dari database
+      if (!result.deeds || result.deeds.length === 0) {
+        const fetchedDeeds = await fetchBatchCommittedDeeds(result.batch_id);
+        result.deeds = fetchedDeeds;
+      }
+      setLastCommittedFilename(logToCommit.filename || 'Batch_Akta');
       setCurrentBatchLog(null);
       setStagingRows([]);
       setPreviewPage(1);
       refreshLastTime();
     }
+
+    setCommitResult(result);
   };
 
   const addInlineRow = () => {
@@ -456,12 +460,29 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   };
 
   return (
-    <div className="space-y-6 max-w-6xl">
+    // <div className="space-y-6 max-w-6xl">
+    <div className={`space-y-6 max-w-6xl p-6 rounded-3xl transition-colors duration-300 ${batchFormat === 'fidusia'
+      ? 'bg-emerald-50/40 dark:bg-emerald-950/10 border border-emerald-100/80 dark:border-emerald-900/30'
+      : 'bg-sky-50/40 dark:bg-sky-950/10 border border-sky-100/80 dark:border-sky-900/30'
+      }`}>
       {/* Title & Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100">
             Batch Upload &amp; Pencatatan Massal
+          </h2>
+
+          {/* Subtitle adaptif sesuai tab/format batch yang aktif */}
+          <h2 className="text-2xl font-medium mb-3 transition-colors flex items-center gap-1.5">
+            {batchFormat === 'fidusia' ? (
+              <span className="text-emerald-600 dark:text-emerald-400">
+                Jaminan Fidusia
+              </span>
+            ) : (
+              <span className="text-sky-600 dark:text-sky-400">
+                Akta Umum (Interval Minimal 10 Menit)
+              </span>
+            )}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Mekanisme batch 3 tahap dengan jaminan <strong>Atomic Commit (All-or-Nothing)</strong> dengan nomor repertorium R- (BR-08).
@@ -501,16 +522,6 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
             <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-medium">
               <button
                 type="button"
-                onClick={() => setBatchFormat('standard')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${batchFormat === 'standard'
-                  ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-2xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-              >
-                Akta Umum (Interval 10 Menit)
-              </button>
-              <button
-                type="button"
                 onClick={() => setBatchFormat('fidusia')}
                 className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${batchFormat === 'fidusia'
                   ? 'bg-emerald-600 text-white shadow-2xs font-semibold'
@@ -521,6 +532,16 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                 <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${batchFormat === 'fidusia' ? 'bg-emerald-500 text-white' : 'bg-emerald-100 text-emerald-800'}`}>
                   Baru
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBatchFormat('standard')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${batchFormat === 'standard'
+                  ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-2xs font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+              >
+                Akta Umum (Interval 10 Menit)
               </button>
             </div>
           </div>
@@ -610,8 +631,8 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
         <Modal
           isOpen={Boolean(commitResult)}
           onClose={() => setCommitResult(null)}
-          title={commitResult.success ? 'Commit Batch Berhasil!' : 'Batch Ditolak (All-or-Nothing)'}
-          maxWidth="lg"
+          title={commitResult.success ? 'Commit Batch Berhasil — Akta Tercatat di Database' : 'Batch Ditolak (All-or-Nothing)'}
+          maxWidth={commitResult.success ? '4xl' : 'lg'}
         >
           <div className="space-y-4">
             <div className={`p-4 rounded-xl border flex items-start gap-3.5 ${commitResult.success
@@ -627,10 +648,10 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                   <XCircle className="w-5 h-5" />
                 </div>
               )}
-              <div className="flex-1">
-                <div className="flex items-center justify-between gap-2">
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-bold text-sm">
-                    {commitResult.success ? 'Seluruh Akta Telah Masuk Ledger' : 'Pelanggaran Ditemukan'}
+                    {commitResult.success ? 'Seluruh Akta Telah Masuk Ledger Database' : 'Pelanggaran Ditemukan'}
                   </h4>
                   {commitResult.success && (
                     <span
@@ -650,32 +671,139 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
             </div>
 
             {commitResult.success && (
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
-                  <span className="text-[10px] uppercase font-bold text-slate-500">Rentang No. Akta</span>
-                  <p className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
-                    No. {commitResult.first_akta_no} s/d {commitResult.last_akta_no}
-                  </p>
+              <>
+                {/* Metrik Ringkasan Hasil Commit */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
+                    <span className="text-[10px] uppercase font-bold text-slate-500">Rentang No. Akta</span>
+                    <p className="text-base sm:text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                      No. {commitResult.first_akta_no} s/d {commitResult.last_akta_no}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
+                    <span className="text-[10px] uppercase font-bold text-slate-500">Rentang No. Repertorium</span>
+                    <p className="text-base sm:text-lg font-bold font-mono text-amber-600 dark:text-amber-400 mt-0.5">
+                      R-{commitResult.first_repertorium_no} s/d R-{commitResult.last_repertorium_no}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
+                    <span className="text-[10px] uppercase font-bold text-slate-500">Total Akta Dicatat</span>
+                    <p className="text-base sm:text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      {commitResult.deeds?.length || commitResult.committed_count} Akta.
+                    </p>
+                  </div>
                 </div>
-                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
-                  <span className="text-[10px] uppercase font-bold text-slate-500">Rentang No. Repertorium</span>
-                  <p className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    R-{commitResult.first_repertorium_no} s/d R-{commitResult.last_repertorium_no}
-                  </p>
+
+                {/* Header Tabel Preview & Tombol Unduh Excel */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+                  <div>
+                    <h5 className="font-bold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      Daftar Akta Tercatat Sesuai Database ({commitResult.deeds?.length || commitResult.committed_count} Akta)
+                    </h5>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Nomor akta dan nomor repertorium resmi dialokasikan berurutan secara atomik.
+                    </p>
+                  </div>
                 </div>
-              </div>
+
+                {/* Tabel Preview Akta yang Telah Dicatat di Database */}
+                <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs max-h-80 overflow-y-auto overflow-x-auto bg-white dark:bg-slate-900">
+                  <table className="w-full text-xs text-left min-w-[850px] border-collapse">
+                    <thead className="bg-slate-50/90 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold sticky top-0 z-10">
+                      <tr>
+                        <th className="p-3 w-12 text-center">No</th>
+                        <th className="p-3 w-28">No. Akta</th>
+                        <th className="p-3 w-32">No. Repertorium</th>
+                        <th className="p-3 w-40">Tanggal &amp; Waktu</th>
+                        <th className="p-3 min-w-[180px]">Nama Akta</th>
+                        <th className="p-3 min-w-[160px]">Sifat Akta</th>
+                        <th className="p-3 min-w-[240px]">Para Pihak</th>
+                        <th className="p-3 w-20 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {commitResult.deeds && commitResult.deeds.length > 0 ? (
+                        commitResult.deeds.map((deed, idx) => (
+                          <tr
+                            key={deed.id || idx}
+                            className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                          >
+                            <td className="p-3 text-center font-mono font-bold text-slate-400 align-top">
+                              #{idx + 1}
+                            </td>
+                            <td className="p-3 font-mono font-bold text-slate-900 dark:text-slate-100 align-top whitespace-nowrap">
+                              No. {deed.nomor_akta}
+                            </td>
+                            <td className="p-3 font-mono font-bold text-amber-600 dark:text-amber-400 align-top whitespace-nowrap">
+                              R-{deed.nomor_repertorium}
+                            </td>
+                            <td className="p-3 font-mono text-[11px] text-slate-700 dark:text-slate-300 align-top whitespace-nowrap">
+                              <div className="font-semibold text-slate-800 dark:text-slate-200">
+                                {formatDateToId(deed.tanggal_akta)}
+                              </div>
+                              <div className="text-slate-500 mt-0.5">
+                                {deed.jam_akta || '09:00'} WIB
+                              </div>
+                            </td>
+                            <td className="p-3 font-medium text-slate-900 dark:text-slate-100 align-top">
+                              {deed.nama_akta}
+                            </td>
+                            <td className="p-3 text-slate-700 dark:text-slate-300 font-medium align-top">
+                              {deed.sifat_akta || '—'}
+                            </td>
+                            <td className="p-3 text-slate-700 dark:text-slate-300 align-top">
+                              {renderPartiesVertical(deed.para_pihak)}
+                            </td>
+                            <td className="p-3 text-center align-top whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                <CheckCircle2 className="w-3 h-3" /> AKTIF
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={8} className="p-6 text-center text-slate-400 italic">
+                            Memuat daftar akta tersimpan...
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              {commitResult.success ? (
+                <button
+                  type="button"
+                  onClick={() => exportBatchDeedsToExcel(
+                    commitResult.batch_code,
+                    lastCommittedFilename || 'Batch',
+                    commitResult.deeds || []
+                  )}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
+                >
+                  <Download className="w-4 h-4" />
+                  Unduh Excel Daftar Akta Batch
+                </button>
+              ) : (
+                <div />
+              )}
+
+              <div className="flex items-center justify-end gap-2"></div>
               <Button size="sm" variant="outline" onClick={() => setCommitResult(null)}>
                 Tutup
               </Button>
               {commitResult.success && onNavigateToRepertorium && (
                 <Button size="sm" variant="gradient" onClick={onNavigateToRepertorium}>
-                  Buka Buku Repertorium
+                  Buka Daftar Akta
                 </Button>
               )}
             </div>
+
           </div>
         </Modal>
       )}
@@ -765,7 +893,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       {/* Tab 2: Inline Spreadsheet Grid */}
       {!currentBatchLog && activeTab === 'inline' && (
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs p-5 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Grid Entri Cepat Massal ({inlineRows.length} Akta)
@@ -774,7 +902,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                 Kategori terklasifikasi otomatis dari judul. Format jam 24 WIB.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               <Button size="sm" variant="outline" onClick={addInlineRow} icon={<Plus className="w-3.5 h-3.5" />}>
                 Tambah Baris
               </Button>
@@ -788,53 +916,59 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
                 <tr>
-                  <th className="p-2.5 w-10 text-center">#</th>
-                  <th className="p-2.5 w-44">Tanggal Akta (dd-mm-yyyy)</th>
-                  <th className="p-2.5 w-36">Jam Akta (24 Jam WIB)</th>
-                  <th className="p-2.5">Nama / Judul Akta</th>
-                  <th className="p-2.5 min-w-[280px]">Para Pihak</th>
-                  <th className="p-2.5 w-10"></th>
+                  <th className="p-2 w-8 sm:w-10 text-center">#</th>
+                  <th className="p-2 w-28 sm:w-36">Tanggal Akta</th>
+                  <th className="p-2 w-20 sm:w-28">Jam WIB</th>
+                  {/* Kolom Nama Akta & Para Pihak Diperkasus di HP */}
+                  <th className="p-2 min-w-[140px] sm:min-w-[200px]">Nama / Judul Akta</th>
+                  <th className="p-2 min-w-[160px] sm:min-w-[240px]">Para Pihak</th>
+                  <th className="p-2 w-8 sm:w-10"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {inlineRows.map((row, idx) => (
                   <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                    <td className="p-2.5 text-center font-mono text-slate-400 font-bold">{idx + 1}</td>
-                    <td className="p-1.5">
+                    <td className="p-1.5 sm:p-2.5 text-center font-mono text-slate-400 font-bold text-xs">{idx + 1}</td>
+                    <td className="p-1 sm:p-1.5">
                       <InlineDateIdInput
                         value={row.tanggal_akta}
                         onChange={(newVal) => updateInlineRow(idx, 'tanggal_akta', newVal)}
                       />
                     </td>
-                    <td className="p-1.5">
+                    <td className="p-1 sm:p-1.5">
                       <InlineTimeInput
                         value={row.jam_akta}
                         onChange={(newJam) => updateInlineRow(idx, 'jam_akta', newJam)}
                       />
                     </td>
-                    <td className="p-1.5">
+
+                    {/* Kolom Nama / Judul Akta */}
+                    <td className="p-1 sm:p-1.5">
                       <input
                         type="text"
-                        placeholder="Contoh: Akta Jual Beli Tanah..."
+                        placeholder="Nama Akta..."
                         value={row.nama_akta}
                         onChange={(e) => updateInlineRow(idx, 'nama_akta', e.target.value)}
-                        className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                        className="w-full px-1.5 py-1 sm:p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] sm:text-xs leading-tight focus:ring-1 focus:ring-sky-500"
                       />
                     </td>
-                    <td className="p-1.5">
+
+                    {/* Kolom Para Pihak */}
+                    <td className="p-1 sm:p-1.5">
                       <textarea
-                        rows={2}
-                        placeholder="1. Pihak Penjual&#10;2. Pihak Pembeli..."
+                        rows={3}
+                        placeholder="1. Pihak I&#10;2. Pihak II..."
                         value={row.para_pihak}
                         onChange={(e) => updateInlineRow(idx, 'para_pihak', e.target.value)}
-                        className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono leading-tight"
+                        className="w-full px-1.5 py-1 sm:p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] sm:text-xs font-mono leading-tight focus:rows-3 transition-all resize-y"
                       />
                     </td>
-                    <td className="p-1.5 text-center">
+
+                    <td className="p-1 sm:p-1.5 text-center">
                       <button
                         onClick={() => removeInlineRow(idx)}
                         disabled={inlineRows.length <= 1}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 disabled:opacity-30 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                        className="p-1 sm:p-1.5 text-slate-400 hover:text-rose-600 disabled:opacity-30 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                         title="Hapus baris"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -958,7 +1092,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                         <td className="p-3.5 text-slate-700 dark:text-slate-300 align-top">
                           {renderPartiesVertical(row.data.para_pihak)}
                         </td>
-                        <td className="p-3.5 align-top whitespace-normal">
+                        <td className="p-3.5 align-middle whitespace-normal">
                           {row.validation_status === 'VALID' ? (
                             <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 text-xs font-medium">
                               <Check className="w-3.5 h-3.5 shrink-0" />

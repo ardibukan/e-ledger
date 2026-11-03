@@ -45,7 +45,7 @@ let memoryIpDetails: IpDetails | null = (() => {
   return null;
 })();
 
-let isFetching = false;
+// let isFetching = false;
 let fetchPromise: Promise<string> | null = null;
 
 /**
@@ -98,7 +98,7 @@ export async function getClientIp(): Promise<string> {
   }
 
   fetchPromise = (async () => {
-    isFetching = true;
+    // isFetching = true;
     let detectedIp = '';
     let detectedDetails: IpDetails | null = null;
 
@@ -243,7 +243,7 @@ export async function getClientIp(): Promise<string> {
       }
     }
 
-    isFetching = false;
+    // isFetching = false;
     fetchPromise = null;
     return finalIp;
   })();

@@ -429,16 +429,9 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
       {/* 1. Header & Time Horizon Selector */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
         <div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>E-Ledger Rekapta</span>
-            <span aria-hidden="true">·</span>
-            <span>Kantor Notaris {NOTARY_OFFICE_CONFIG.fullName}</span>
-            <span aria-hidden="true">·</span>
-            <span>Standar UUJN & MPN</span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-display mt-1">
-            Analitik Eksekutif & Integritas E-Ledger
-          </h1>
+          <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 mt-1">
+            Analitik & Integritas E-Ledger
+          </h2>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-3xl leading-relaxed">
             Pemantauan holistik kepatuhan hukum buku daftar akta, kontinuitas nomor repertorium atomik, sebaran jam penandatanganan minuta, serta visualisasi portofolio akta.
           </p>
@@ -608,11 +601,10 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
       <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-700/60 overflow-x-auto">
         <button
           onClick={() => setActiveTab('overview')}
-          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'overview'
+          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'overview'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-          }`}
+            }`}
         >
           <BarChart3 className="w-3.5 h-3.5 text-sky-600" />
           <span>Ikhtisar Komprehensif</span>
@@ -620,11 +612,10 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
 
         <button
           onClick={() => setActiveTab('heatmap')}
-          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'heatmap'
+          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'heatmap'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-          }`}
+            }`}
         >
           <Flame className="w-3.5 h-3.5 text-amber-500" />
           <span>Matriks Beban Kerja (Heatmap)</span>
@@ -632,11 +623,10 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
 
         <button
           onClick={() => setActiveTab('growth')}
-          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'growth'
+          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'growth'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-          }`}
+            }`}
         >
           <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
           <span>Tren & Trajektori Kumulatif</span>
@@ -644,11 +634,10 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
 
         <button
           onClick={() => setActiveTab('portfolio')}
-          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'portfolio'
+          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'portfolio'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-          }`}
+            }`}
         >
           <Layers className="w-3.5 h-3.5 text-purple-500" />
           <span>Portofolio & Donut Kategori</span>
@@ -656,11 +645,10 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
 
         <button
           onClick={() => setActiveTab('classifier')}
-          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'classifier'
+          className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'classifier'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-          }`}
+            }`}
         >
           <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
           <span>Kamus & Klasifikasi Cerdas</span>
@@ -897,9 +885,8 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                         x={x + barWidth / 2}
                         y={202}
                         textAnchor="middle"
-                        className={`text-[11px] font-semibold ${
-                          hoveredMonth === m.month ? 'fill-sky-600 dark:fill-sky-400 font-bold' : 'fill-slate-500 dark:fill-slate-400'
-                        }`}
+                        className={`text-[11px] font-semibold ${hoveredMonth === m.month ? 'fill-sky-600 dark:fill-sky-400 font-bold' : 'fill-slate-500 dark:fill-slate-400'
+                          }`}
                       >
                         {m.label}
                       </text>
@@ -1055,7 +1042,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                     <span className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 tabular-nums">
                       {stats.totalCount}
                     </span>
-                    <span className="text-[11px] text-slate-500">Akta Hukum</span>
+                    <span className="text-[11px] text-slate-500">Akta Valid</span>
                   </>
                 )}
               </div>
@@ -1068,11 +1055,10 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                   key={cat.name}
                   onMouseEnter={() => setHoveredCategory(cat.name)}
                   onMouseLeave={() => setHoveredCategory(null)}
-                  className={`p-2 rounded-xl border transition-all cursor-pointer ${
-                    hoveredCategory === cat.name
+                  className={`p-2 rounded-xl border transition-all cursor-pointer ${hoveredCategory === cat.name
                       ? 'border-slate-400 dark:border-slate-600 bg-slate-50 dark:bg-slate-800'
                       : 'border-slate-100 dark:border-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cat.color.hex }} />
@@ -1113,11 +1099,10 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                   key={cat.name}
                   onMouseEnter={() => setHoveredCategory(cat.name)}
                   onMouseLeave={() => setHoveredCategory(null)}
-                  className={`p-3.5 rounded-xl border transition-all ${
-                    hoveredCategory === cat.name
+                  className={`p-3.5 rounded-xl border transition-all ${hoveredCategory === cat.name
                       ? 'border-slate-300 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 shadow-xs'
                       : 'border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-900'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
@@ -1194,13 +1179,12 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               {sequenceAudit.recentSequence.map(item => (
                 <div
                   key={item.id}
-                  className={`p-3 rounded-xl border text-center transition-all ${
-                    item.status === 'BATAL'
+                  className={`p-3 rounded-xl border text-center transition-all ${item.status === 'BATAL'
                       ? 'border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/30'
                       : item.is_khusus
-                      ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/30'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300'
-                  }`}
+                        ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/30'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300'
+                    }`}
                 >
                   <div className="text-[10px] uppercase font-bold text-slate-400">
                     No. Akta
