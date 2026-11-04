@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Scale,
   Eye,
   EyeOff,
   CheckCircle2,
@@ -62,6 +61,24 @@ const CAROUSEL_SLIDES = [
   }
 ];
 
+const shouldDisableVideo = (): boolean => {
+  if (typeof window === 'undefined') return true;
+
+  const nav = navigator as Navigator & {
+    deviceMemory?: number;
+  };
+
+  const lowMemory = nav.deviceMemory !== undefined && nav.deviceMemory <= 8;
+  const lowCPU = nav.hardwareConcurrency !== undefined &&
+    nav.hardwareConcurrency <= 2;
+
+  // const reducedMotion = window.matchMedia(
+  //   '(prefers-reduced-motion: reduce)'
+  // ).matches;
+
+  return lowMemory || lowCPU || false; // reducedMotion
+};
+
 export const AuthPages: React.FC<AuthPagesProps> = ({
   onAuthSuccess,
   onBackToApp,
@@ -92,6 +109,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  const [disableVideo, setDisableVideo] = useState(true);
+
+  useEffect(() => {
+    setDisableVideo(shouldDisableVideo());
+  }, []);
 
   // Email Verification Pending State (Setelah pendaftaran nyata Supabase)
   const [isVerificationPending, setIsVerificationPending] = useState(false);
@@ -138,6 +160,8 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
 
   // Handle Carousel Auto-Slide
   useEffect(() => {
+    if (disableVideo || CAROUSEL_SLIDES.length <= 1) return;
+
     const timer = setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % CAROUSEL_SLIDES.length);
     }, 6000);
@@ -396,20 +420,28 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
 
         {/* PANEL KIRI: Banner Video (Desktop Only) */}
         <div className="hidden lg:flex lg:w-[55%] h-full relative bg-slate-900 overflow-hidden flex-col justify-between p-12 z-0 select-none">
-          {CAROUSEL_SLIDES.map((slide, index) => (
-            <video
-              key={slide.id}
-              autoPlay
-              muted
-              loop
-              playsInline
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ease-in-out ${activeSlide === index ? 'opacity-40' : 'opacity-0'
-                }`}
-              src={slide.videoUrl}
+          {!disableVideo ? (
+            CAROUSEL_SLIDES.map((slide, index) => (
+              <video
+                key={slide.id}
+                autoPlay
+                muted
+                loop
+                playsInline
+                className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ease-in-out ${activeSlide === index ? 'opacity-40' : 'opacity-0'
+                  }`}
+                src={slide.videoUrl}
+              />
+            ))
+          ) : (
+            <img
+              src="/rekapta-logo.svg"
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover opacity-40"
             />
-          ))}
+          )}
 
-          <div className="absolute inset-0 z-10 pointer-events-none overflow-hidden">
+          < div className="absolute inset-0 z-10 pointer-events-none overflow-hidden">
             <div className="absolute top-[15%] right-[10%] p-4 bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl animate-glass-1 shadow-2xl shadow-sky-900/50">
               <ShieldCheck className="w-8 h-8 text-sky-300" />
             </div>
@@ -433,7 +465,8 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
           <div className="relative z-20 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center border border-white/20 shadow-lg">
-                <Scale className="w-6 h-6 text-white" />
+                {/* <Scale className="w-6 h-6 text-white" /> */}
+                <img src="/rekapta-logo.svg" alt="Logo Rekapta" className="w-8 h-8 brightness-0 invert" />
               </div>
               <div>
                 <span className="font-sans text-2xl font-bold text-white tracking-tight drop-shadow-md">
@@ -490,12 +523,12 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
         </div>
 
         {/* PANEL KANAN: Flexbox Layout Tegak (flex flex-col h-full) */}
-        <div className="w-full lg:w-[45%] h-full flex flex-col bg-white dark:bg-[#0A0A0A] relative z-10 overflow-hidden">
+        <div className="w-full lg:w-[45%] h-dvh lg:h-full flex flex-col bg-white dark:bg-[#0A0A0A] relative z-10 overflow-hidden">
 
           {/* Mobile Branding Header */}
           <div className="lg:hidden absolute top-4 left-6 z-30 flex items-center gap-2.5">
-            <div className="w-10 h-10 bg-slate-900 dark:bg-white rounded-xl flex items-center justify-center shadow-md shadow-slate-900/20">
-              <Scale className="w-5 h-5 text-white dark:text-slate-900" />
+            <div className="w-10 h-10 bg-slate-200/40  dark:bg-white/10 backdrop-blur-2xl border border-white/80 rounded-xl flex items-center justify-center shadow-[inset_0_1px_2px_rgba(255,255,255,0.9),0_3px_10px_rgba(15,23,42,0.08)]">              {/* <Scale className="w-5 h-5 text-white dark:text-slate-900" /> */}
+              <img src="/rekapta-logo.svg" alt="Logo Rekapta" className="w-8 h-8 dark:brightness-0 dark:invert" />
             </div>
 
             <div className="text-left">
@@ -1083,7 +1116,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
           </div>
 
         </div>
-      </div>
+      </div >
     </>
   );
 };

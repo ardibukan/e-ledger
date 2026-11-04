@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   LayoutDashboard,
   FilePlus2,
@@ -113,8 +113,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
         label: 'Analitik & Klasifikasi',
         icon: <BarChart3 className="w-4 h-4" />,
         visible: true
-      }
+      },
     ];
+
+  useEffect(() => {
+    if (!isOpenMobile) return;
+
+    const previousOverflow = document.body.style.overflow;
+    const previousTouchAction = document.body.style.touchAction;
+
+    document.body.style.overflow = 'hidden';
+    document.body.style.touchAction = 'none';
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.touchAction = previousTouchAction;
+    };
+  }, [isOpenMobile]);
 
   const renderNavGroup = (items: typeof coreNavItems, groupTitle: string) => (
     <div className="space-y-1">
@@ -133,8 +148,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onCloseMobile();
               }}
               className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-150 text-left cursor-pointer ${isActive
-                  ? 'bg-gradient-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                ? 'bg-gradient-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
                 }`}
             >
               <div className="flex items-center gap-3">
@@ -146,8 +161,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {item.badge ? (
                 <span
                   className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium ${isActive
-                      ? 'bg-sky-200/80 text-sky-900 dark:bg-sky-900/80 dark:text-sky-200'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                    ? 'bg-sky-200/80 text-sky-900 dark:bg-sky-900/80 dark:text-sky-200'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                     }`}
                 >
                   {item.badge}
@@ -162,10 +177,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   const content = (
-    <aside className="w-64 h-full bg-white dark:bg-slate-900/95 border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col justify-between select-none shadow-xs">
-      <div>
+    <aside className="w-64 h-full max-h-dvh bg-white dark:bg-slate-900/95 border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col overflow-hidden select-none shadow-xs">
+      <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+
         {/* Brand Bar */}
-        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center gap-3">
+        <div className="shrink-0 px-5 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl overflow-hidden bg-white/40 dark:bg-slate-900/40 backdrop-blur-xl border border-white/20 dark:border-white/10 flex items-center justify-center shadow-lg shadow-black/5">
             {/* <Scale className="w-5 h-5 text-sky-300 dark:text-white" /> */}
             <img src="/rekapta-logo.svg" alt="Logo" className="w-8 h-8 object-cover" />
@@ -186,14 +202,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Navigation Section */}
-        <div className="p-3 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-4">
           {renderNavGroup(coreNavItems, 'Modul Utama')}
           {renderNavGroup(secondaryNavItems, 'Sistem & Regulasi')}
         </div>
       </div>
 
       {/* User Profile Card & Legal Footer */}
-      <div className="p-3.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-2.5">
+      <div className="shrink-0 p-3.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-2.5">
         <button
           type="button"
           onClick={() => {
@@ -201,8 +217,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onCloseMobile();
           }}
           className={`w-full flex items-center gap-2.5 p-2 rounded-xl border shadow-2xs transition-all text-left cursor-pointer group ${currentNav === 'profile'
-              ? 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-500/50 ring-1 ring-blue-500/30'
-              : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800/80 border-slate-200/80 dark:border-slate-800'
+            ? 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-500/50 ring-1 ring-blue-500/30'
+            : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800/80 border-slate-200/80 dark:border-slate-800'
             }`}
           title="Buka Halaman Profil Saya & Pengaturan Akun"
         >
@@ -237,22 +253,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <>
       {/* Desktop view */}
-      <div className="hidden md:block h-screen sticky top-0 shrink-0">
+      <div className="hidden md:block h-dvh sticky top-0 shrink-0 overflow-hidden">
         {content}
       </div>
 
       {/* Mobile view Drawer */}
-      {isOpenMobile && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
-            onClick={onCloseMobile}
-          />
-          <div className="relative z-10 w-64 h-full bg-white dark:bg-slate-900 shadow-2xl">
-            {content}
-          </div>
+      <div
+        className={`fixed inset-0 z-50 md:hidden flex h-dvh overflow-hidden ${isOpenMobile
+          ? 'visible pointer-events-auto'
+          : 'invisible pointer-events-none'
+          }`}
+      >
+        {/* Background Overlay */}
+        <div
+          className={`fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity duration-300 ease-out ${isOpenMobile ? 'opacity-100' : 'opacity-0'
+            }`}
+          onClick={onCloseMobile}
+        />
+        {/* Sidebar Slide */}
+        <div
+          className={`relative z-10 w-64 h-full min-h-0 overflow-hidden bg-white dark:bg-slate-900 shadow-2xl transition-transform duration-300 ease-out ${isOpenMobile ? 'translate-x-0' : '-translate-x-full'
+            }`}
+        >
+          {content}
         </div>
-      )}
+      </div>
     </>
   );
 };
