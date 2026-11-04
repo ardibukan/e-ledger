@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { MonthlyReportMetadata, MonthlyReportRow } from '../types';
 import { numberToWords, spellDay } from './spellNumber';
-import { formatDateIndo } from './dateFormatter';
+import { formatDateIndo, parseDateIdToIso } from './dateFormatter';
 
 /**
  * Generates an executive, beautifully formatted Excel spreadsheet (.xlsx)
@@ -197,7 +197,11 @@ export async function generateStyledReportExcel(
   worksheet.addRow([]);
   currentRowIndex++;
 
-  const hariCetak = spellDay(metadata.periodeDate || metadata.tanggalCetak);
+  const isoWasiat = parseDateIdToIso(metadata.tanggalWasiat || '') || new Date().toISOString().substring(0, 10);
+  const tglWasiatIndo = formatDateIndo(isoWasiat);
+  const hariWasiat = spellDay(isoWasiat);
+  const jmlWasiat = metadata.jumlahWasiat ?? 0;
+  const teksJumlahWasiat = jmlWasiat === 0 ? '0 (Nihil)' : `${jmlWasiat} ( ${numberToWords(jmlWasiat)} )`;
 
   const rawAwal = rows.length > 0 ? rows[0].tanggal_akta : '-';
   const rawAkhir = rows.length > 0 ? rows[rows.length - 1].tanggal_akta : '-';
@@ -211,9 +215,9 @@ export async function generateStyledReportExcel(
   // --- Penambahan Kata Pengantar ---
   const startPrintRow = currentRowIndex; // 📌 Catat baris awal pencetakan (Kata Pengantar)
   const kataPengantarText =
-    `Pada hari ini, ${hariCetak}, ${metadata.tanggalCetak}, telah dikirim ke Kantor Pusat Daftar Wasiat ` +
+    `Pada hari ini, ${hariWasiat}, ${tglWasiatIndo}, telah dikirim ke Kantor Pusat Daftar Wasiat ` +
     `Departemen Kehakiman dan HAM RI di Jakarta,\n` +
-    `I (satu) buah daftar wasiat secara online tertanggal ${metadata.tanggalCetak}, 0 (Nihil) Akta Wasiat untuk bulan ${metadata.periodeBulanTahun},\n` +
+    `I (satu) buah daftar wasiat secara online tertanggal ${tglWasiatIndo}, ${teksJumlahWasiat} Akta Wasiat untuk bulan ${metadata.periodeBulanTahun},\n` +
     `sesuai dengan pasal 16 ayat 1 huruf I, UU No. 30/2004.\n` +
     `Mulai tanggal ${tanggalAwalAkta} s.d. ${tanggalAkhirAkta}, ` +
     `Jumlah akta yang dibuat / dikeluarkan ` +

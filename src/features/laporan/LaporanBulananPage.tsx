@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '../../components/ui/Button';
 import { generateOfficialReportPdf } from '../../services/exportService';
 import { exportReportToExcel } from '../../utils/excelParser';
+import { DateMaskInput } from '../../components/ui/DateMaskInput';
 import { formatDateIndo, formatPeriodeNama, parseDateIdToIso, BULAN_INDO, formatDateNumeric } from '../../utils/dateFormatter';
 import { formatParaPihakMultilist, formatSpelledPage, numberToWords, spellDay } from '../../utils/spellNumber';
 import { NOTARY_OFFICE_CONFIG } from '../../core/config/constants';
@@ -19,6 +20,9 @@ import {
   Database,
   ChevronLeft,
   ChevronRight,
+  Scroll,
+  Minus,
+  Plus,
 } from 'lucide-react';
 
 export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = ({ }) => {
@@ -28,6 +32,17 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
   const [selectedYear, setSelectedYear] = useState<string>('2026');
   const [selectedMonthNum, setSelectedMonthNum] = useState<number>(10);
   const selectedMonth = `${selectedYear}-${String(selectedMonthNum).padStart(2, '0')}`;
+
+  // Hitung tanggal terakhir pada bulan & tahun terpilih
+  const [yearNum, monthNum] = [parseInt(selectedYear, 10), selectedMonthNum];
+  const lastDayNum = new Date(yearNum, monthNum, 0).getDate(); // Menghasilkan tanggal 28/29/30/31
+  const lastDateIso = `${selectedMonth}-${String(lastDayNum).padStart(2, '0')}`;
+  const tanggalCetakTerakhir = formatDateIndo(lastDateIso);
+
+  // State for dynamic Wasiat reporting input
+  const todayFormatted = formatDateNumeric(new Date().toISOString().substring(0, 10));
+  const [tanggalWasiat, setTanggalWasiat] = useState<string>(todayFormatted);
+  const [jumlahWasiat, setJumlahWasiat] = useState<number>(0);
 
   const [allDeeds, setAllDeeds] = useState<UnifiedDeed[]>([]);
   const [deeds, setDeeds] = useState<UnifiedDeed[]>([]);
@@ -192,6 +207,12 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
   const firstAkta = deeds.length > 0 ? deeds[0].nomor_akta : 0;
   const lastAkta = deeds.length > 0 ? deeds[deeds.length - 1].nomor_akta : 0;
 
+  // Resolved dynamic values for narrative text
+  const isoTanggalWasiat = parseDateIdToIso(tanggalWasiat) || new Date().toISOString().substring(0, 10);
+  const formattedTanggalWasiatIndo = formatDateIndo(isoTanggalWasiat);
+  const spelledDayWasiat = spellDay(isoTanggalWasiat);
+  const formattedJumlahWasiatText = jumlahWasiat === 0 ? '0 (Nihil)' : `${jumlahWasiat} ( ${numberToWords(jumlahWasiat)} )`;
+
   const metadata: MonthlyReportMetadata = {
     periodeBulanTahun: formatPeriodeNama(selectedMonth),
     periodeDate: `${selectedMonth}-01`,
@@ -205,7 +226,9 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
     nomorAkhirRepertorium: lastRep,
     nomorAwalAkta: firstAkta,
     nomorAkhirAkta: lastAkta,
-    tanggalCetak: formatDateIndo(new Date().toISOString().substring(0, 10))
+    tanggalCetak: tanggalCetakTerakhir,
+    tanggalWasiat,
+    jumlahWasiat
   };
 
   const reportRows: MonthlyReportRow[] = deeds.map(d => ({
@@ -287,6 +310,98 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
           >
             Cetak PDF
           </Button>
+        </div>
+      </div>
+
+      {/* Input Panel untuk Daftar Wasiat */}
+      <div className="p-4 rounded-2xl border border-sky-200 dark:border-sky-900 bg-sky-50/50 dark:bg-sky-950/20 shadow-xs space-y-3">
+        <div className="flex items-center gap-2 text-sky-800 dark:text-sky-300 font-bold text-xs uppercase tracking-wider">
+          <Scroll className="w-4 h-4 text-sky-600" />
+          <span>Pengaturan Laporan Daftar Wasiat Online</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+          <DateMaskInput
+            label="Tanggal Pengiriman Wasiat"
+            value={tanggalWasiat}
+            onChange={(newVal) => setTanggalWasiat(newVal)}
+            required
+            helperText="Tanggal pelaporan ke Kantor Pusat Daftar Wasiat."
+          />
+
+          <div className="space-y-1.5">
+            {/* Label Header & Reset / Status Badge */}
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Jumlah Akta Wasiat
+              </label>
+              {jumlahWasiat > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setJumlahWasiat(0)}
+                  className="text-[10px] font-mono text-sky-600 dark:text-sky-400 hover:underline cursor-pointer bg-sky-50 dark:bg-sky-950/50 px-1.5 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60"
+                >
+                  Reset ke 0 (Nihil)
+                </button>
+              ) : (
+                <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800/60 px-1.5 py-0.5 rounded border border-slate-200/60 dark:border-slate-700/60">
+                  Nihil
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {/* Stepper Control (Tinggi diselaraskan h-[44px] dengan DateMaskInput) */}
+              <div className="inline-flex items-center h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setJumlahWasiat((prev) => Math.max(0, prev - 1))}
+                  disabled={jumlahWasiat <= 0}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent transition-colors cursor-pointer"
+                  title="Kurangi Jumlah Wasiat"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={jumlahWasiat}
+                  onChange={(e) => {
+                    const cleaned = e.target.value.replace(/\D/g, '');
+                    const val = parseInt(cleaned, 10);
+                    setJumlahWasiat(isNaN(val) ? 0 : val);
+                  }}
+                  className="w-10 text-center text-xs sm:text-sm font-bold font-mono bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setJumlahWasiat((prev) => prev + 1)}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Tambah Jumlah Wasiat"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Dynamic Status Badge (Tinggi h-[38px] sejajar dengan Stepper) */}
+              <span
+                className={`h-[38px] inline-flex items-center text-xs font-semibold px-3 rounded-xl border font-mono ${jumlahWasiat === 0
+                  ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                  : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  }`}
+              >
+                {jumlahWasiat === 0 ? '0 (Nihil)' : `${jumlahWasiat} Akta`}
+              </span>
+            </div>
+
+            {/* Helper Text (Diselaraskan ke text-[10px] text-slate-400) */}
+            <p className="text-[10px] text-slate-400 dark:text-slate-500">
+              Jumlah akta wasiat yang dibuat pada bulan {metadata.periodeBulanTahun}.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -494,7 +609,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
 
           <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 text-justify font-serif space-y-2">
             <p>
-              Pada hari ini, {spellDay(metadata.periodeDate || metadata.tanggalCetak)}, {metadata.tanggalCetak}, telah dikirim ke Kantor Pusat Daftar Wasiat Departemen Kehakiman dan HAM RI di Jakarta, I (satu) buah daftar wasiat secara online tertanggal {metadata.tanggalCetak}, 0 (Nihil) Akta Wasiat untuk bulan {metadata.periodeBulanTahun}, sesuai dengan pasal 16 ayat 1 huruf l, UU No. 30/2004.
+              Pada hari ini, {spelledDayWasiat}, {formattedTanggalWasiatIndo}, telah dikirim ke Kantor Pusat Daftar Wasiat Departemen Kehakiman dan HAM RI di Jakarta, I (satu) buah daftar wasiat secara online tertanggal {formattedTanggalWasiatIndo}, {formattedJumlahWasiatText} Akta Wasiat untuk bulan {metadata.periodeBulanTahun}, sesuai dengan pasal 16 ayat 1 huruf l, UU No. 30/2004.
             </p>
             <p>
               Mulai tanggal {deeds.length > 0 ? formatDateIndo(deeds[0].tanggal_akta) : '-'} s.d. {deeds.length > 0 ? formatDateIndo(deeds[deeds.length - 1].tanggal_akta) : '-'}, Jumlah akta yang dibuat / dikeluarkan tercatat {totalAkta} ( {numberToWords(totalAkta)} ) buah akta.

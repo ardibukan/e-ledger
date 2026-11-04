@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { MonthlyReportMetadata, MonthlyReportRow } from '../types';
 import { NOTARY_OFFICE_CONFIG } from '../core/config/constants';
 import { formatSpelledPage, spellDay, numberToWords } from '../utils/spellNumber';
+import { formatDateIndo, parseDateIdToIso } from '../utils/dateFormatter';
 
 export function generateOfficialReportPdf(metadata: MonthlyReportMetadata, rows: MonthlyReportRow[]): void {
   const doc = new jsPDF({
@@ -38,26 +39,33 @@ export function generateOfficialReportPdf(metadata: MonthlyReportMetadata, rows:
   doc.setFontSize(10);
   doc.text(`Bulan: ${metadata.periodeBulanTahun}`, pageWidth / 2, 41, { align: 'center' });
 
-  const hariCetak = spellDay(metadata.periodeDate || metadata.tanggalCetak);
-
   // Tanggal Awal & Akhir Akta Bulanan
-  const tanggalAwalAkta = rows.length > 0 ? rows[0].tanggal_akta : '-';
-  const tanggalAkhirAkta = rows.length > 0 ? rows[rows.length - 1].tanggal_akta : '-';
+  // const tanggalAwalAkta = rows.length > 0 ? rows[0].tanggal_akta : '-';
+  // const tanggalAkhirAkta = rows.length > 0 ? rows[rows.length - 1].tanggal_akta : '-';
+
+  const tanggalAwalAkta = formatDateIndo(rows[0]?.tanggal_akta);
+  const tanggalAkhirAkta = formatDateIndo(rows[rows.length - 1]?.tanggal_akta);
+
+  const isoWasiat = parseDateIdToIso(metadata.tanggalWasiat || '') || new Date().toISOString().substring(0, 10);
+  const tglWasiatIndo = formatDateIndo(isoWasiat);
+  const hariWasiat = spellDay(isoWasiat);
+  const jmlWasiat = metadata.jumlahWasiat ?? 0;
+  const teksJumlahWasiat = jmlWasiat === 0 ? '0 (Nihil)' : `${jmlWasiat} ( ${numberToWords(jmlWasiat)} )`;
 
   // Terbilang Total Akta
   const totalAktaTerbilang = numberToWords(metadata.totalAkta);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  const kataPengantarText = 
-    `Pada hari ini,  ${hariCetak}, ${metadata.tanggalCetak}, telah dikirim ke Kantor Pusat Daftar Wasiat ` +
+  const kataPengantarText =
+    `Pada hari ini,  ${hariWasiat}, ${tglWasiatIndo}, telah dikirim ke Kantor Pusat Daftar Wasiat ` +
     `Departemen Kehakiman dan HAM RI di Jakarta, I (satu) buah daftar wasiat ` +
-    `secara online tertanggal ${metadata.tanggalCetak}, 0 (Nihil) Akta Wasiat untuk bulan ${metadata.periodeBulanTahun}, ` +
+    `secara online tertanggal ${tglWasiatIndo}, ${teksJumlahWasiat} Akta Wasiat untuk bulan ${metadata.periodeBulanTahun}, ` +
     `sesuai dengan pasal 16 ayat 1 huruf I, UU No. 30/2004.\n` +
     `Mulai tanggal ${tanggalAwalAkta} s.d. ${tanggalAkhirAkta}, ` +
     `Jumlah akta yang dibuat / dikeluarkan ` +
     `tercatat ${metadata.totalAkta} ( ${totalAktaTerbilang} ) buah akta.`
-  
+
   const splitIntro = doc.splitTextToSize(kataPengantarText, pageWidth - (marginX * 2));
   doc.text(splitIntro, marginX, 48);
 
@@ -125,7 +133,7 @@ export function generateOfficialReportPdf(metadata: MonthlyReportMetadata, rows:
   // 4. TANDA TANGAN NOTARIS HANYA DI HALAMAN TERAKHIR (FR-12 & K-05)
   doc.setPage(totalPages);
   const finalY = (doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY + 12 : pageHeight - 60;
-  
+
   // If not enough room on the last page for signature block, add a new page
   if (finalY > pageHeight - 45) {
     doc.addPage();
@@ -147,7 +155,7 @@ function drawSignatureBlock(doc: jsPDF, pageWidth: number, y: number, metadata: 
   // Misal lebar area blok tanda tangan adalah 60mm dari margin kanan
   const blockWidth = 60;
   const marginX = 15;
-  
+
   // Titik tengah sumbu X khusus untuk blok tanda tangan
   const blockCenterX = pageWidth - marginX - (blockWidth / 2);
 

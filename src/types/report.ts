@@ -22,4 +22,6 @@ export interface MonthlyReportMetadata {
   nomorAwalAkta: number | string;
   nomorAkhirAkta: number | string;
   tanggalCetak: string;
+  tanggalWasiat?: string; // Format DD/MM/YYYY or YYYY-MM-DD
+  jumlahWasiat?: number;  // Count of Wasiat deeds (default: 0)
 }
