@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { formatParaPihakMultilist } from '../../utils/spellNumber';
 import { DateRangeFilterInput } from '../../components/ui/DateRangeFilter';
+import { extractFinanceFromParaPihak } from '../../utils/excelParser';
 
 export const RepertoriumPage: React.FC = () => {
   const { activeRole, currentUser } = useAuth();
@@ -156,6 +157,8 @@ export const RepertoriumPage: React.FC = () => {
   };
 
   const openEditModal = (akta: Akta) => {
+    if (akta.status === 'BATAL') return;
+
     setSelectedAktaForEdit(akta);
     setEditNamaAkta(akta.nama_akta);
     setEditJenisAkta(akta.jenis_akta);
@@ -335,7 +338,7 @@ export const RepertoriumPage: React.FC = () => {
       {/* Header & Subtitle */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-         <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-sky-600 dark:text-sky-400" />
             <span>Buku Notaris</span>
           </h2>
@@ -414,22 +417,22 @@ export const RepertoriumPage: React.FC = () => {
             />
           </div>
         </div>
-  
+
         {/* Date range filters */}
         <div className="flex flex-wrap items-center gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs">
-        {/* Date Range Filter: Rentang Tanggal */}
-        <div className="w-72">
-          <DateRangeFilterInput
-            startDate={startDate}
-            endDate={endDate}
-            placeholder="Pilih Rentang Tanggal Filter"
-            onChange={({ startDate: newStart, endDate: newEnd }) => {
-              setStartDate(newStart);
-              setEndDate(newEnd);
-              setPage(1);
-            }}
-          />
-        </div>
+          {/* Date Range Filter: Rentang Tanggal */}
+          <div className="w-72">
+            <DateRangeFilterInput
+              startDate={startDate}
+              endDate={endDate}
+              placeholder="Pilih Rentang Tanggal Filter"
+              onChange={({ startDate: newStart, endDate: newEnd }) => {
+                setStartDate(newStart);
+                setEndDate(newEnd);
+                setPage(1);
+              }}
+            />
+          </div>
           {(searchQuery || statusFilter !== 'ALL' || categoryFilter !== 'ALL' || startDate || endDate) && (
             <button
               onClick={() => {
@@ -461,10 +464,10 @@ export const RepertoriumPage: React.FC = () => {
           <table className="w-full text-center text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
               <tr>
-                <th className="py-3 px-4 min-w-[120px] text-center">No. Akta</th>
+                <th className="py-3 px-4 min-20 text-center">No. Akta</th>
                 <th className="py-3 px-4 w-36 text-center">Tanggal dan Waktu</th>
                 <th className="py-3 px-4 text-center">Judul Akta</th>
-                <th className="py-3 px-4 min-w-[200px] text-left">Para Pihak</th>
+                <th className="py-3 px-4 min-w-[200px]">Para Pihak</th>
                 <th className="py-3 px-4 w-24 text-center">Bentuk</th>
                 <th className="py-3 px-4 w-24 text-center">Status</th>
                 <th className="py-3 px-4 w-32 text-center">Aksi</th>
@@ -514,26 +517,43 @@ export const RepertoriumPage: React.FC = () => {
                       </td>
 
                       {/* Kolom 3: Judul Akta */}
-                      <td className="py-3.5 px-4 text-center">
-                        <div className={`font-semibold ${isBatal ? 'line-through text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}>
-                          {akta.nama_akta}
-                        </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5 flex items-center justify-center gap-1.5 flex-wrap">
-                          <span className="font-medium text-slate-500 dark:text-slate-400">{akta.jenis_akta}</span>
+                      <td className="py-3.5 px-2 text-center">
+                        <div className="flex flex-col items-center justify-center gap-0.5">
+                          {/* Baris 1: Nama / Judul Akta */}
+                          <div className={`font-semibold ${isBatal ? 'line-through text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                            {akta.nama_akta}
+                          </div>
+
+                          {/* Baris 2: Finance Label (Khusus jika ada) */}
+                          {(() => {
+                            const financeLabel = extractFinanceFromParaPihak(akta.para_pihak);
+                            if (!financeLabel) return null;
+                            return (
+                              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                {financeLabel}
+                              </span>
+                            );
+                          })()}
+
+                          {/* Baris 3: Jenis Akta */}
+                          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            {akta.jenis_akta}
+                          </span>
+
+                          {/* Baris 4: Sifat Akta (Jika ada dan berbeda dari nama akta) */}
                           {akta.sifat_akta && akta.sifat_akta !== akta.nama_akta && (
-                            <>
-                              <span className="text-slate-300 dark:text-slate-600">·</span>
-                              <span className="italic text-slate-400">{akta.sifat_akta}</span>
-                            </>
+                            <span className="text-[11px] italic text-slate-400">
+                              {akta.sifat_akta}
+                            </span>
                           )}
                         </div>
                       </td>
 
                       {/* Kolom 4: Para Pihak */}
                       <td className="py-3.5 px-4 max-w-xs text-slate-600 dark:text-slate-300 whitespace-pre-line text-[11px] leading-relaxed text-left">
-                        <div className="line-clamp-2 hover:line-clamp-none transition-all">
-                          {formatParaPihakMultilist(akta.para_pihak)}
-                        </div>
+                        {/* <div className="line-clamp-2 hover:line-clamp-none transition-all"> */}
+                        {formatParaPihakMultilist(akta.para_pihak)}
+                        {/* </div> */}
                       </td>
 
                       {/* Kolom 5: Bentuk */}
@@ -572,8 +592,13 @@ export const RepertoriumPage: React.FC = () => {
                           {activeRole !== 'ADMIN' && (
                             <button
                               onClick={() => openEditModal(akta)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors cursor-pointer"
-                              title="Edit Data Akta (Koreksi)"
+                              disabled={akta.status === 'BATAL'}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-slate-400"
+                              title={
+                                akta.status === 'BATAL'
+                                  ? "Akta yang sudah dibatalkan tidak dapat dikoreksi/diedit"
+                                  : "Edit Data Akta (Koreksi)"
+                              }
                             >
                               <Edit3 className="w-4 h-4" />
                             </button>

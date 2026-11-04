@@ -69,30 +69,11 @@ export function saveAuditLog(
             localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(currentNow));
           }
         }
-
-        if (client) {
-          const cleanDbIp = finalIp.replace(/\s*\(.*\)$/, '').trim();
-          const { error } = await client.from('audit_logs').insert({
-            id: logId,
-            actor_name: actorName,
-            actor_role: actorRole,
-            action,
-            table_name: tableName,
-            record_id: recordId.includes('-') && recordId.length === 36 ? recordId : generateUUID(),
-            record_identifier: recordIdentifier,
-            before_state: beforeState,
-            after_state: afterState,
-            ip_address: cleanDbIp,
-            created_at: newLog.created_at
-          });
-          if (error) {
-            console.warn('Gagal mencatat audit log ke Supabase:', error.message);
-          }}
-        } catch (err: any) {
-          console.warn('Audit log Supabase exception:', err);
-        }
-      }) ();
-    }
+      } catch (err: any) {
+        console.warn('Audit log Supabase exception:', err);
+      }
+    }) ();
+  }
 
   return newLog;
   }

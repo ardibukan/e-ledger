@@ -71,6 +71,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   const {
     login,
     register,
+    closeAuthPage,
     isAuthenticated,
     currentUser,
     resendConfirmEmail,
@@ -191,24 +192,29 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-
     try {
       const res = await login(identifier, password);
       if (!res.success) {
-        setErrorMessage(res.error || 'Autentikasi ditolak. Verifikasi kembali email dan kata sandi Anda.');
+        setErrorMessage(res.error || 'Autentikasi ditolak.');
       } else {
-        setSuccessMessage('Autentikasi berhasil diverifikasi. Mengalihkan ke dashboard...');
-        setTimeout(() => {
-          if (onAuthSuccess) onAuthSuccess();
-        }, 300);
+        closeAuthPage(); // <--- Paksa tutup AuthPages di state context
+        if (onAuthSuccess) onAuthSuccess();
       }
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Autentikasi ditolak. Verifikasi kembali email dan kata sandi Anda.');
+      setErrorMessage(err?.message || 'Autentikasi ditolak.');
     } finally {
       setLoading(false);
     }
+  };
+
+  // Helper pembersih input registrasi
+  const resetRegisterFormInputs = () => {
+    setUsername('');
+    setFullName('');
+    setIdentifier('');
+    setPassword('');
+    setConfirmPassword('');
+    setRole('STAF_INPUT');
   };
 
   const handleSignUp = async (e: React.FormEvent) => {
@@ -234,9 +240,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
         // Mode konfirmasi email aktif di Supabase: Jangan lakukan fake bypass! Tampilkan instruksi verifikasi nyata.
         setIsVerificationPending(true);
         setPendingEmail(identifier.trim());
+        resetRegisterFormInputs();
         setSuccessMessage(null);
       } else {
         setSuccessMessage('Akun berhasil didaftarkan dan terhubung ke profil pengguna. Menginisialisasi sesi...');
+        resetRegisterFormInputs();
         setTimeout(() => {
           if (onAuthSuccess) onAuthSuccess();
         }, 400);
@@ -516,7 +524,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                   <span>Ke Dashboard</span>
                 </button>
               )}
-              {isAuthenticated && (
+              {isAuthenticated && currentUser && (
                 <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800">
                   <UserCheck className="w-3 h-3" />
                   <span>Aktif: {currentUser.name}</span>
@@ -871,8 +879,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                               type="text"
                               required
                               value={username}
-                              onChange={(e) => setUsername(e.target.value)}
-                              placeholder="staf_ardi"
+                              onChange={(e) => {
+                                const sanitized = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '');
+                                setUsername(sanitized);
+                              }}
+                              placeholder="staf_notaris"
                               className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#111] border border-slate-200 dark:border-slate-800 rounded-xl text-xs sm:text-sm focus:bg-white dark:focus:bg-[#111] focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs placeholder-slate-400"
                             />
                           </div>

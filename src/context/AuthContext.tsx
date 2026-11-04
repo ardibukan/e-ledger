@@ -147,6 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setActualRole(profileWithIp.role);
         setActiveRole(profileWithIp.role);
         setIsAuthenticated(true);
+        setIsAuthPageOpen(false);
         localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(profileWithIp));
       } else if (event === 'SIGNED_OUT') {
         const fallback = PRESET_DEMO_USERS.STAF_INPUT;

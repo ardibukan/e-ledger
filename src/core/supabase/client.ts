@@ -238,6 +238,16 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
       }
     }
 
+    // Jika BELUM LOGIN, lewati kueri tabel RLS untuk mencegah 401 di browser console
+    if (!sessionToken) {
+      const latencyMs = Date.now() - startTime;
+      return {
+        success: true,
+        latencyMs,
+        message: 'Koneksi ke host Supabase aktif (Sesi anonim / Belum login).'
+      };
+    }
+
     const testHeaders: Record<string, string> = {};
     if (sessionToken) {
       testHeaders['Authorization'] = `Bearer ${sessionToken}`;

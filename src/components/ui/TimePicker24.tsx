@@ -122,7 +122,7 @@ export function TimePicker24({
   return (
     <div className="space-y-1.5" ref={containerRef}>
       {label && (
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between h5">
           <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
             {label} {required && <span className="text-rose-500">*</span>}
           </label>
@@ -137,7 +137,7 @@ export function TimePicker24({
         <div
           className={`flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs transition-all focus-within:border-sky-500 focus-within:ring-3 focus-within:ring-sky-500/15 ${
             disabled ? 'opacity-50 cursor-not-allowed bg-slate-100 dark:bg-slate-800' : ''
-          } ${compact ? 'px-2 py-1' : 'px-3 py-1.5'}`}
+          } ${compact ? 'px-2 py-1' : 'px-3 py-1.5 sm:py-2'}`}
         >
           {/* Clock Icon */}
           <Clock className={`text-slate-400 shrink-0 mr-2 ${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'}`} />
@@ -157,7 +157,7 @@ export function TimePicker24({
             aria-label="Input manual jam akta (HH:mm)"
             title="Ketik manual jam (contoh: 16:45, 09:30)"
             className={`w-full font-mono font-semibold text-slate-900 dark:text-slate-100 bg-transparent border-none outline-none focus:ring-0 placeholder:text-slate-400 ${
-              compact ? 'text-xs py-0.5' : 'text-xs sm:text-sm py-1'
+              compact ? 'text-xs py-0.5' : 'text-xs sm:text-sm 1'
             }`}
           />
 

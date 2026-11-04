@@ -11,7 +11,8 @@ import {
   LogOut,
   User,
   ShieldCheck,
-  ChevronDown
+  ChevronDown,
+  LogIn
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -24,7 +25,6 @@ interface TopbarProps {
   onOpenTestModal: () => void;
   onOpenSqlModal: () => void;
   onNavigateToProfile?: () => void;
-
 }
 
 export const Topbar: React.FC<TopbarProps> = ({
@@ -42,6 +42,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     switchRole,
     logout,
     openAuthPage,
+    isAuthenticated
   } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { status, openConfigModal } = useSupabaseConfig();
@@ -79,8 +80,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   const formattedTime = currentDateTime.toLocaleTimeString('id-ID', {
     hour: '2-digit',
-    minute: '2-digit',
-    // second: '2-digit'
+    minute: '2-digit'
   });
 
   const roleLabels: Record<UserRole, { label: string; badge: string; desc: string }> = {
@@ -126,19 +126,15 @@ export const Topbar: React.FC<TopbarProps> = ({
           <h1 className="text-sm md:text-base font-bold text-slate-900 dark:text-slate-100 font-display flex items-center gap-2 tracking-tight truncate">
             <span>{pageTitle}</span>
           </h1>
-          {/* <p className="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
-            Kantor Notaris &amp; PPAT Lia Amalia, S.H. · Kota Cirebon
-          </p> */}
         </div>
       </div>
 
-
       {/* Zona 3: Actions & Role Guards */}
       <div className="flex items-center gap-2 shrink-0">
-        {/* FITUR KHUSUS ADMIN (Hanya muncul jika login sebagai ADMIN berdasarkan verifikasi UUID di user_profiles) */}
-        {isAdmin && (
+        {/* FITUR KHUSUS ADMIN (Hanya muncul jika login & role ADMIN) */}
+        {isAuthenticated && isAdmin && (
           <>
-            {/* Segmented Role Switcher: Hanya aktif pada sesi login role admin */}
+            {/* Segmented Role Switcher */}
             <div className="hidden lg:flex items-center bg-slate-100/90 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/60 shadow-2xs text-xs">
               {(['STAF_INPUT', 'NOTARIS', 'ADMIN'] as UserRole[]).map(role => {
                 const isSelected = activeRole === role;
@@ -166,7 +162,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               })}
             </div>
 
-            {/* Supabase Connection Status Pill (Hanya untuk uji koneksi, tanpa inputan URL/token manual) */}
+            {/* Supabase Connection Status Pill */}
             <button
               onClick={openConfigModal}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all duration-150 cursor-pointer shadow-2xs ${status === 'connected'
@@ -185,7 +181,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               />
             </button>
 
-            {/* SQL Script Viewer (Admin Only) */}
+            {/* SQL Script Viewer */}
             <button
               onClick={onOpenSqlModal}
               className="p-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border border-transparent hover:border-slate-200 dark:hover:border-slate-700 cursor-pointer"
@@ -195,7 +191,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               <FileCode2 className="w-4 h-4" />
             </button>
 
-            {/* Uji Konkuren Trigger (Admin Only) */}
+            {/* Uji Konkuren Trigger */}
             <button
               onClick={onOpenTestModal}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-sky-50 to-indigo-50 dark:from-sky-950/50 dark:to-indigo-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/80 hover:from-sky-100 hover:to-indigo-100 dark:hover:from-sky-900/60 dark:hover:to-indigo-900/60 transition-all cursor-pointer shadow-2xs"
@@ -207,114 +203,131 @@ export const Topbar: React.FC<TopbarProps> = ({
           </>
         )}
 
-        {/* Salam: Selamat Datang [Full Name] untuk seluruh role */}
-        <div className="hidden sm:flex flex-col text-right pl-1">
-          <span className="text-[10px] text-slate-400 dark:text-slate-500 leading-none">Selamat Datang,</span>
-          <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-36 leading-tight mt-0.5">
-            {currentUser.name}
-          </span>
-        </div>
-
-        {/* Avatar Profile & Dropdown Sesi (Login/Logout) */}
-        <div className="relative" ref={profileMenuRef}>
-          <button
-            onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-            className="flex items-center gap-1.5 p-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shadow-2xs transition-all"
-            title={`Akun Pengguna: ${currentUser.name}`}
-            aria-label="Profil Pengguna"
-          >
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-2xs">
-              {currentUser.avatarUrl ? (
-                <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
-              ) : (
-                currentUser.name.charAt(0).toUpperCase()
-              )}
+        {/* Tampilan Pengguna: Terpisah Antara Sesi Aktif vs Anonim/Belum Login */}
+        {currentUser ? (
+          <>
+            {/* Salam Pengguna */}
+            <div className="hidden sm:flex flex-col text-right pl-1">
+              <span className="text-[10px] text-slate-400 dark:text-slate-500 leading-none">Selamat Datang,</span>
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-36 leading-tight mt-0.5">
+                {currentUser.name}
+              </span>
             </div>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400 mr-1" />
-          </button>
 
-          {/* Profile Popover / Dropdown Menu */}
-          {isProfileMenuOpen && (
-            <div className="absolute right-0 mt-2 w-64 p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-800 z-50 text-xs animate-in fade-in slide-in-from-top-2 duration-150">
-              <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-xs overflow-hidden">
+            {/* Avatar Profile & Dropdown Sesi */}
+            <div className="relative" ref={profileMenuRef}>
+              <button
+                onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
+                className="flex items-center gap-1.5 p-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shadow-2xs transition-all"
+                title={`Akun Pengguna: ${currentUser.name}`}
+                aria-label="Profil Pengguna"
+              >
+                <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-2xs overflow-hidden">
                   {currentUser.avatarUrl ? (
                     <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
                   ) : (
-                    currentUser.name.charAt(0).toUpperCase()
+                    currentUser.name?.charAt(0).toUpperCase() || 'U'
                   )}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold text-slate-900 dark:text-slate-100 truncate">
-                    {currentUser.name}
-                  </p>
-                  <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
-                    {currentUser.email || (currentUser.username ? `@${currentUser.username}` : '')}
-                  </p>
-                  <div className="flex items-center gap-1 mt-1">
-                    <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200/50 dark:border-sky-800/50">
-                      Role Server: {actualRole}
-                    </span>
-                    {isAdmin && activeRole !== actualRole && (
-                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
-                        View: {activeRole}
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 mr-1" />
+              </button>
+
+              {/* Profile Popover / Dropdown Menu */}
+              {isProfileMenuOpen && (
+                <div className="absolute right-0 mt-2 w-64 p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-800 z-50 text-xs animate-in fade-in slide-in-from-top-2 duration-150">
+                  <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-xs overflow-hidden">
+                      {currentUser.avatarUrl ? (
+                        <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
+                      ) : (
+                        currentUser.name?.charAt(0).toUpperCase() || 'U'
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {currentUser.name}
+                      </p>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+                        {currentUser.email || (currentUser.username ? `@${currentUser.username}` : '')}
+                      </p>
+                      <div className="flex items-center gap-1 mt-1">
+                        <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200/50 dark:border-sky-800/50">
+                          Role Server: {actualRole}
+                        </span>
+                        {isAdmin && activeRole !== actualRole && (
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
+                            View: {activeRole}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Detail UUID Supabase Auth */}
+                  <div className="py-2.5 space-y-1 text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <span>UUID Auth:</span>
+                      <span className="font-mono text-[10px] text-slate-700 dark:text-slate-300 truncate max-w-32" title={currentUser.id}>
+                        {currentUser.id && currentUser.id.length > 16
+                          ? `${currentUser.id.slice(0, 8)}...${currentUser.id.slice(-6)}`
+                          : currentUser.id || '-'}
                       </span>
-                    )}
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Status Sesi:</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
+                        <ShieldCheck className="w-3 h-3" /> Terverifikasi
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Actions: Profile Saya & Logout */}
+                  <div className="pt-2 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsProfileMenuOpen(false);
+                        if (onNavigateToProfile) {
+                          onNavigateToProfile();
+                        } else {
+                          openAuthPage();
+                        }
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold transition-colors text-left cursor-pointer"
+                    >
+                      <User className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                      <span>Profile Saya</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setIsProfileMenuOpen(false);
+                        await logout();
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium transition-colors text-left cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Keluar (Logout)</span>
+                    </button>
                   </div>
                 </div>
-              </div>
-
-              {/* Detail UUID Supabase Auth */}
-              <div className="py-2.5 space-y-1 text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between">
-                  <span>UUID Auth:</span>
-                  <span className="font-mono text-[10px] text-slate-700 dark:text-slate-300 truncate max-w-32" title={currentUser.id}>
-                    {currentUser.id.length > 16 ? `${currentUser.id.slice(0, 8)}...${currentUser.id.slice(-6)}` : currentUser.id}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Status Sesi:</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3" /> Terverifikasi
-                  </span>
-                </div>
-              </div>
-
-              {/* Actions: Profile Saya & Logout */}
-              <div className="pt-2 space-y-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsProfileMenuOpen(false);
-                    if (onNavigateToProfile) {
-                      onNavigateToProfile();
-                    } else {
-                      openAuthPage();
-                    }
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold transition-colors text-left cursor-pointer"
-                >
-                  <User className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                  <span>Profile Saya</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setIsProfileMenuOpen(false);
-                    await logout();
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium transition-colors text-left cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Keluar (Logout)</span>
-                </button>
-              </div>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        ) : (
+          /* Tombol Masuk/Login jika pengguna belum terautentikasi (currentUser === null) */
+          <button
+            type="button"
+            onClick={openAuthPage}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-all cursor-pointer shadow-md shadow-blue-600/20"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Masuk</span>
+          </button>
+        )}
 
-        {/* Tema Toggle (Light/Dark Mode) untuk semua role */}
+        {/* Tema Toggle (Light/Dark Mode) */}
         <button
           onClick={toggleTheme}
           className="p-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border border-transparent hover:border-slate-200 dark:hover:border-slate-700 cursor-pointer"

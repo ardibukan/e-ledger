@@ -74,6 +74,18 @@ export async function recordAktaKhusus(
     return { success: false, error: 'Para pihak wajib diisi.' };
   }
 
+  // Pre-check duplikasi pada cache mirror lokal sebelum akses database
+  const existing = getStoredAnomalyDeeds();
+  const duplicateIndex = existing.findIndex(
+    (e) => e.nomor_repertorium.toLowerCase() === cleanNomorRep.toLowerCase()
+  );
+  if (duplicateIndex !== -1) {
+    return {
+      success: false,
+      error: `Nomor Repertorium "${cleanNomorRep}" sudah terdaftar pada daftar akta khusus.`
+    };
+  }
+
   const dateCheck = sanitizeAndValidateDate(input.tanggal_akta);
   if (!dateCheck.isValid) {
     return { success: false, error: `Tanggal tidak valid: ${dateCheck.error || 'gunakan format dd-mm-yyyy'}` };
@@ -84,11 +96,16 @@ export async function recordAktaKhusus(
     return { success: false, error: `Format jam tidak valid: ${timeCheck.error || 'gunakan format 24 jam (HH:mm / HH.mm)'}` };
   }
 
-  const validDateIso = dateCheck.iso;
+  const validDateIso = dateCheck.iso; // Format ISO: "2026-11-04"
   const validTimeFormatted = timeCheck.formatted;
   const fullJam = validTimeFormatted.length === 5 ? `${validTimeFormatted}:00` : validTimeFormatted;
-  const waktuAktaIso = `${validDateIso}T${validTimeFormatted}:00`;
-  const periode = getPeriodeMonth(validDateIso) + '-01';
+  const waktuAktaIso = `${validDateIso}T${fullJam}`;
+
+  // FIX: Ambil YYYY-MM dari ISO date string langsung tanpa append ganda
+  const periodeMonth = getPeriodeMonth(validDateIso); // Mengembalikan "2026-11"
+  const periode = periodeMonth.endsWith('-01')
+    ? periodeMonth
+    : `${periodeMonth.slice(0, 7)}-01`; // Dipastikan menjadi "2026-11-01"
 
   const newAnomaly: AktaKhusus = {
     id: generateUUID(),
@@ -113,50 +130,50 @@ export async function recordAktaKhusus(
     is_khusus: true
   };
 
-  // 1. Simpan ke Supabase jika terhubung (tabel terpisah: akta_khusus)
   const client = getSupabaseClient();
-  if (client) {
-    try {
-      const { error: dbError } = await client.from('akta_khusus').insert({
-        id: newAnomaly.id,
-        nomor_akta: newAnomaly.nomor_akta,
-        periode: newAnomaly.periode,
-        nomor_repertorium: newAnomaly.nomor_repertorium,
-        tanggal_akta: newAnomaly.tanggal_akta,
-        jam_akta: fullJam,
-        waktu_akta: newAnomaly.waktu_akta,
-        nama_akta: newAnomaly.nama_akta,
-        jenis_akta: newAnomaly.jenis_akta,
-        para_pihak: newAnomaly.para_pihak,
-        sifat_akta: newAnomaly.sifat_akta,
-        bentuk_dokumen: newAnomaly.bentuk_dokumen,
-        status: newAnomaly.status,
-        alasan_khusus: newAnomaly.alasan_khusus,
-        created_by_name: actorName,
-        created_at: newAnomaly.created_at,
-        committed_at: newAnomaly.committed_at,
-        updated_at: newAnomaly.updated_at
-      });
-
-      if (dbError) {
-        console.warn('[akta_khusus] Supabase insert note:', dbError.message);
-      }
-    } catch (err: any) {
-      console.warn('[akta_khusus] Gagal koneksi Supabase:', err?.message);
-    }
-  }
-
-  // 2. Simpan ke mirror lokal
-  const existing = getStoredAnomalyDeeds();
-  // Cegah duplikasi nomor repertorium khusus yang sama
-  const duplicateIndex = existing.findIndex(e => e.nomor_repertorium.toLowerCase() === cleanNomorRep.toLowerCase());
-  if (duplicateIndex !== -1) {
+  if (!client) {
     return {
       success: false,
-      error: `Nomor Repertorium "${cleanNomorRep}" sudah terdaftar pada daftar akta khusus.`
+      error: 'Komit diblokir: Supabase belum terhubung. Sebagai Single Source of Truth (SOT), data wajib disimpan langsung ke PostgreSQL.'
     };
   }
 
+  // 1. Wajib simpan ke Supabase (Single Source of Truth)
+  try {
+    const { data: rpcResult, error: rpcErr } = await client.rpc('catat_akta_khusus', {
+      p_nomor_akta: cleanNomorAkta,
+      p_nomor_repertorium: cleanNomorRep,
+      p_tanggal_akta: validDateIso,
+      p_jam_akta: fullJam,
+      p_nama_akta: input.nama_akta.trim(),
+      p_jenis_akta: input.jenis_akta || 'Lainnya / Umum',
+      p_para_pihak: input.para_pihak.trim(),
+      p_sifat_akta: input.sifat_akta.trim() || input.nama_akta.trim(),
+      p_bentuk_dokumen: input.bentuk_dokumen || 'Minuta',
+      p_alasan_khusus: cleanAlasan,
+      p_test_run_id: null
+    });
+
+    if (rpcErr || !rpcResult?.success) {
+      console.error('[akta_khusus] Supabase RPC failed:', rpcErr);
+      return {
+        success: false,
+        error: `Gagal menyimpan ke basis data: ${rpcErr?.message || 'Terjadi kesalahan pada RPC PostgreSQL.'}`
+      };
+    }
+
+    if (rpcResult?.id) {
+      newAnomaly.id = rpcResult.id;
+    }
+  } catch (err: any) {
+    console.error('[akta_khusus] Supabase exception:', err);
+    return {
+      success: false,
+      error: `Terjadi kesalahan koneksi basis data: ${err?.message || 'Tidak dapat terhubung ke server.'}`
+    };
+  }
+
+  // 2. Sinkronkan ke mirror lokal hanya jika simpan DB sukses
   saveStoredAnomalyDeeds([...existing, newAnomaly]);
 
   // 3. Catat ke Immutable Audit Log
@@ -250,25 +267,36 @@ export async function deleteAktaKhusus(
   }
 
   const client = getSupabaseClient();
-  if (client) {
-    try {
-      await client.from('akta_khusus').delete().eq('id', id);
-    } catch (err: any) {
-      console.warn('Gagal menghapus dari Supabase akta_khusus:', err?.message);
+  if (!client) {
+    return { success: false, error: 'Komit diblokir: Supabase belum terhubung.' };
+  }
+  try {
+    const { data: rpcResult, error: rpcErr } = await client.rpc('delete_akta_khusus', {
+      p_id: id
+    });
+
+    if (rpcErr || !rpcResult?.success) {
+      console.error('[akta_khusus] Supabase delete RPC failed:', rpcErr);
+      return { success: false, error: rpcErr?.message || 'Gagal menghapus dari basis data.' };
     }
+  } catch (err: any) {
+    console.error('[akta_khusus] Supabase delete exception:', err);
+    return { success: false, error: `Terjadi kesalahan basis data: ${err?.message || 'Tidak dapat terhubung ke server.'}` };
   }
 
+  // Update local cache
   const updated = existing.filter(e => e.id !== id);
   saveStoredAnomalyDeeds(updated);
 
+  // Sync audit log lokal (mirror UI)
   saveAuditLog(
     actorName,
     actorRole,
     'DELETE',
     'akta_khusus',
     id,
-    `Hapus Akta Khusus No. ${target.nomor_akta} / R-${target.nomor_repertorium}`,
-    target,
+    `Hapus Akta Khusus No. ${target?.nomor_akta || ''} / R-${target?.nomor_repertorium || ''}`,
+    target || null,
     { deleted_at: new Date().toISOString(), deleted_by: actorName }
   );
 

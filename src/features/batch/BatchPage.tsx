@@ -18,7 +18,8 @@ import {
   getTodayDateString,
   formatDateToId,
   sanitizeAndValidateDate,
-  sanitizeTime
+  sanitizeTime,
+  formatDateIndoFull
 } from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import {
@@ -513,7 +514,6 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
         </div>
       </div>
 
-
       {/* Format Selector: Akta Standar vs Khusus Jaminan Fidusia */}
       {!currentBatchLog && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
@@ -635,16 +635,52 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
           maxWidth={commitResult.success ? '4xl' : 'lg'}
         >
           <div className="space-y-4">
-            <div className={`p-4 rounded-xl border flex items-start gap-3.5 ${commitResult.success
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100'
-              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-950 dark:text-rose-100'
-              }`}>
+            {/* Action Bar Atas (Akses Cepat tanpa Scroll) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                {commitResult.success && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportBatchDeedsToExcel(
+                        commitResult.batch_code,
+                        lastCommittedFilename || 'Batch',
+                        commitResult.deeds || []
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Unduh Excel (.xlsx)
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => setCommitResult(null)} className="h-8 text-xs">
+                  Tutup
+                </Button>
+                {commitResult.success && onNavigateToRepertorium && (
+                  <Button size="sm" variant="gradient" onClick={onNavigateToRepertorium} className="h-8 text-xs">
+                    Buka Daftar Akta
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Banner Status Commit */}
+            <div
+              className={`p-4 rounded-xl border flex items-start gap-3.5 ${commitResult.success
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100'
+                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-950 dark:text-rose-100'
+                }`}
+            >
               {commitResult.success ? (
                 <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
               ) : (
-                <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0 cursor-pointer">
                   <XCircle className="w-5 h-5" />
                 </div>
               )}
@@ -664,9 +700,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                     </span>
                   )}
                 </div>
-                <p className="text-xs mt-1 leading-relaxed">
-                  {commitResult.message}
-                </p>
+                <p className="text-xs mt-1 leading-relaxed">{commitResult.message}</p>
               </div>
             </div>
 
@@ -674,88 +708,91 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
               <>
                 {/* Metrik Ringkasan Hasil Commit */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
+                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-center">
                     <span className="text-[10px] uppercase font-bold text-slate-500">Rentang No. Akta</span>
                     <p className="text-base sm:text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
                       No. {commitResult.first_akta_no} s/d {commitResult.last_akta_no}
                     </p>
                   </div>
-                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
+                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-center">
                     <span className="text-[10px] uppercase font-bold text-slate-500">Rentang No. Repertorium</span>
                     <p className="text-base sm:text-lg font-bold font-mono text-amber-600 dark:text-amber-400 mt-0.5">
                       R-{commitResult.first_repertorium_no} s/d R-{commitResult.last_repertorium_no}
                     </p>
                   </div>
-                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
+                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-center">
                     <span className="text-[10px] uppercase font-bold text-slate-500">Total Akta Dicatat</span>
                     <p className="text-base sm:text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
-                      {commitResult.deeds?.length || commitResult.committed_count} Akta.
+                      {commitResult.deeds?.length || commitResult.committed_count} Akta
                     </p>
                   </div>
                 </div>
 
-                {/* Header Tabel Preview & Tombol Unduh Excel */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-                  <div>
-                    <h5 className="font-bold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                      <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      Daftar Akta Tercatat Sesuai Database ({commitResult.deeds?.length || commitResult.committed_count} Akta)
-                    </h5>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Nomor akta dan nomor repertorium resmi dialokasikan berurutan secara atomik.
-                    </p>
-                  </div>
+                {/* Header Tabel Preview */}
+                <div className="pt-1">
+                  <h5 className="font-bold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    Daftar Akta Tercatat Sesuai Database ({commitResult.deeds?.length || commitResult.committed_count} Akta)
+                  </h5>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Nomor akta dan nomor repertorium resmi dialokasikan berurutan secara atomik.
+                  </p>
                 </div>
 
-                {/* Tabel Preview Akta yang Telah Dicatat di Database */}
+                {/* Tabel Preview Akta */}
                 <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs max-h-80 overflow-y-auto overflow-x-auto bg-white dark:bg-slate-900">
                   <table className="w-full text-xs text-left min-w-[850px] border-collapse">
-                    <thead className="bg-slate-50/90 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold sticky top-0 z-10">
+                    <thead className="bg-slate-50/90 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold sticky top-0 z-10 text-center">
                       <tr>
-                        <th className="p-3 w-12 text-center">No</th>
-                        <th className="p-3 w-28">No. Akta</th>
-                        <th className="p-3 w-32">No. Repertorium</th>
-                        <th className="p-3 w-40">Tanggal &amp; Waktu</th>
+                        <th className="p-3 w-12">No</th>
+                        <th className="p-3 w-24">No. Akta</th>
+                        <th className="p-3 w-24">Tanggal</th>
                         <th className="p-3 min-w-[180px]">Nama Akta</th>
-                        <th className="p-3 min-w-[160px]">Sifat Akta</th>
                         <th className="p-3 min-w-[240px]">Para Pihak</th>
-                        <th className="p-3 w-20 text-center">Status</th>
+                        <th className="p-3 w-20">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                       {commitResult.deeds && commitResult.deeds.length > 0 ? (
                         commitResult.deeds.map((deed, idx) => (
-                          <tr
-                            key={deed.id || idx}
-                            className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
-                          >
-                            <td className="p-3 text-center font-mono font-bold text-slate-400 align-top">
+                          <tr key={deed.id || idx} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors">
+                            {/* No Index */}
+                            <td className="p-3 text-center font-mono font-bold text-slate-400 align-center">
                               #{idx + 1}
                             </td>
-                            <td className="p-3 font-mono font-bold text-slate-900 dark:text-slate-100 align-top whitespace-nowrap">
-                              No. {deed.nomor_akta}
+
+                            {/* Kolom Gabungan: No Akta & Repertorium */}
+                            <td className="p-3 align-center whitespace-nowrap text-center">
+                              <div className="flex flex-col items-center justify-center gap-0.5">
+                                <span className="font-mono font-bold text-slate-900 dark:text-slate-100 text-sm">
+                                  {deed.nomor_akta}
+                                </span>
+                                <span className="font-mono font-semibold text-amber-600 dark:text-amber-400 text-[11px]">
+                                  R-{deed.nomor_repertorium}
+                                </span>
+                              </div>
                             </td>
-                            <td className="p-3 font-mono font-bold text-amber-600 dark:text-amber-400 align-top whitespace-nowrap">
-                              R-{deed.nomor_repertorium}
-                            </td>
-                            <td className="p-3 font-mono text-[11px] text-slate-700 dark:text-slate-300 align-top whitespace-nowrap">
+
+                            {/* Tanggal & Waktu */}
+                            <td className="p-3 font-mono text-[11px] text-slate-700 dark:text-slate-300 align-center whitespace-nowrap text-center">
                               <div className="font-semibold text-slate-800 dark:text-slate-200">
-                                {formatDateToId(deed.tanggal_akta)}
+                                {formatDateIndoFull(deed.tanggal_akta)}
                               </div>
-                              <div className="text-slate-500 mt-0.5">
-                                {deed.jam_akta || '09:00'} WIB
-                              </div>
+                              <div className="text-slate-500 mt-0.5">{deed.jam_akta || '09:00'} WIB</div>
                             </td>
-                            <td className="p-3 font-medium text-slate-900 dark:text-slate-100 align-top">
+
+                            {/* Nama Akta */}
+                            <td className="p-3 font-medium text-slate-900 dark:text-slate-100 align-center text-center">
                               {deed.nama_akta}
                             </td>
-                            <td className="p-3 text-slate-700 dark:text-slate-300 font-medium align-top">
-                              {deed.sifat_akta || '—'}
-                            </td>
-                            <td className="p-3 text-slate-700 dark:text-slate-300 align-top">
+
+                            {/* Para Pihak */}
+                            <td className="p-3 text-slate-700 dark:text-slate-300 align-top text-left">
                               {renderPartiesVertical(deed.para_pihak)}
                             </td>
-                            <td className="p-3 text-center align-top whitespace-nowrap">
+
+                            {/* Status */}
+                            <td className="p-3 text-center align-center whitespace-nowrap">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                                 <CheckCircle2 className="w-3 h-3" /> AKTIF
                               </span>
@@ -764,7 +801,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={8} className="p-6 text-center text-slate-400 italic">
+                          <td colSpan={6} className="p-6 text-center text-slate-400 italic">
                             Memuat daftar akta tersimpan...
                           </td>
                         </tr>
@@ -774,36 +811,6 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                 </div>
               </>
             )}
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              {commitResult.success ? (
-                <button
-                  type="button"
-                  onClick={() => exportBatchDeedsToExcel(
-                    commitResult.batch_code,
-                    lastCommittedFilename || 'Batch',
-                    commitResult.deeds || []
-                  )}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
-                >
-                  <Download className="w-4 h-4" />
-                  Unduh Excel Daftar Akta Batch
-                </button>
-              ) : (
-                <div />
-              )}
-
-              <div className="flex items-center justify-end gap-2"></div>
-              <Button size="sm" variant="outline" onClick={() => setCommitResult(null)}>
-                Tutup
-              </Button>
-              {commitResult.success && onNavigateToRepertorium && (
-                <Button size="sm" variant="gradient" onClick={onNavigateToRepertorium}>
-                  Buka Daftar Akta
-                </Button>
-              )}
-            </div>
-
           </div>
         </Modal>
       )}

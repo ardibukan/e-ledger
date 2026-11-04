@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
-import { AlertBanner } from '../../components/ui/AlertBanner';
 import { DateMaskInput } from '../../components/ui/DateMaskInput';
 import { TimePicker24 } from '../../components/ui/TimePicker24';
 import { PartyBuilder, PartyItem, formatPartiesToLegalString } from '../pencatatan/PartyBuilder';
 import { useAuth } from '../../context/AuthContext';
+import { Modal } from '../../components/ui/Modal';
 import {
   recordAktaKhusus,
   fetchAllAnomalyDeeds,
@@ -13,7 +13,7 @@ import {
 } from '../../services/aktaKhususService';
 import { formatDateIndo, getTodayDateString } from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
-import { AktaKhusus, BentukDokumen } from '../../types';
+import { AktaKhusus } from '../../types';
 import {
   FileText,
   CheckCircle2,
@@ -23,7 +23,9 @@ import {
   Search,
   BookOpen,
   Info,
-  Scale
+  Scale,
+  X,
+  Tag
 } from 'lucide-react';
 
 export const FormAktaKhusus: React.FC = () => {
@@ -35,9 +37,7 @@ export const FormAktaKhusus: React.FC = () => {
   const [tanggal, setTanggal] = useState<string>(getTodayDateString());
   const [jam, setJam] = useState<string>('09:00');
   const [namaAkta, setNamaAkta] = useState<string>('');
-  const [jenisAkta, setJenisAkta] = useState<string>(DEFAULT_DEED_CATEGORIES[0].name);
-  const [sifatAkta, setSifatAkta] = useState<string>('Peralihan Hak');
-  const [bentukDokumen, setBentukDokumen] = useState<BentukDokumen>('Minuta');
+  const [jenisAkta, setJenisAkta] = useState<string>(DEFAULT_DEED_CATEGORIES[4].name);
   const [alasanKhusus, setalasanKhusus] = useState<string>('');
 
   // Parties Builder
@@ -49,8 +49,18 @@ export const FormAktaKhusus: React.FC = () => {
 
   // Operational State
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [statusModal, setStatusModal] = useState<{
+    isOpen: boolean;
+    type: 'success' | 'error';
+    title: string;
+    message: string;
+  }>({ isOpen: false, type: 'success', title: '', message: '' });
+
+  // State Modal Konfirmasi Hapus
+  const [deleteModal, setDeleteModal] = useState<{
+    isOpen: boolean;
+    target: { id: string; repNo: string; aktaNo: string } | null;
+  }>({ isOpen: false, target: null });
 
   // Table State of Anomaly Deeds
   const [anomalyDeeds, setAnomalyDeeds] = useState<AktaKhusus[]>([]);
@@ -86,44 +96,60 @@ export const FormAktaKhusus: React.FC = () => {
     setNomorRepertorium('');
     setNomorAkta('');
     setNamaAkta('');
-    setSifatAkta('Peralihan Hak');
+    // setSifatAkta('Peralihan Hak');
     setalasanKhusus('');
     setParties([
       { id: `khusus-${Date.now()}-1`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' },
       { id: `khusus-${Date.now()}-2`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' }
     ]);
     setParaPihak('');
-    setFormError(null);
+  };
+
+  // Auto-tagging Jenis Akta berdasarkan keyword Nama Akta
+  const handleNamaAktaChange = (val: string) => {
+    setNamaAkta(val);
+    const lower = val.toLowerCase();
+    let matchedCategory = 'Lainnya / Umum';
+    for (const cat of DEFAULT_DEED_CATEGORIES) {
+      if (cat.keywords.some(k => lower.includes(k))) {
+        matchedCategory = cat.name;
+        break;
+      }
+    }
+    setJenisAkta(matchedCategory);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError(null);
-    setSuccessMessage(null);
 
     if (activeRole !== 'NOTARIS') {
-      setFormError('Akses Ditolak: Hanya Notaris yang memiliki wewenang hukum mencatat akta penomoran khusus.');
+      setStatusModal({
+        isOpen: true,
+        type: 'error',
+        title: 'Akses Ditolak',
+        message: 'Hanya Notaris yang memiliki wewenang hukum mencatat akta penomoran khusus.'
+      });
       return;
     }
 
     if (!nomorRepertorium.trim()) {
-      setFormError('Nomor Repertorium (teks) wajib diisi. Contoh: 1234a, 15 bis.');
+      setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Nomor Repertorium (teks) wajib diisi. Contoh: 1234a, 15 bis.' });
       return;
     }
     if (!nomorAkta.trim()) {
-      setFormError('Nomor Akta (teks) wajib diisi. Contoh: 102a, 102 bis.');
+      setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Nomor Akta (teks) wajib diisi. Contoh: 102a, 102 bis.' });
       return;
     }
     if (!namaAkta.trim()) {
-      setFormError('Nama / Judul Akta wajib diisi.');
+      setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Nama / Judul Akta wajib diisi.' });
       return;
     }
     if (!paraPihak.trim()) {
-      setFormError('Para Pihak wajib diisi.');
+      setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Para Pihak wajib diisi.' });
       return;
     }
     if (!alasanKhusus.trim()) {
-      setFormError('Alasan penomoran khusus / sisipan wajib dicantumkan untuk pertanggungjawaban yuridis.');
+      setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Alasan penomoran khusus / sisipan wajib dicantumkan untuk pertanggungjawaban yuridis.' });
       return;
     }
 
@@ -138,8 +164,9 @@ export const FormAktaKhusus: React.FC = () => {
           nama_akta: namaAkta.trim(),
           jenis_akta: jenisAkta,
           para_pihak: paraPihak.trim(),
-          sifat_akta: sifatAkta.trim() || namaAkta.trim(),
-          bentuk_dokumen: bentukDokumen,
+          sifat_akta: namaAkta.trim(),
+          // bentuk_dokumen: bentukDokumen,
+          bentuk_dokumen: "Minuta",
           alasan_khusus: alasanKhusus.trim()
         },
         currentUser.name,
@@ -147,36 +174,76 @@ export const FormAktaKhusus: React.FC = () => {
       );
 
       if (!result.success || !result.akta) {
-        setFormError(result.error || 'Gagal menyimpan akta khusus.');
+        setStatusModal({
+          isOpen: true,
+          type: 'error',
+          title: 'Gagal Menyimpan',
+          message: result.error || 'Gagal menyimpan akta khusus.'
+        });
       } else {
-        setSuccessMessage(
-          `Akta khusus Nomor Akta: "${result.akta.nomor_akta}" & Repertorium: "${result.akta.nomor_repertorium}" berhasil disimpan di tabel terpisah 'akta_khusus' tanpa memengaruhi counter e-ledger.`
-        );
+        setStatusModal({
+          isOpen: true,
+          type: 'success',
+          title: 'Berhasil Disimpan',
+          message: `Akta khusus Nomor Akta: "${result.akta.nomor_akta}" & Repertorium: "${result.akta.nomor_repertorium}" berhasil disimpan di tabel terpisah 'akta_khusus' tanpa memengaruhi counter e-ledger.`
+        });
         handleResetForm();
         loadAnomalyDeeds();
       }
     } catch (err: any) {
-      setFormError(err?.message || 'Terjadi kesalahan sistem saat menyimpan.');
+      setStatusModal({
+        isOpen: true,
+        type: 'error',
+        title: 'Kesalahan Sistem',
+        message: err?.message || 'Terjadi kesalahan sistem saat menyimpan.'
+      });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDelete = async (id: string, repNo: string, aktaNo: string) => {
-    if (!confirm(`Hapus akta khusus No. ${aktaNo} / Repertorium ${repNo}? Tindakan ini akan dicatat dalam Audit Trail.`)) {
-      return;
-    }
+  // Trigger Modal Hapus (bukan browser confirm)
+  const openDeleteModal = (id: string, repNo: string, aktaNo: string) => {
+    setDeleteModal({
+      isOpen: true,
+      target: { id, repNo, aktaNo }
+    });
+  };
+
+  // Eksekusi Hapus dari Modal
+  const confirmDelete = async () => {
+    if (!deleteModal.target) return;
+    const { id } = deleteModal.target;
 
     setDeletingId(id);
     try {
       const res = await deleteAktaKhusus(id, currentUser.name, activeRole);
       if (res.success) {
         setAnomalyDeeds(prev => prev.filter(d => d.id !== id));
+        setDeleteModal({ isOpen: false, target: null });
+        setStatusModal({
+          isOpen: true,
+          type: 'success',
+          title: 'Berhasil Dihapus',
+          message: 'Data akta khusus telah berhasil dihapus dan dicatat dalam Audit Trail.'
+        });
       } else {
-        alert(res.error || 'Gagal menghapus akta khusus.');
+        setDeleteModal({ isOpen: false, target: null });
+        setStatusModal({
+          isOpen: true,
+          type: 'error',
+          title: 'Gagal Menghapus',
+          message: res.error || 'Gagal menghapus akta khusus.'
+        });
       }
     } catch (err: any) {
-      alert(err?.message || 'Gagal menghapus.');
+      setDeleteModal({ isOpen: false, target: null });
+      setStatusModal({
+        isOpen: true,
+        type: 'error',
+        title: 'Kesalahan Sistem',
+        message: err?.message || 'Gagal menghapus.'
+      });
     } finally {
       setDeletingId(null);
     }
@@ -196,7 +263,7 @@ export const FormAktaKhusus: React.FC = () => {
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 max-w-lg mx-auto">
               Formulir <strong>Akta Khusus</strong> diperuntukkan secara eksklusif bagi Pejabat Notaris (Role: <code>NOTARIS</code>).
-              Staf input atau Admin tidak diizinkan menerbitkan nomor akta non-integer atau sisipan demi menjaga integritas data yuridis.
+              Staf input atau Admin tidak diizinkan menerbitkan nomor akta non-integer atau sisipan demi menjaga integritas data.
             </p>
           </div>
           <div className="pt-2 text-xs text-slate-500 font-mono">
@@ -250,24 +317,6 @@ export const FormAktaKhusus: React.FC = () => {
         </div>
       </div>
 
-      {formError && (
-        <AlertBanner
-          type="error"
-          title="Validasi Gagal"
-          message={formError}
-          onClose={() => setFormError(null)}
-        />
-      )}
-
-      {successMessage && (
-        <AlertBanner
-          type="success"
-          title="Berhasil Disimpan"
-          message={successMessage}
-          onClose={() => setSuccessMessage(null)}
-        />
-      )}
-
       {/* Form Card */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-between">
@@ -283,40 +332,67 @@ export const FormAktaKhusus: React.FC = () => {
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* Section 1: Non-Integer Numbers */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 p-4 rounded-xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/60 dark:border-purple-900/40">
-            <div>
+          {/* Section 1: Non-Integer Numbers & Nama Akta (3 Kolom 1 Baris) */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 p-4 rounded-xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/60 dark:border-purple-900/40 items-start">
+           
+            {/* Kolom 1: Nomor Repertorium */}
+            <div className="md:col-span-3">
               <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                Nomor Repertorium (String/Teks) <span className="text-rose-500">*</span>
+                Nomor Repertorium <span className="text-rose-500">*</span>
               </label>
               <Input
                 type="text"
-                placeholder="Contoh: 1234a atau 95073 bis"
+                placeholder="Contoh: 1234a"
                 value={nomorRepertorium}
                 onChange={e => setNomorRepertorium(e.target.value)}
                 required
-                className="font-mono text-sm bg-white dark:bg-slate-900"
+                className="font-mono text-sm py-2.5 bg-white dark:bg-slate-900"
               />
               <p className="text-[11px] text-slate-500 mt-1">
                 Bisa memuat huruf akhiran, tanda strip, atau istilah latin (misal: <code>1234a</code>).
               </p>
             </div>
 
-            <div>
+            {/* Kolom 2: Nomor Akta Bulanan */}
+            <div className="md:col-span-3">
               <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                Nomor Akta Bulanan (String/Teks) <span className="text-rose-500">*</span>
+                Nomor Akta Bulanan <span className="text-rose-500">*</span>
               </label>
               <Input
                 type="text"
-                placeholder="Contoh: 102a atau 102 bis"
+                placeholder="Contoh: 102a"
                 value={nomorAkta}
                 onChange={e => setNomorAkta(e.target.value)}
                 required
-                className="font-mono text-sm bg-white dark:bg-slate-900"
+                className="font-mono text-sm py-2.5 bg-white dark:bg-slate-900"
               />
               <p className="text-[11px] text-slate-500 mt-1">
                 Nomor akta dalam bulan bersangkutan (contoh: <code>102a</code>).
               </p>
+            </div>
+
+            {/* Kolom 3: Nama / Judul Akta & Auto Badge */}
+            <div className="md:col-span-6">
+              <Input
+                label="Nama / Judul Akta"
+                placeholder="Contoh: Pelepasan Hak"
+                value={namaAkta}
+                onChange={(e) => handleNamaAktaChange(e.target.value)}
+                helperText="Kategori otomatis terklasifikasi dari judul akta tanpa perlu input manual"
+                className="font-mono text-sm py-2.5 bg-white dark:bg-slate-900"
+                required
+              />
+              {/* Subtle Auto-Categorization Badge */}
+              {namaAkta.trim() && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <Tag className="w-3 h-3 text-sky-500" />
+                  <span>Kategori Otomatis:</span>
+                  <span className="font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
+                    {jenisAkta}
+                  </span>
+                  <span className="text-[10px] text-slate-400">(Bentuk Dokumen: Minuta)</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -334,74 +410,6 @@ export const FormAktaKhusus: React.FC = () => {
               onChange={setJam}
               required
             />
-          </div>
-
-          {/* Section 3: Deed Title, Category, Doc Form */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                Nama / Judul Akta <span className="text-rose-500">*</span>
-              </label>
-              <Input
-                type="text"
-                placeholder="Contoh: Perjanjian Pengikatan Jual Beli (Tambahan Khusus)"
-                value={namaAkta}
-                onChange={e => {
-                  setNamaAkta(e.target.value);
-                  if (!sifatAkta || sifatAkta === 'Peralihan Hak') {
-                    setSifatAkta(e.target.value);
-                  }
-                }}
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                Bentuk Dokumen
-              </label>
-              <select
-                value={bentukDokumen}
-                onChange={e => setBentukDokumen(e.target.value as BentukDokumen)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
-              >
-                <option value="Minuta">Minuta</option>
-                <option value="Grosse">Grosse</option>
-                <option value="Salinan">Salinan</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                Klasifikasi / Jenis Akta
-              </label>
-              <select
-                value={jenisAkta}
-                onChange={e => setJenisAkta(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
-              >
-                {DEFAULT_DEED_CATEGORIES.map(cat => (
-                  <option key={cat.id} value={cat.name}>
-                    {cat.name}
-                  </option>
-                ))}
-                <option value="Lainnya / Umum">Lainnya / Umum</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                Sifat Akta
-              </label>
-              <Input
-                type="text"
-                placeholder="Sifat Akta (misal: Peralihan Hak)"
-                value={sifatAkta}
-                onChange={e => setSifatAkta(e.target.value)}
-              />
-            </div>
           </div>
 
           {/* Section 4: Parties (PartyBuilder) */}
@@ -432,7 +440,7 @@ export const FormAktaKhusus: React.FC = () => {
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
             />
             <p className="text-[11px] text-slate-500 mt-1">
-              Penjelasan ini disimpan ke audit trail dan metadata akta untuk kepatuhan pemeriksaan MPD (Majelis Pengawas Daerah).
+              Penjelasan ini disimpan ke audit trail dan metadata akta khusus.
             </p>
           </div>
 
@@ -448,9 +456,9 @@ export const FormAktaKhusus: React.FC = () => {
             </Button>
             <Button
               type="submit"
+              variant="gradient"
               disabled={isSubmitting}
               icon={<CheckCircle2 className="w-4 h-4" />}
-              className="bg-purple-600 hover:bg-purple-700 text-white font-semibold flex items-center gap-2"
             >
               {isSubmitting ? (
                 <>
@@ -539,10 +547,10 @@ export const FormAktaKhusus: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <button
-                        onClick={() => handleDelete(d.id, d.nomor_repertorium, d.nomor_akta)}
+                        onClick={() => openDeleteModal(d.id, d.nomor_repertorium, d.nomor_akta)}
                         disabled={deletingId === d.id}
-                        className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition-colors"
-                        title="Hapus Akta Khusus Ini"
+                        className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition-colors cursor-pointer"
+                        title="Hapus Akta Khusus"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -554,6 +562,109 @@ export const FormAktaKhusus: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Modal Status (Sukses / Error) */}
+      <Modal
+        isOpen={statusModal.isOpen}
+        onClose={() => setStatusModal(prev => ({ ...prev, isOpen: false }))}
+        title={statusModal.title}
+        maxWidth="md"
+      >
+        <div className="py-2 space-y-5">
+          <div className="flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-3 sm:gap-4">
+            <div className={`p-3 rounded-2xl shrink-0 border ${statusModal.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
+              : 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800/60'
+              }`}>
+              {statusModal.type === 'success' ? (
+                <CheckCircle2 className="w-6 h-6" />
+              ) : (
+                <Info className="w-6 h-6" />
+              )}
+            </div>
+
+            <div className="space-y-1.5 pt-0.5">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-display">
+                {statusModal.type === 'success' ? 'Transaksi Berhasil' : 'Pemberitahuan Sistem'}
+              </h4>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {statusModal.message}
+              </p>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+            <Button
+              type="button"
+              variant="gradient"
+              onClick={() => setStatusModal(prev => ({ ...prev, isOpen: false }))}
+              className={
+                statusModal.type === 'success'
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs px-5 py-2 rounded-xl'
+                  : 'bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs px-5 py-2 rounded-xl'
+              }
+            >
+              Mengerti
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal Konfirmasi Hapus */}
+      <Modal
+        isOpen={deleteModal.isOpen}
+        onClose={() => setDeleteModal({ isOpen: false, target: null })}
+        title="Konfirmasi Penghapusan Akta Khusus"
+        description="Data yang dihapus akan dicabut dari register terpisah dan riwayatnya disimpan ke Audit Trail."
+        maxWidth="md"
+      >
+        <div className="py-2 space-y-4">
+          {deleteModal.target && (
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Target Akta Khusus:
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <span className="text-slate-500 block text-[11px]">No. Repertorium</span>
+                  <strong className="font-mono text-purple-700 dark:text-purple-300 font-bold text-sm">
+                    {deleteModal.target.repNo}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block text-[11px]">No. Akta</span>
+                  <strong className="font-mono text-slate-800 dark:text-slate-200 font-bold text-sm">
+                    {deleteModal.target.aktaNo}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDeleteModal({ isOpen: false, target: null })}
+              icon={<X className="w-3.5 h-3.5" />}
+              disabled={deletingId !== null}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              onClick={confirmDelete}
+              isLoading={deletingId !== null}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+            >
+              {deletingId !== null ? 'Menghapus...' : 'Hapus Akta Khusus'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

@@ -168,8 +168,8 @@ export async function commitBatch(
 ): Promise<BatchCommitResult> {
   const client = clientOverride || getSupabaseClient();
 
-  // Pre-condition: check quota (BR-15 max 50 akta per batch)
-  if (stagingRows.length > 50) {
+  // Pre-condition: check quota (BR-15 max 500 akta per batch)
+  if (stagingRows.length > 500) {
     if (client) {
       await client.from('batch_logs').upsert({
         id: batchLog.id,
@@ -181,7 +181,7 @@ export async function commitBatch(
         status: 'REJECTED',
         test_run_id: batchLog.test_run_id || null,
         error_summary: {
-          error: 'Kuota melebihi batas maksimal 50 akta per batch (BR-15).'
+          error: 'Kuota melebihi batas maksimal 500 akta per batch (BR-15).'
         },
         uploaded_by_name: actorName,
         uploaded_at: batchLog.uploaded_at || new Date().toISOString()
@@ -192,7 +192,7 @@ export async function commitBatch(
       batch_id: batchLog.id,
       batch_code: batchLog.batch_code,
       committed_count: 0,
-      message: 'Batch ditolak: Kuota melebihi batas maksimal 50 akta per batch (BR-15).'
+      message: 'Batch ditolak: Kuota melebihi batas maksimal 500 akta per batch (BR-15).'
     };
   }
 
@@ -433,8 +433,6 @@ export async function commitBatch(
       message: 'Komit batch diblokir: Supabase belum terhubung. Sebagai Single Source of Truth (SOT), nomor akta massal wajib dialokasikan langsung oleh PostgreSQL untuk mencegah nomor ganda/race condition. Sambungkan Supabase di menu Basis Data terlebih dahulu.'
     };
   }
-
-
 
   // === LOCAL TRANSACTION ENGINE FALLBACK ===
   const counterRep = getStoredCounterRepertorium();

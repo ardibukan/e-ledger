@@ -58,94 +58,94 @@ export const MigrasiDataPage: React.FC = () => {
   const [isSeeding, setIsSeeding] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'warning'; message: string } | null>(null);
 
-const [resetDebug, setResetDebug] = useState<{
-  action: string;
-  stage: string;
-  status: 'running' | 'success' | 'error' | 'cancelled';
-  detail: string;
-} | null>(null);
+  const [resetDebug, setResetDebug] = useState<{
+    action: string;
+    stage: string;
+    status: 'running' | 'success' | 'error' | 'cancelled';
+    detail: string;
+  } | null>(null);
 
-const [pendingAction, setPendingAction] =
-  useState<PendingAction | null>(null);
+  const [pendingAction, setPendingAction] =
+    useState<PendingAction | null>(null);
 
   const requestActionConfirmation = (action: PendingAction) => {
-  const role = String(activeRole ?? '').trim().toUpperCase();
+    const role = String(activeRole ?? '').trim().toUpperCase();
 
-  const actionLabels: Record<PendingAction, string> = {
-    reset: 'Reset Total Database ke 0',
-    baseline: 'Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)',
-    mock: 'Muat 3 Mock Data Uji (September 2026)'
+    const actionLabels: Record<PendingAction, string> = {
+      reset: 'Reset Total Database ke 0',
+      baseline: 'Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)',
+      mock: 'Muat 3 Mock Data Uji (September 2026)'
+    };
+
+    // Mock data hanya boleh dimuat oleh ADMIN.
+    if (action === 'mock' && role !== 'ADMIN') {
+      const message =
+        'Akses ditolak. Muat 3 Mock Data Uji hanya diizinkan untuk ADMIN. ' +
+        `Peran aktif saat ini: ${JSON.stringify(role)}.`;
+
+      setFeedback({ type: 'error', message });
+      setResetDebug({
+        action: actionLabels[action],
+        stage: 'Validasi otorisasi',
+        status: 'error',
+        detail: message
+      });
+      return;
+    }
+
+    // Dua operasi lainnya mengizinkan ADMIN dan NOTARIS.
+    if (
+      (action === 'reset' || action === 'baseline') &&
+      role !== 'ADMIN' &&
+      role !== 'NOTARIS'
+    ) {
+      const message =
+        `Akses ditolak. Peran aktif saat ini: ${JSON.stringify(role)}.`;
+
+      setFeedback({ type: 'error', message });
+      setResetDebug({
+        action: actionLabels[action],
+        stage: 'Validasi otorisasi',
+        status: 'error',
+        detail: message
+      });
+      return;
+    }
+
+    // Tutup diagnostik lama, lalu tampilkan modal konfirmasi baru.
+    setResetDebug(null);
+    setPendingAction(action);
   };
 
-  // Mock data hanya boleh dimuat oleh ADMIN.
-  if (action === 'mock' && role !== 'ADMIN') {
-    const message =
-      'Akses ditolak. Muat 3 Mock Data Uji hanya diizinkan untuk ADMIN. ' +
-      `Peran aktif saat ini: ${JSON.stringify(role)}.`;
+  const setActionDiagnostic = (
+    action: string,
+    stage: string,
+    status: 'running' | 'success' | 'error' | 'cancelled',
+    detail: string
+  ) => {
+    setResetDebug({ action, stage, status, detail });
+  };
 
-    setFeedback({ type: 'error', message });
-    setResetDebug({
-      action: actionLabels[action],
-      stage: 'Validasi otorisasi',
-      status: 'error',
-      detail: message
-    });
-    return;
-  }
+  const getErrorDetail = (err: unknown): string => {
+    if (err instanceof Error) {
+      return err.message;
+    }
 
-  // Dua operasi lainnya mengizinkan ADMIN dan NOTARIS.
-  if (
-    (action === 'reset' || action === 'baseline') &&
-    role !== 'ADMIN' &&
-    role !== 'NOTARIS'
-  ) {
-    const message =
-      `Akses ditolak. Peran aktif saat ini: ${JSON.stringify(role)}.`;
+    if (err && typeof err === 'object') {
+      const e = err as Record<string, unknown>;
 
-    setFeedback({ type: 'error', message });
-    setResetDebug({
-      action: actionLabels[action],
-      stage: 'Validasi otorisasi',
-      status: 'error',
-      detail: message
-    });
-    return;
-  }
+      return [
+        e.message,
+        e.code ? `Kode: ${String(e.code)}` : null,
+        e.details ? `Detail: ${String(e.details)}` : null,
+        e.hint ? `Petunjuk: ${String(e.hint)}` : null
+      ]
+        .filter(Boolean)
+        .join(' | ');
+    }
 
-  // Tutup diagnostik lama, lalu tampilkan modal konfirmasi baru.
-  setResetDebug(null);
-  setPendingAction(action);
-};
-
-const setActionDiagnostic = (
-  action: string,
-  stage: string,
-  status: 'running' | 'success' | 'error' | 'cancelled',
-  detail: string
-) => {
-  setResetDebug({ action, stage, status, detail });
-};
-
-const getErrorDetail = (err: unknown): string => {
-  if (err instanceof Error) {
-    return err.message;
-  }
-
-  if (err && typeof err === 'object') {
-    const e = err as Record<string, unknown>;
-
-    return [
-      e.message,
-      e.code ? `Kode: ${String(e.code)}` : null,
-      e.details ? `Detail: ${String(e.details)}` : null,
-      e.hint ? `Petunjuk: ${String(e.hint)}` : null
-    ]
-      .filter(Boolean)
-      .join(' | ');
-  }
-
-  return String(err);
-};
+    return String(err);
+  };
 
   const refreshCounters = async () => {
     const counter = await fetchTrueCounterRepertorium();
@@ -257,557 +257,557 @@ const getErrorDetail = (err: unknown): string => {
 
 
 
-const handleResetToZero = async () => {
-  const action = 'Reset Total Database ke 0';
-  let stage = 'Validasi otorisasi';
+  const handleResetToZero = async () => {
+    const action = 'Reset Total Database ke 0';
+    let stage = 'Validasi otorisasi';
 
-  const fail = (message: string) => {
-    console.error(`[${action}] ${stage}: ${message}`);
+    const fail = (message: string) => {
+      console.error(`[${action}] ${stage}: ${message}`);
 
-    setFeedback({
-      type: 'error',
-      message: `${action} gagal pada tahap "${stage}": ${message}`
+      setFeedback({
+        type: 'error',
+        message: `${action} gagal pada tahap "${stage}": ${message}`
+      });
+
+      setActionDiagnostic(action, stage, 'error', message);
+    };
+
+    if (activeRole !== 'ADMIN' && activeRole !== 'NOTARIS') {
+      fail('Akses ditolak. Hanya ADMIN atau NOTARIS yang dapat melakukan reset.');
+      return;
+    }
+
+    console.info('[UI] Tombol Reset Total Database ke 0 diklik', {
+      activeRole,
+      supabaseStatus
     });
 
-    setActionDiagnostic(action, stage, 'error', message);
-  };
+    const client = getSupabaseClient();
 
-  if (activeRole !== 'ADMIN' && activeRole !== 'NOTARIS') {
-    fail('Akses ditolak. Hanya ADMIN atau NOTARIS yang dapat melakukan reset.');
-    return;
-  }
+    if (!client || supabaseStatus !== 'connected') {
+      fail('Supabase tidak terhubung. Database tidak diubah.');
+      return;
+    }
 
-console.info('[UI] Tombol Reset Total Database ke 0 diklik', {
-  activeRole,
-  supabaseStatus
-});
-
-  const client = getSupabaseClient();
-
-  if (!client || supabaseStatus !== 'connected') {
-    fail('Supabase tidak terhubung. Database tidak diubah.');
-    return;
-  }
-
-  setIsSeeding(true);
-  setFeedback(null);
-
-  setActionDiagnostic(
-    action,
-    stage,
-    'running',
-    'Memulai reset. Menunggu respons PostgreSQL.'
-  );
-
-  try {
-    stage = 'Menjalankan RPC reset_database_to_zero';
+    setIsSeeding(true);
+    setFeedback(null);
 
     setActionDiagnostic(
       action,
       stage,
       'running',
-      'Mengirim permintaan reset ke Supabase.'
+      'Memulai reset. Menunggu respons PostgreSQL.'
     );
 
-    const { data, error } = await client.rpc('reset_database_to_zero');
+    try {
+      stage = 'Menjalankan RPC reset_database_to_zero';
 
-    if (error) {
-      throw new Error(getErrorDetail(error));
-    }
-
-    if (!data || data.success !== true) {
-      throw new Error(
-        `RPC tidak mengembalikan success=true. Respons: ${JSON.stringify(data)}`
+      setActionDiagnostic(
+        action,
+        stage,
+        'running',
+        'Mengirim permintaan reset ke Supabase.'
       );
-    }
 
-    stage = 'Memverifikasi jumlah baris hasil reset';
+      const { data, error } = await client.rpc('reset_database_to_zero');
 
-    setActionDiagnostic(
-      action,
-      stage,
-      'running',
-      'Memeriksa hasil hitung yang dikembalikan oleh PostgreSQL.'
-    );
+      if (error) {
+        throw new Error(getErrorDetail(error));
+      }
 
-    const expectedTables = [
-      'akta',
-      'repertorium',
-      'batch_logs',
-      'batch_staging',
-      'counter_akta_bulanan'
-    ];
-
-    if (!data.counts || typeof data.counts !== 'object') {
-      throw new Error(
-        'Respons tidak memuat counts. Pastikan RPC reset_database_to_zero ' +
-        'sudah diperbarui di Supabase.'
-      );
-    }
-
-    const remaining = expectedTables.filter(
-      (table) =>
-        data.counts[table] === undefined ||
-        Number(data.counts[table]) !== 0
-    );
-
-    if (remaining.length > 0) {
-      throw new Error(
-        'Tabel belum terverifikasi kosong atau masih berisi data: ' +
-        remaining
-          .map((table) => `${table}=${String(data.counts[table] ?? 'tidak diketahui')}`)
-          .join(', ')
-      );
-    }
-
-    if (
-      !data.counter ||
-      Number(data.counter.last_number) !== 0 ||
-      data.counter.last_waktu_akta !== null
-    ) {
-      throw new Error(
-        `Counter repertorium tidak sesuai: ${JSON.stringify(data.counter)}`
-      );
-    }
-
-    stage = 'Memperbarui mirror lokal';
-
-    resetLocalMirrorToZero();
-    await refreshCounters();
-
-    const message =
-      'Reset berhasil. PostgreSQL mengonfirmasi tabel akta, repertorium, ' +
-      'batch_logs, batch_staging, dan counter_akta_bulanan kosong. ' +
-      'Counter repertorium = 0.';
-
-    setFeedback({ type: 'success', message });
-    setActionDiagnostic(action, 'Selesai', 'success', message);
-
-    console.info(`[${action}] SELESAI`, data);
-  } catch (err: unknown) {
-    fail(getErrorDetail(err));
-  } finally {
-    setIsSeeding(false);
-  }
-};
-
-const handleSetBaselineAgustus = async () => {
-  const action = 'Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)';
-  let stage = 'Validasi otorisasi';
-
-  const fail = (message: string) => {
-    console.error(`[${action}] ${stage}: ${message}`);
-
-    setFeedback({
-      type: 'error',
-      message: `${action} gagal pada tahap "${stage}": ${message}`
-    });
-
-    setActionDiagnostic(action, stage, 'error', message);
-  };
-
-  if (activeRole !== 'ADMIN' && activeRole !== 'NOTARIS') {
-    fail('Akses ditolak. Hanya ADMIN atau NOTARIS yang berwenang.');
-    return;
-  }
-
-  const client = getSupabaseClient();
-
-  if (!client || supabaseStatus !== 'connected') {
-    fail('Supabase tidak terhubung. Baseline tidak diubah.');
-    return;
-  }
-
-console.info('[UI] Tombol Set Counter ke Akhir Agustus 2026 (R-95073) diklik', {
-  activeRole,
-  supabaseStatus
-});
-
-  setIsSeeding(true);
-  setFeedback(null);
-
-  setActionDiagnostic(
-    action,
-    stage,
-    'running',
-    'Memulai penyetelan baseline akhir Agustus 2026.'
-  );
-
-  try {
-    stage = 'Menjalankan RPC set_repertorium_baseline';
-
-    setActionDiagnostic(
-      action,
-      stage,
-      'running',
-      'Meminta PostgreSQL menyetel counter tanpa menjalankan reset.'
-    );
-
-    const { data, error } = await client.rpc('set_repertorium_baseline', {
-      p_last_number: INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus,
-      p_last_waktu_akta: INITIAL_MIGRATION_BASELINE.lastDeedTimestamp,
-      p_monthly_period: '2026-08-01',
-      p_monthly_last_number:
-        INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus
-    });
-
-    if (error) {
-      throw new Error(getErrorDetail(error));
-    }
-
-    if (!data || data.success !== true) {
-      throw new Error(
-        `RPC tidak mengembalikan success=true. Respons: ${JSON.stringify(data)}`
-      );
-    }
-
-    stage = 'Memverifikasi hasil baseline';
-
-    if (
-      Number(data.counter?.last_number) !==
-        INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus ||
-      Number(data.monthly_counter?.last_number) !==
-        INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus ||
-      data.monthly_counter?.periode !== '2026-08-01'
-    ) {
-      throw new Error(
-        `Nilai baseline yang dikembalikan tidak sesuai: ${JSON.stringify(data)}`
-      );
-    }
-
-    // Perbarui cache lokal hanya setelah PostgreSQL mengonfirmasi sukses.
-    saveStoredCounterRepertorium({
-      id: 1,
-      last_number: Number(data.counter.last_number),
-      last_waktu_akta: data.counter.last_waktu_akta,
-      updated_at: new Date().toISOString()
-    });
-
-    saveStoredMonthlyCounters({
-      ...getStoredMonthlyCounters(),
-      [data.monthly_counter.periode]: Number(data.monthly_counter.last_number)
-    });
-
-    stage = 'Memperbarui tampilan';
-
-    await refreshCounters();
-
-    const message =
-      'Baseline fisik berhasil disetel: Repertorium R-95073, ' +
-      'waktu akta terakhir 31 Agustus 2026 pukul 16:30, ' +
-      'dan counter akta Agustus nomor 537. Sistem siap menerima migrasi berkas fisik September 2026 (mulai dari R-95074).';
-
-    setFeedback({ type: 'success', message });
-    setActionDiagnostic(action, 'Selesai', 'success', message);
-
-    console.info(`[${action}] SELESAI`, data);
-  } catch (err: unknown) {
-    fail(getErrorDetail(err));
-  } finally {
-    setIsSeeding(false);
-  }
-};
-
-const handleReseed = async () => {
-  const action = 'Muat 3 Mock Data Uji';
-  let stage = 'Validasi otorisasi';
-
-  const fail = (message: string) => {
-    console.error(`[${action}] ${stage}: ${message}`);
-
-    setFeedback({
-      type: 'error',
-      message: `${action} gagal pada tahap "${stage}": ${message}`
-    });
-
-    setActionDiagnostic(action, stage, 'error', message);
-  };
-
-  const normalizedRole = String(activeRole ?? '')
-  .trim()
-  .toUpperCase();
-
-console.info('[Muat 3 Mock Data Uji] Pemeriksaan otorisasi:', {
-  activeRoleAsli: activeRole,
-  normalizedRole,
-  currentUser: currentUser?.name ?? null
-});
-
-if (normalizedRole !== 'ADMIN') {
-  fail(
-    'Akses ditolak. Hanya ADMIN yang dapat memuat data mock pengujian. ' +
-    `Nilai activeRole dari AuthContext: ${JSON.stringify(activeRole)}. ` +
-    `Nilai setelah normalisasi: ${JSON.stringify(normalizedRole)}.`
-  );
-  return;
-}
-
-  const client = getSupabaseClient();
-
-  if (!client || supabaseStatus !== 'connected') {
-    fail('Supabase tidak terhubung. Data mock tidak dimuat.');
-    return;
-  }
-
-  if (MOCK_SEPTEMBER_2026_DEEDS.length !== 3) {
-    fail(
-      `Konfigurasi mock berisi ${MOCK_SEPTEMBER_2026_DEEDS.length} data, bukan 3.`
-    );
-    return;
-  }
-
-  setIsSeeding(true);
-  setFeedback(null);
-
-  setActionDiagnostic(
-    action,
-    stage,
-    'running',
-    'Mempersiapkan tiga data mock.'
-  );
-
-  try {
-    stage = 'Memvalidasi data mock';
-
-    const mockRows: PhysicalDeedMigrationRow[] =
-      MOCK_SEPTEMBER_2026_DEEDS.map((deed, index) => ({
-        rowNo: index + 1,
-        nomor_repertorium: Number(deed.nomor_repertorium),
-        nomor_akta: Number(deed.nomor_akta),
-        tanggal_akta: String(deed.tanggal_akta).slice(0, 10),
-        jam_akta: String(deed.jam_akta ?? '10:00').slice(0, 5),
-        nama_akta: String(deed.nama_akta ?? 'Mock Data Uji'),
-        para_pihak: String(deed.para_pihak ?? ''),
-        sifat_akta: String(deed.sifat_akta ?? 'Pengujian'),
-        status: deed.status === 'BATAL' ? 'BATAL' : 'AKTIF',
-        validationStatus: 'VALID'
-      }));
-
-    const repNumbers = mockRows.map((row) => row.nomor_repertorium);
-    const uniqueRepNumbers = [...new Set(repNumbers)];
-
-    if (
-      uniqueRepNumbers.length !== 3 ||
-      mockRows.some(
-        (row) =>
-          !Number.isInteger(row.nomor_repertorium) ||
-          row.nomor_repertorium <= 0 ||
-          !Number.isInteger(row.nomor_akta) ||
-          row.nomor_akta <= 0 ||
-          !row.tanggal_akta ||
-          !row.jam_akta ||
-          !row.para_pihak.trim()
-      )
-    ) {
-      throw new Error(
-        'Data mock tidak memenuhi validasi dasar atau nomor repertoriumnya duplikat.'
-      );
-    }
-
-    // Tolak pengisian ulang jika nomor mock sudah ada.
-    stage = 'Memeriksa duplikasi pada Supabase';
-
-    setActionDiagnostic(
-      action,
-      stage,
-      'running',
-      `Memeriksa nomor repertorium: ${uniqueRepNumbers.join(', ')}.`
-    );
-
-    const { data: existingRows, error: existingError } = await client
-      .from('akta')
-      .select('nomor_repertorium')
-      .in('nomor_repertorium', uniqueRepNumbers);
-
-    if (existingError) {
-      throw new Error(
-        `Gagal memeriksa duplikasi: ${getErrorDetail(existingError)}`
-      );
-    }
-
-    if (existingRows && existingRows.length > 0) {
-      throw new Error(
-        'Sebagian nomor repertorium mock sudah ada di database: ' +
-        existingRows.map((row) => row.nomor_repertorium).join(', ') +
-        '. Periksa data yang ada sebelum mencoba kembali.'
-      );
-    }
-
-    // Gunakan jalur RPC Supabase, bukan seed yang hanya menulis localStorage.
-    stage = 'Mengirim data mock ke migrasi_batch_akta';
-
-    setActionDiagnostic(
-      action,
-      stage,
-      'running',
-      'Mengirim tiga baris melalui commitPhysicalDeedMigration.'
-    );
-
-    const result = await commitPhysicalDeedMigration(
-      mockRows,
-      currentUser.name,
-      activeRole
-    );
-
-    if (!result.success) {
-      throw new Error(result.message);
-    }
-
-    // Verifikasi bahwa ketiga repertorium dapat dibaca kembali dari database.
-    stage = 'Memverifikasi data hasil insert';
-
-    const { data: insertedRows, error: verifyError } = await client
-      .from('akta')
-      .select('nomor_repertorium')
-      .in('nomor_repertorium', uniqueRepNumbers);
-
-    if (verifyError) {
-      throw new Error(
-        `Migrasi mengembalikan sukses, tetapi verifikasi data gagal: ` +
-        getErrorDetail(verifyError)
-      );
-    }
-
-    const insertedNumbers = new Set(
-      (insertedRows ?? []).map((row) => Number(row.nomor_repertorium))
-    );
-
-    const missingNumbers = uniqueRepNumbers.filter(
-      (number) => !insertedNumbers.has(number)
-    );
-
-    if (missingNumbers.length > 0) {
-      throw new Error(
-        'Data belum dapat diverifikasi di Supabase. Nomor yang tidak ditemukan: ' +
-        missingNumbers.join(', ') +
-        '. Jangan langsung mengulangi pengisian sebelum memeriksa keadaan database.'
-      );
-    }
-
-    // Verifikasi counter repertorium di server.
-    stage = 'Memverifikasi counter repertorium';
-
-    const maxRep = Math.max(...repNumbers);
-
-    const { data: counter, error: counterError } = await client
-      .from('counter_repertorium')
-      .select('last_number, last_waktu_akta')
-      .eq('id', 1)
-      .maybeSingle();
-
-    if (counterError) {
-      throw new Error(
-        `Gagal membaca counter repertorium: ${getErrorDetail(counterError)}`
-      );
-    }
-
-    if (!counter || Number(counter.last_number) < maxRep) {
-      throw new Error(
-        `Data mock sudah ditemukan, tetapi counter belum sesuai. ` +
-        `Counter database: ${counter?.last_number ?? 'tidak ditemukan'}, ` +
-        `maksimum nomor mock: ${maxRep}. Periksa fungsi migrasi SQL sebelum mencoba lagi.`
-      );
-    }
-
-    // Verifikasi counter bulanan terhadap data mock.
-    stage = 'Memverifikasi counter bulanan';
-
-    const monthlyMax = new Map<string, number>();
-
-    for (const row of mockRows) {
-      const period = `${row.tanggal_akta.substring(0, 7)}-01`;
-      monthlyMax.set(
-        period,
-        Math.max(monthlyMax.get(period) ?? 0, row.nomor_akta)
-      );
-    }
-
-    for (const [period, expectedMax] of monthlyMax) {
-      const { data: monthlyRow, error: monthlyError } = await client
-        .from('counter_akta_bulanan')
-        .select('last_number')
-        .eq('periode', period)
-        .maybeSingle();
-
-      if (monthlyError) {
+      if (!data || data.success !== true) {
         throw new Error(
-          `Gagal membaca counter periode ${period}: ${getErrorDetail(monthlyError)}`
+          `RPC tidak mengembalikan success=true. Respons: ${JSON.stringify(data)}`
+        );
+      }
+
+      stage = 'Memverifikasi jumlah baris hasil reset';
+
+      setActionDiagnostic(
+        action,
+        stage,
+        'running',
+        'Memeriksa hasil hitung yang dikembalikan oleh PostgreSQL.'
+      );
+
+      const expectedTables = [
+        'akta',
+        'repertorium',
+        'batch_logs',
+        'batch_staging',
+        'counter_akta_bulanan'
+      ];
+
+      if (!data.counts || typeof data.counts !== 'object') {
+        throw new Error(
+          'Respons tidak memuat counts. Pastikan RPC reset_database_to_zero ' +
+          'sudah diperbarui di Supabase.'
+        );
+      }
+
+      const remaining = expectedTables.filter(
+        (table) =>
+          data.counts[table] === undefined ||
+          Number(data.counts[table]) !== 0
+      );
+
+      if (remaining.length > 0) {
+        throw new Error(
+          'Tabel belum terverifikasi kosong atau masih berisi data: ' +
+          remaining
+            .map((table) => `${table}=${String(data.counts[table] ?? 'tidak diketahui')}`)
+            .join(', ')
         );
       }
 
       if (
-        !monthlyRow ||
-        Number(monthlyRow.last_number) < expectedMax
+        !data.counter ||
+        Number(data.counter.last_number) !== 0 ||
+        data.counter.last_waktu_akta !== null
       ) {
         throw new Error(
-          `Data mock ditemukan, tetapi counter bulanan ${period} belum sesuai. ` +
-          `Nilai yang diharapkan minimal ${expectedMax}.`
+          `Counter repertorium tidak sesuai: ${JSON.stringify(data.counter)}`
         );
       }
+
+      stage = 'Memperbarui mirror lokal';
+
+      resetLocalMirrorToZero();
+      await refreshCounters();
+
+      const message =
+        'Reset berhasil. PostgreSQL mengonfirmasi tabel akta, repertorium, ' +
+        'batch_logs, batch_staging, dan counter_akta_bulanan kosong. ' +
+        'Counter repertorium = 0.';
+
+      setFeedback({ type: 'success', message });
+      setActionDiagnostic(action, 'Selesai', 'success', message);
+
+      console.info(`[${action}] SELESAI`, data);
+    } catch (err: unknown) {
+      fail(getErrorDetail(err));
+    } finally {
+      setIsSeeding(false);
     }
-
-    stage = 'Memperbarui tampilan';
-
-    await refreshCounters();
-
-    const message =
-      `Berhasil memuat dan memverifikasi ${uniqueRepNumbers.length} data mock ` +
-      'di Supabase, termasuk counter repertorium dan counter bulanan.';
-
-    setFeedback({ type: 'success', message });
-    setActionDiagnostic(action, 'Selesai', 'success', message);
-
-    console.info(`[${action}] SELESAI`, {
-      total: uniqueRepNumbers.length,
-      repNumbers: uniqueRepNumbers,
-      counter
-    });
-  } catch (err: unknown) {
-    fail(getErrorDetail(err));
-  } finally {
-    setIsSeeding(false);
-  }
-};
-
-const cancelPendingAction = () => {
-  if (!pendingAction) return;
-
-  const labels: Record<PendingAction, string> = {
-    reset: 'Reset Total Database ke 0',
-    baseline: 'Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)',
-    mock: 'Muat 3 Mock Data Uji (September 2026)'
   };
 
-  const action = labels[pendingAction];
-  const message =
-    'Dibatalkan oleh pengguna. Operasi database tidak dijalankan.';
+  const handleSetBaselineAgustus = async () => {
+    const action = 'Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)';
+    let stage = 'Validasi otorisasi';
 
-  setFeedback({ type: 'warning', message });
-  setResetDebug({
-    action,
-    stage: 'Konfirmasi pengguna',
-    status: 'cancelled',
-    detail: message
-  });
+    const fail = (message: string) => {
+      console.error(`[${action}] ${stage}: ${message}`);
 
-  setPendingAction(null);
-};
+      setFeedback({
+        type: 'error',
+        message: `${action} gagal pada tahap "${stage}": ${message}`
+      });
 
-const confirmPendingAction = async () => {
-  const action = pendingAction;
-  if (!action) return;
+      setActionDiagnostic(action, stage, 'error', message);
+    };
 
-  // Tutup modal sebelum memulai proses.
-  setPendingAction(null);
+    if (activeRole !== 'ADMIN' && activeRole !== 'NOTARIS') {
+      fail('Akses ditolak. Hanya ADMIN atau NOTARIS yang berwenang.');
+      return;
+    }
 
-  if (action === 'reset') {
-    await handleResetToZero();
-  } else if (action === 'baseline') {
-    await handleSetBaselineAgustus();
-  } else {
-    await handleReseed();
-  }
-};
+    const client = getSupabaseClient();
+
+    if (!client || supabaseStatus !== 'connected') {
+      fail('Supabase tidak terhubung. Baseline tidak diubah.');
+      return;
+    }
+
+    console.info('[UI] Tombol Set Counter ke Akhir Agustus 2026 (R-95073) diklik', {
+      activeRole,
+      supabaseStatus
+    });
+
+    setIsSeeding(true);
+    setFeedback(null);
+
+    setActionDiagnostic(
+      action,
+      stage,
+      'running',
+      'Memulai penyetelan baseline akhir Agustus 2026.'
+    );
+
+    try {
+      stage = 'Menjalankan RPC set_repertorium_baseline';
+
+      setActionDiagnostic(
+        action,
+        stage,
+        'running',
+        'Meminta PostgreSQL menyetel counter tanpa menjalankan reset.'
+      );
+
+      const { data, error } = await client.rpc('set_repertorium_baseline', {
+        p_last_number: INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus,
+        p_last_waktu_akta: INITIAL_MIGRATION_BASELINE.lastDeedTimestamp,
+        p_monthly_period: '2026-08-01',
+        p_monthly_last_number:
+          INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus
+      });
+
+      if (error) {
+        throw new Error(getErrorDetail(error));
+      }
+
+      if (!data || data.success !== true) {
+        throw new Error(
+          `RPC tidak mengembalikan success=true. Respons: ${JSON.stringify(data)}`
+        );
+      }
+
+      stage = 'Memverifikasi hasil baseline';
+
+      if (
+        Number(data.counter?.last_number) !==
+        INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus ||
+        Number(data.monthly_counter?.last_number) !==
+        INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus ||
+        data.monthly_counter?.periode !== '2026-08-01'
+      ) {
+        throw new Error(
+          `Nilai baseline yang dikembalikan tidak sesuai: ${JSON.stringify(data)}`
+        );
+      }
+
+      // Perbarui cache lokal hanya setelah PostgreSQL mengonfirmasi sukses.
+      saveStoredCounterRepertorium({
+        id: 1,
+        last_number: Number(data.counter.last_number),
+        last_waktu_akta: data.counter.last_waktu_akta,
+        updated_at: new Date().toISOString()
+      });
+
+      saveStoredMonthlyCounters({
+        ...getStoredMonthlyCounters(),
+        [data.monthly_counter.periode]: Number(data.monthly_counter.last_number)
+      });
+
+      stage = 'Memperbarui tampilan';
+
+      await refreshCounters();
+
+      const message =
+        'Baseline fisik berhasil disetel: Repertorium R-95073, ' +
+        'waktu akta terakhir 31 Agustus 2026 pukul 16:30, ' +
+        'dan counter akta Agustus nomor 537. Sistem siap menerima migrasi berkas fisik September 2026 (mulai dari R-95074).';
+
+      setFeedback({ type: 'success', message });
+      setActionDiagnostic(action, 'Selesai', 'success', message);
+
+      console.info(`[${action}] SELESAI`, data);
+    } catch (err: unknown) {
+      fail(getErrorDetail(err));
+    } finally {
+      setIsSeeding(false);
+    }
+  };
+
+  const handleReseed = async () => {
+    const action = 'Muat 3 Mock Data Uji';
+    let stage = 'Validasi otorisasi';
+
+    const fail = (message: string) => {
+      console.error(`[${action}] ${stage}: ${message}`);
+
+      setFeedback({
+        type: 'error',
+        message: `${action} gagal pada tahap "${stage}": ${message}`
+      });
+
+      setActionDiagnostic(action, stage, 'error', message);
+    };
+
+    const normalizedRole = String(activeRole ?? '')
+      .trim()
+      .toUpperCase();
+
+    console.info('[Muat 3 Mock Data Uji] Pemeriksaan otorisasi:', {
+      activeRoleAsli: activeRole,
+      normalizedRole,
+      currentUser: currentUser?.name ?? null
+    });
+
+    if (normalizedRole !== 'ADMIN') {
+      fail(
+        'Akses ditolak. Hanya ADMIN yang dapat memuat data mock pengujian. ' +
+        `Nilai activeRole dari AuthContext: ${JSON.stringify(activeRole)}. ` +
+        `Nilai setelah normalisasi: ${JSON.stringify(normalizedRole)}.`
+      );
+      return;
+    }
+
+    const client = getSupabaseClient();
+
+    if (!client || supabaseStatus !== 'connected') {
+      fail('Supabase tidak terhubung. Data mock tidak dimuat.');
+      return;
+    }
+
+    if (MOCK_SEPTEMBER_2026_DEEDS.length !== 3) {
+      fail(
+        `Konfigurasi mock berisi ${MOCK_SEPTEMBER_2026_DEEDS.length} data, bukan 3.`
+      );
+      return;
+    }
+
+    setIsSeeding(true);
+    setFeedback(null);
+
+    setActionDiagnostic(
+      action,
+      stage,
+      'running',
+      'Mempersiapkan tiga data mock.'
+    );
+
+    try {
+      stage = 'Memvalidasi data mock';
+
+      const mockRows: PhysicalDeedMigrationRow[] =
+        MOCK_SEPTEMBER_2026_DEEDS.map((deed, index) => ({
+          rowNo: index + 1,
+          nomor_repertorium: Number(deed.nomor_repertorium),
+          nomor_akta: Number(deed.nomor_akta),
+          tanggal_akta: String(deed.tanggal_akta).slice(0, 10),
+          jam_akta: String(deed.jam_akta ?? '10:00').slice(0, 5),
+          nama_akta: String(deed.nama_akta ?? 'Mock Data Uji'),
+          para_pihak: String(deed.para_pihak ?? ''),
+          sifat_akta: String(deed.sifat_akta ?? 'Pengujian'),
+          status: deed.status === 'BATAL' ? 'BATAL' : 'AKTIF',
+          validationStatus: 'VALID'
+        }));
+
+      const repNumbers = mockRows.map((row) => row.nomor_repertorium);
+      const uniqueRepNumbers = [...new Set(repNumbers)];
+
+      if (
+        uniqueRepNumbers.length !== 3 ||
+        mockRows.some(
+          (row) =>
+            !Number.isInteger(row.nomor_repertorium) ||
+            row.nomor_repertorium <= 0 ||
+            !Number.isInteger(row.nomor_akta) ||
+            row.nomor_akta <= 0 ||
+            !row.tanggal_akta ||
+            !row.jam_akta ||
+            !row.para_pihak.trim()
+        )
+      ) {
+        throw new Error(
+          'Data mock tidak memenuhi validasi dasar atau nomor repertoriumnya duplikat.'
+        );
+      }
+
+      // Tolak pengisian ulang jika nomor mock sudah ada.
+      stage = 'Memeriksa duplikasi pada Supabase';
+
+      setActionDiagnostic(
+        action,
+        stage,
+        'running',
+        `Memeriksa nomor repertorium: ${uniqueRepNumbers.join(', ')}.`
+      );
+
+      const { data: existingRows, error: existingError } = await client
+        .from('akta')
+        .select('nomor_repertorium')
+        .in('nomor_repertorium', uniqueRepNumbers);
+
+      if (existingError) {
+        throw new Error(
+          `Gagal memeriksa duplikasi: ${getErrorDetail(existingError)}`
+        );
+      }
+
+      if (existingRows && existingRows.length > 0) {
+        throw new Error(
+          'Sebagian nomor repertorium mock sudah ada di database: ' +
+          existingRows.map((row) => row.nomor_repertorium).join(', ') +
+          '. Periksa data yang ada sebelum mencoba kembali.'
+        );
+      }
+
+      // Gunakan jalur RPC Supabase, bukan seed yang hanya menulis localStorage.
+      stage = 'Mengirim data mock ke migrasi_batch_akta';
+
+      setActionDiagnostic(
+        action,
+        stage,
+        'running',
+        'Mengirim tiga baris melalui commitPhysicalDeedMigration.'
+      );
+
+      const result = await commitPhysicalDeedMigration(
+        mockRows,
+        currentUser.name,
+        activeRole
+      );
+
+      if (!result.success) {
+        throw new Error(result.message);
+      }
+
+      // Verifikasi bahwa ketiga repertorium dapat dibaca kembali dari database.
+      stage = 'Memverifikasi data hasil insert';
+
+      const { data: insertedRows, error: verifyError } = await client
+        .from('akta')
+        .select('nomor_repertorium')
+        .in('nomor_repertorium', uniqueRepNumbers);
+
+      if (verifyError) {
+        throw new Error(
+          `Migrasi mengembalikan sukses, tetapi verifikasi data gagal: ` +
+          getErrorDetail(verifyError)
+        );
+      }
+
+      const insertedNumbers = new Set(
+        (insertedRows ?? []).map((row) => Number(row.nomor_repertorium))
+      );
+
+      const missingNumbers = uniqueRepNumbers.filter(
+        (number) => !insertedNumbers.has(number)
+      );
+
+      if (missingNumbers.length > 0) {
+        throw new Error(
+          'Data belum dapat diverifikasi di Supabase. Nomor yang tidak ditemukan: ' +
+          missingNumbers.join(', ') +
+          '. Jangan langsung mengulangi pengisian sebelum memeriksa keadaan database.'
+        );
+      }
+
+      // Verifikasi counter repertorium di server.
+      stage = 'Memverifikasi counter repertorium';
+
+      const maxRep = Math.max(...repNumbers);
+
+      const { data: counter, error: counterError } = await client
+        .from('counter_repertorium')
+        .select('last_number, last_waktu_akta')
+        .eq('id', 1)
+        .maybeSingle();
+
+      if (counterError) {
+        throw new Error(
+          `Gagal membaca counter repertorium: ${getErrorDetail(counterError)}`
+        );
+      }
+
+      if (!counter || Number(counter.last_number) < maxRep) {
+        throw new Error(
+          `Data mock sudah ditemukan, tetapi counter belum sesuai. ` +
+          `Counter database: ${counter?.last_number ?? 'tidak ditemukan'}, ` +
+          `maksimum nomor mock: ${maxRep}. Periksa fungsi migrasi SQL sebelum mencoba lagi.`
+        );
+      }
+
+      // Verifikasi counter bulanan terhadap data mock.
+      stage = 'Memverifikasi counter bulanan';
+
+      const monthlyMax = new Map<string, number>();
+
+      for (const row of mockRows) {
+        const period = `${row.tanggal_akta.substring(0, 7)}-01`;
+        monthlyMax.set(
+          period,
+          Math.max(monthlyMax.get(period) ?? 0, row.nomor_akta)
+        );
+      }
+
+      for (const [period, expectedMax] of monthlyMax) {
+        const { data: monthlyRow, error: monthlyError } = await client
+          .from('counter_akta_bulanan')
+          .select('last_number')
+          .eq('periode', period)
+          .maybeSingle();
+
+        if (monthlyError) {
+          throw new Error(
+            `Gagal membaca counter periode ${period}: ${getErrorDetail(monthlyError)}`
+          );
+        }
+
+        if (
+          !monthlyRow ||
+          Number(monthlyRow.last_number) < expectedMax
+        ) {
+          throw new Error(
+            `Data mock ditemukan, tetapi counter bulanan ${period} belum sesuai. ` +
+            `Nilai yang diharapkan minimal ${expectedMax}.`
+          );
+        }
+      }
+
+      stage = 'Memperbarui tampilan';
+
+      await refreshCounters();
+
+      const message =
+        `Berhasil memuat dan memverifikasi ${uniqueRepNumbers.length} data mock ` +
+        'di Supabase, termasuk counter repertorium dan counter bulanan.';
+
+      setFeedback({ type: 'success', message });
+      setActionDiagnostic(action, 'Selesai', 'success', message);
+
+      console.info(`[${action}] SELESAI`, {
+        total: uniqueRepNumbers.length,
+        repNumbers: uniqueRepNumbers,
+        counter
+      });
+    } catch (err: unknown) {
+      fail(getErrorDetail(err));
+    } finally {
+      setIsSeeding(false);
+    }
+  };
+
+  const cancelPendingAction = () => {
+    if (!pendingAction) return;
+
+    const labels: Record<PendingAction, string> = {
+      reset: 'Reset Total Database ke 0',
+      baseline: 'Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)',
+      mock: 'Muat 3 Mock Data Uji (September 2026)'
+    };
+
+    const action = labels[pendingAction];
+    const message =
+      'Dibatalkan oleh pengguna. Operasi database tidak dijalankan.';
+
+    setFeedback({ type: 'warning', message });
+    setResetDebug({
+      action,
+      stage: 'Konfirmasi pengguna',
+      status: 'cancelled',
+      detail: message
+    });
+
+    setPendingAction(null);
+  };
+
+  const confirmPendingAction = async () => {
+    const action = pendingAction;
+    if (!action) return;
+
+    // Tutup modal sebelum memulai proses.
+    setPendingAction(null);
+
+    if (action === 'reset') {
+      await handleResetToZero();
+    } else if (action === 'baseline') {
+      await handleSetBaselineAgustus();
+    } else {
+      await handleReseed();
+    }
+  };
 
   const displayedRows = parseResult?.rows.filter((r) => {
     if (tableFilter === 'VALID') return r.validationStatus === 'VALID';
@@ -818,175 +818,175 @@ const confirmPendingAction = async () => {
   return (
     <div className="space-y-6 max-w-6xl">
 
-    {pendingAction && (
-  <div
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="confirm-action-title"
-    style={{
-      position: 'fixed',
-      inset: 0,
-      zIndex: 100000,
-      background: 'rgba(0, 0, 0, 0.65)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: '20px'
-    }}
-  >
-    <div
-      style={{
-        width: '100%',
-        maxWidth: '520px',
-        background: '#fff',
-        color: '#222',
-        borderRadius: '12px',
-        padding: '24px',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
-      }}
-    >
-      <h2 id="confirm-action-title" style={{ marginTop: 0 }}>
-        {pendingAction === 'reset'
-          ? 'Konfirmasi Reset Total Database ke 0'
-          : pendingAction === 'baseline'
-            ? 'Konfirmasi Set Counter ke Akhir Agustus 2026 (R-95073)'
-            : 'Konfirmasi Muat 3 Mock Data Uji (September 2026)'}
-      </h2>
-
-      <p style={{ lineHeight: 1.6 }}>
-        {pendingAction === 'reset'
-          ? 'PERINGATAN: operasi ini akan mereset data pada database pengujian. Semua data yang ditargetkan dapat terhapus. Pastikan database operasional tidak sedang digunakan.'
-          : pendingAction === 'baseline'
-            ? 'Operasi ini akan menyetel counter repertorium ke R-95073, counter akta bulan Agustus 2026 ke nomor 537, dan waktu akta terakhir ke 31 Agustus 2026 pukul 16:30 WIB. Ini mempersiapkan sistem untuk migrasi berkas fisik bulan September 2026 (mulai dari R-95074).'
-            : 'Operasi ini akan mencoba memasukkan tiga data uji September 2026 (R-95074 s/d R-95076) ke Supabase. Jika nomor repertorium sudah ada, proses harus ditolak untuk mencegah duplikasi.'}
-      </p>
-
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'flex-end',
-          gap: '10px',
-          marginTop: '24px'
-        }}
-      >
-        <button
-          type="button"
-          onClick={cancelPendingAction}
+      {pendingAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-action-title"
           style={{
-            padding: '10px 16px',
-            border: '1px solid #ccc',
-            borderRadius: '7px',
-            background: '#fff',
-            color: '#222',
-            cursor: 'pointer'
+            position: 'fixed',
+            inset: 0,
+            zIndex: 100000,
+            background: 'rgba(0, 0, 0, 0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px'
           }}
         >
-          Batal
-        </button>
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '520px',
+              background: '#fff',
+              color: '#222',
+              borderRadius: '12px',
+              padding: '24px',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
+            }}
+          >
+            <h2 id="confirm-action-title" style={{ marginTop: 0 }}>
+              {pendingAction === 'reset'
+                ? 'Konfirmasi Reset Total Database ke 0'
+                : pendingAction === 'baseline'
+                  ? 'Konfirmasi Set Counter ke Akhir Agustus 2026 (R-95073)'
+                  : 'Konfirmasi Muat 3 Mock Data Uji (September 2026)'}
+            </h2>
 
-        <button
-          type="button"
-          disabled={isSeeding}
-          onClick={() => {
-            void confirmPendingAction();
-          }}
+            <p style={{ lineHeight: 1.6 }}>
+              {pendingAction === 'reset'
+                ? 'PERINGATAN: operasi ini akan mereset data pada database pengujian. Semua data yang ditargetkan dapat terhapus. Pastikan database operasional tidak sedang digunakan.'
+                : pendingAction === 'baseline'
+                  ? 'Operasi ini akan menyetel counter repertorium ke R-95073, counter akta bulan Agustus 2026 ke nomor 537, dan waktu akta terakhir ke 31 Agustus 2026 pukul 16:30 WIB. Ini mempersiapkan sistem untuk migrasi berkas fisik bulan September 2026 (mulai dari R-95074).'
+                  : 'Operasi ini akan mencoba memasukkan tiga data uji September 2026 (R-95074 s/d R-95076) ke Supabase. Jika nomor repertorium sudah ada, proses harus ditolak untuk mencegah duplikasi.'}
+            </p>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '10px',
+                marginTop: '24px'
+              }}
+            >
+              <button
+                type="button"
+                onClick={cancelPendingAction}
+                style={{
+                  padding: '10px 16px',
+                  border: '1px solid #ccc',
+                  borderRadius: '7px',
+                  background: '#fff',
+                  color: '#222',
+                  cursor: 'pointer'
+                }}
+              >
+                Batal
+              </button>
+
+              <button
+                type="button"
+                disabled={isSeeding}
+                onClick={() => {
+                  void confirmPendingAction();
+                }}
+                style={{
+                  padding: '10px 16px',
+                  border: 0,
+                  borderRadius: '7px',
+                  background: pendingAction === 'reset' ? '#b91c1c' : '#1d4ed8',
+                  color: '#fff',
+                  cursor: isSeeding ? 'not-allowed' : 'pointer',
+                  opacity: isSeeding ? 0.6 : 1
+                }}
+              >
+                {pendingAction === 'reset'
+                  ? 'Ya, reset database'
+                  : pendingAction === 'baseline'
+                    ? 'Ya, set baseline'
+                    : 'Ya, muat data uji'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {resetDebug && (
+        <div
           style={{
-            padding: '10px 16px',
-            border: 0,
-            borderRadius: '7px',
-            background: pendingAction === 'reset' ? '#b91c1c' : '#1d4ed8',
-            color: '#fff',
-            cursor: isSeeding ? 'not-allowed' : 'pointer',
-            opacity: isSeeding ? 0.6 : 1
+            position: 'fixed',
+            inset: 0,
+            zIndex: 99999,
+            background: 'rgba(0, 0, 0, 0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
           }}
         >
-          {pendingAction === 'reset'
-            ? 'Ya, reset database'
-            : pendingAction === 'baseline'
-              ? 'Ya, set baseline'
-              : 'Ya, muat data uji'}
-        </button>
-      </div>
-    </div>
-  </div>
-)}
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '600px',
+              maxHeight: '80vh',
+              overflowY: 'auto',
+              background: '#fff',
+              color: '#222',
+              borderRadius: '12px',
+              padding: '24px',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+            }}
+          >
+            <h2 style={{ marginTop: 0 }}>
+              Diagnostik: {resetDebug.action}
+            </h2>
 
-    {resetDebug && (
-  <div
-    style={{
-      position: 'fixed',
-      inset: 0,
-      zIndex: 99999,
-      background: 'rgba(0, 0, 0, 0.65)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: '20px',
-    }}
-  >
-    <div
-      style={{
-        width: '100%',
-        maxWidth: '600px',
-        maxHeight: '80vh',
-        overflowY: 'auto',
-        background: '#fff',
-        color: '#222',
-        borderRadius: '12px',
-        padding: '24px',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
-      }}
-    >
-<h2 style={{ marginTop: 0 }}>
-  Diagnostik: {resetDebug.action}
-</h2>
+            <p>
+              <strong>Aksi:</strong> {resetDebug.action}
+              <strong>Status:</strong>{' '}
+              {resetDebug.status === 'running'
+                ? 'Sedang berjalan'
+                : resetDebug.status === 'success'
+                  ? 'Berhasil'
+                  : resetDebug.status === 'cancelled'
+                    ? 'Dibatalkan'
+                    : 'Gagal'}
+            </p>
 
-      <p>
-        <strong>Aksi:</strong> {resetDebug.action}
-  <strong>Status:</strong>{' '}
-  {resetDebug.status === 'running'
-    ? 'Sedang berjalan'
-    : resetDebug.status === 'success'
-      ? 'Berhasil'
-      : resetDebug.status === 'cancelled'
-        ? 'Dibatalkan'
-        : 'Gagal'}
-      </p>
+            <p>
+              <strong>Tahap:</strong> {resetDebug.stage}
+            </p>
 
-      <p>
-        <strong>Tahap:</strong> {resetDebug.stage}
-      </p>
+            <pre
+              style={{
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
+                background: '#f3f4f6',
+                padding: '14px',
+                borderRadius: '8px',
+                fontSize: '13px',
+              }}
+            >
+              {resetDebug.detail}
+            </pre>
 
-      <pre
-        style={{
-          whiteSpace: 'pre-wrap',
-          overflowWrap: 'anywhere',
-          background: '#f3f4f6',
-          padding: '14px',
-          borderRadius: '8px',
-          fontSize: '13px',
-        }}
-      >
-        {resetDebug.detail}
-      </pre>
-
-      <button
-        type="button"
-        onClick={() => setResetDebug(null)}
-        style={{
-          padding: '10px 18px',
-          border: 0,
-          borderRadius: '6px',
-          background: '#222',
-          color: '#fff',
-          cursor: 'pointer',
-        }}
-      >
-        Tutup
-      </button>
-    </div>
-  </div>
-)}
+            <button
+              type="button"
+              onClick={() => setResetDebug(null)}
+              style={{
+                padding: '10px 18px',
+                border: 0,
+                borderRadius: '6px',
+                background: '#222',
+                color: '#fff',
+                cursor: 'pointer',
+              }}
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
       {/* Title & Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -1006,8 +1006,8 @@ const confirmPendingAction = async () => {
             size="sm"
             onClick={handleDownloadTemplate}
             className="text-xs gap-1.5"
+            icon={<Download className="w-3.5 h-3.5 text-sky-600" />}
           >
-            <Download className="w-3.5 h-3.5 text-sky-600" />
             <span>Unduh Template Excel (.xlsx)</span>
           </Button>
         </div>
@@ -1110,22 +1110,20 @@ const confirmPendingAction = async () => {
                 <button
                   type="button"
                   onClick={() => setTableFilter('ALL')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                    tableFilter === 'ALL'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
-                  }`}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${tableFilter === 'ALL'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                    }`}
                 >
                   Semua ({parseResult.total})
                 </button>
                 <button
                   type="button"
                   onClick={() => setTableFilter('VALID')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                    tableFilter === 'VALID'
-                      ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-2xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
-                  }`}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${tableFilter === 'VALID'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-2xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                    }`}
                 >
                   Valid ({parseResult.validCount})
                 </button>
@@ -1133,11 +1131,10 @@ const confirmPendingAction = async () => {
                   <button
                     type="button"
                     onClick={() => setTableFilter('INVALID')}
-                    className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                      tableFilter === 'INVALID'
-                        ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-2xs font-semibold'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
-                    }`}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${tableFilter === 'INVALID'
+                      ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-2xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                      }`}
                   >
                     Anomali ({parseResult.invalidCount})
                   </button>
@@ -1181,9 +1178,8 @@ const confirmPendingAction = async () => {
                     return (
                       <tr
                         key={r.rowNo}
-                        className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors ${
-                          !isRowValid ? 'bg-amber-50/40 dark:bg-amber-950/20' : ''
-                        }`}
+                        className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors ${!isRowValid ? 'bg-amber-50/40 dark:bg-amber-950/20' : ''
+                          }`}
                       >
                         <td className="p-2 text-center text-slate-400 tabular-nums">{r.rowNo}</td>
                         <td className="p-2 font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
@@ -1206,11 +1202,10 @@ const confirmPendingAction = async () => {
                         </td>
                         <td className="p-2.5 font-sans">
                           <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
-                              r.status === 'AKTIF'
-                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
-                            }`}
+                            className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${r.status === 'AKTIF'
+                              ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                              }`}
                           >
                             {r.status}
                           </span>
@@ -1273,8 +1268,8 @@ const confirmPendingAction = async () => {
             <p className="text-[11px] text-slate-400 mt-1 truncate" title={Object.entries(monthlyCounters).map(([p, n]) => `${p.substring(0, 7)}: No. ${n}`).join(', ')}>
               {Object.entries(monthlyCounters).length > 0
                 ? Object.entries(monthlyCounters)
-                    .map(([p, n]) => `${p.substring(0, 7)}: No. ${n}`)
-                    .join(', ')
+                  .map(([p, n]) => `${p.substring(0, 7)}: No. ${n}`)
+                  .join(', ')
                 : 'Belum ada counter bulanan'}
             </p>
           </div>
@@ -1317,29 +1312,29 @@ const confirmPendingAction = async () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 pt-2 w-full">
           <Button
             type="button"
-            variant="outline"
+            variant="outline-danger"
             size="sm"
             onClick={() => requestActionConfirmation('reset')}
+            icon={<Trash2 className="w-3.5 h-3.5" />}
             isLoading={isSeeding}
-            className="text-xs text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900 hover:bg-rose-50 dark:hover:bg-rose-950"
+            className="w-full sm:w-auto text-left sm:text-center"
           >
-            <Trash2 className="w-3.5 h-3.5 mr-1.5" />
-            <span>Reset Total Database ke 0 (Clean Slate)</span>
+            Reset Total Database ke 0 (Clean Slate)
           </Button>
 
           <Button
             type="button"
-            variant="outline"
+            variant="outline-success"
             size="sm"
             onClick={() => requestActionConfirmation('baseline')}
             isLoading={isSeeding}
-            className="text-xs text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900 hover:bg-emerald-50 dark:hover:bg-emerald-950"
+            icon={<Check className="w-3.5 h-3.5" />}
+            className="w-full sm:w-auto text-left sm:text-center"
           >
-            <Check className="w-3.5 h-3.5 mr-1.5" />
-            <span>Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)</span>
+            Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)
           </Button>
 
           <Button
@@ -1348,10 +1343,10 @@ const confirmPendingAction = async () => {
             size="sm"
             onClick={() => requestActionConfirmation('mock')}
             isLoading={isSeeding}
-            className="text-xs text-slate-600 dark:text-slate-400"
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
+            className="w-full sm:w-auto text-left sm:text-center"
           >
-            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-            <span>Muat 3 Mock Data Uji (September 2026)</span>
+            Muat 3 Mock Data Uji (September 2026)
           </Button>
         </div>
       </div>

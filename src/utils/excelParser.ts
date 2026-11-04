@@ -170,6 +170,12 @@ export function formatPersonWithHonorific(title: string, rawName: string): strin
  * Format kolom:
  * No | Tanggal Akta | Jam Akta | Pihak 1 (Title) | Pihak 1 (Nama) | Persetujuan/Debitur (Title) | Persetujuan/Debitur (Nama) | Pihak 2 (Title) | Pihak 2 (Nama) | Persetujuan (Title) | Persetujuan (Nama) | qq
  */
+export function extractFinanceFromParaPihak(paraPihak: string): string {
+  if (!paraPihak) return '';
+  const match = paraPihak.match(/qq\.\s*(.+)/i);
+  return match ? match[1].trim() : '';
+}
+
 export function parseFidusiaExcel(file: File): Promise<AktaInput[]> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -275,39 +281,39 @@ export function parseFidusiaExcel(file: File): Promise<AktaInput[]> {
             p2Lines.push(`qq. ${cleanFinance}`);
           }
 
-            // Format komparisi para pihak menurun per nama
-            const paraPihak = [...p1Lines, ...p2Lines].join('\n');
+          // Format komparisi para pihak menurun per nama
+          const paraPihak = [...p1Lines, ...p2Lines].join('\n');
 
-            // Judul fidusia -> Jaminan Fidusia (tanpa akta)
-            const namaAkta = 'Jaminan Fidusia';
-            // Sifat dalam database = judul sehingga tidak diperlukan untuk fidusia ganti dengan financeLabel
-            const financeLabel = (qqFinance || 'Lembaga Pembiayaan').trim().replace(/^q\.?q\.?\s*/i, '');
-            const sifatAkta = financeLabel;
+          // Judul fidusia -> Jaminan Fidusia (tanpa akta)
+          const namaAkta = 'Jaminan Fidusia';
+          // Sifat dalam database = judul sehingga tidak diperlukan untuk fidusia ganti dengan financeLabel
+          // const financeLabel = (qqFinance || 'Lembaga Pembiayaan').trim().replace(/^q\.?q\.?\s*/i, '');
+          // const sifatAkta = financeLabel;
 
-            mappedList.push({
-              tanggal_akta: tanggalIso,
-              jam_akta: jamFormat,
-              nama_akta: namaAkta,
-              jenis_akta: 'Jaminan Fidusia',
-              sifat_akta: sifatAkta,
-              para_pihak: paraPihak,
-              bentuk_dokumen: 'Minuta' as BentukDokumen
-            });
-          }
-
-          if (mappedList.length === 0) {
-            throw new Error('Tidak ada data akta fidusia yang valid ditemukan dalam file Excel.');
-          }
-
-          resolve(mappedList);
-        } catch (err: any) {
-          reject(new Error(err?.message || 'Gagal memproses file Excel Jaminan Fidusia.'));
+          mappedList.push({
+            tanggal_akta: tanggalIso,
+            jam_akta: jamFormat,
+            nama_akta: namaAkta,
+            jenis_akta: 'Jaminan/Perbankan',
+            sifat_akta: '',
+            para_pihak: paraPihak,
+            bentuk_dokumen: 'Minuta' as BentukDokumen
+          });
         }
-      };
 
-      reader.onerror = () => reject(new Error('Gagal membaca file dari disk.'));
-      reader.readAsArrayBuffer(file);
-    });
+        if (mappedList.length === 0) {
+          throw new Error('Tidak ada data akta fidusia yang valid ditemukan dalam file Excel.');
+        }
+
+        resolve(mappedList);
+      } catch (err: any) {
+        reject(new Error(err?.message || 'Gagal memproses file Excel Jaminan Fidusia.'));
+      }
+    };
+
+    reader.onerror = () => reject(new Error('Gagal membaca file dari disk.'));
+    reader.readAsArrayBuffer(file);
+  });
 }
 
 export function downloadSampleExcelTemplate(): void {
@@ -403,7 +409,7 @@ export function exportBatchDeedsToExcel(
   batchCode: string,
   filename: string,
   deeds: Akta[]
-  
+
 ): void {
   if (!deeds || deeds.length === 0) {
     alert('Tidak ada data akta batch untuk diunduh.');
@@ -425,10 +431,8 @@ export function exportBatchDeedsToExcel(
     'Tanggal Akta',
     'Jam Akta',
     'Nama / Judul Akta',
-    'Sifat Akta (Finance/Kategori)',
     'Para Pihak',
-    'Bentuk Dokumen',
-    'Status'
+    'Lembaga Pembiayaan / Finance (qq)'
   ];
 
   const dataRows = deeds.map((d, index) => [
@@ -438,10 +442,8 @@ export function exportBatchDeedsToExcel(
     formatDateToId(d.tanggal_akta),
     `${d.jam_akta || '09:00'} WIB`,
     d.nama_akta,
-    d.sifat_akta || '—',
     d.para_pihak,
-    d.bentuk_dokumen || 'Minuta',
-    d.status || 'AKTIF'
+    extractFinanceFromParaPihak(d.para_pihak),
   ]);
 
   const wsData = [...titleRows, headers, ...dataRows];
@@ -454,11 +456,9 @@ export function exportBatchDeedsToExcel(
     { wch: 18 }, // No. Repertorium
     { wch: 16 }, // Tanggal Akta
     { wch: 14 }, // Jam Akta
-    { wch: 32 }, // Nama Akta
-    { wch: 30 }, // Sifat Akta
+    { wch: 30 }, // Nama Akta
     { wch: 48 }, // Para Pihak
-    { wch: 16 }, // Bentuk Dokumen
-    { wch: 12 }  // Status
+    { wch: 32 }  // Lembaga Pembiayaan / Finance
   ];
 
   const wb = XLSX.utils.book_new();

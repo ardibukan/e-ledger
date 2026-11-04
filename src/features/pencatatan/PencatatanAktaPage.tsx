@@ -518,14 +518,15 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                 placeholder="Contoh: Pelepasan Hak"
                 value={namaAkta}
                 onChange={(e) => handleNamaAktaChange(e.target.value)}
-                helperText="Kategori analitik otomatis terklasifikasi dari judul akta tanpa perlu input manual"
+                helperText="Kategori otomatis terklasifikasi dari judul akta tanpa perlu input manual"
+                className="font-mono text-sm py-2.5 sm:py-3 bg-white dark:bg-slate-900"
                 required
               />
               {/* Subtle Auto-Categorization Badge */}
               {namaAkta.trim() && (
                 <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                   <Tag className="w-3 h-3 text-sky-500" />
-                  <span>Kategori Analitik Otomatis:</span>
+                  <span>Kategori Otomatis:</span>
                   <span className="font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
                     {jenisAkta}
                   </span>

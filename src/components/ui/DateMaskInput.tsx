@@ -76,13 +76,13 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
   }, [isOpen]);
 
   const displayFormatted = formatDateIndoFull(value) || formatDateIndoFull(getTodayDateString());
-  
-const isDateDisabled = (date: string): boolean => {
-  return (
-    (minDate !== undefined && date < minDate) ||
-    (maxDate !== undefined && date > maxDate)
-  );
-};
+
+  const isDateDisabled = (date: string): boolean => {
+    return (
+      (minDate !== undefined && date < minDate) ||
+      (maxDate !== undefined && date > maxDate)
+    );
+  };
 
   // Calculate days in month and starting day offset
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
@@ -160,21 +160,21 @@ const isDateDisabled = (date: string): boolean => {
 
 
 
-const minMonthKey = minDate ? minDate.slice(0, 7) : undefined;
-const maxMonthKey = maxDate ? maxDate.slice(0, 7) : undefined;
-// const currentMonthKey =
-//   `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
+  const minMonthKey = minDate ? minDate.slice(0, 7) : undefined;
+  const maxMonthKey = maxDate ? maxDate.slice(0, 7) : undefined;
+  // const currentMonthKey =
+  //   `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
 
-const prevMonthDate = new Date(viewYear, viewMonth - 1, 1);
-const prevMonthKey =
-  `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
+  const prevMonthDate = new Date(viewYear, viewMonth - 1, 1);
+  const prevMonthKey =
+    `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
-const nextMonthDate = new Date(viewYear, viewMonth + 1, 1);
-const nextMonthKey =
-  `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`;
+  const nextMonthDate = new Date(viewYear, viewMonth + 1, 1);
+  const nextMonthKey =
+    `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
-const canGoPrev = !minMonthKey || prevMonthKey >= minMonthKey;
-const canGoNext = !maxMonthKey || nextMonthKey <= maxMonthKey;
+  const canGoPrev = !minMonthKey || prevMonthKey >= minMonthKey;
+  const canGoNext = !maxMonthKey || nextMonthKey <= maxMonthKey;
 
   return (
     <div className={`space-y-1.5 ${className}`} ref={containerRef}>
@@ -183,7 +183,9 @@ const canGoNext = !maxMonthKey || nextMonthKey <= maxMonthKey;
           <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
             {label} {required && <span className="text-rose-500">*</span>}
           </label>
-          <span className="text-[10px] text-slate-400 font-mono">Format ID</span>
+          <span className="text-[10px] font-mono text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50 px-1.5 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
+            Format ID
+          </span>
         </div>
       )}
 
@@ -193,16 +195,16 @@ const canGoNext = !maxMonthKey || nextMonthKey <= maxMonthKey;
           ref={nativeInputRef}
           type="date"
           value={value}
-            min={minDate}
-  max={maxDate}
+          min={minDate}
+          max={maxDate}
           disabled={disabled}
-            onChange={(e) => {
-    const selectedDate = e.target.value;
+          onChange={(e) => {
+            const selectedDate = e.target.value;
 
-    if (selectedDate && !isDateDisabled(selectedDate)) {
-      onChange(selectedDate);
-    }
-  }}
+            if (selectedDate && !isDateDisabled(selectedDate)) {
+              onChange(selectedDate);
+            }
+          }}
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
@@ -221,9 +223,8 @@ const canGoNext = !maxMonthKey || nextMonthKey <= maxMonthKey;
               if (!disabled) setIsOpen(!isOpen);
             }
           }}
-          className={`flex items-center justify-between w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-xs sm:text-sm shadow-2xs transition-all cursor-pointer hover:border-sky-400 dark:hover:border-sky-600 focus:outline-none focus:ring-3 focus:ring-sky-500/15 focus:border-sky-500 select-none ${
-            disabled ? 'opacity-50 cursor-not-allowed bg-slate-100 dark:bg-slate-800' : ''
-          }`}
+          className={`flex items-center justify-between w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm shadow-2xs transition-all cursor-pointer hover:border-sky-400 dark:hover:border-sky-600 focus:outline-none focus:ring-3 focus:ring-sky-500/15 focus:border-sky-500 select-none ${disabled ? 'opacity-50 cursor-not-allowed bg-slate-100 dark:bg-slate-800' : ''
+            }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 border border-sky-100 dark:border-sky-900/60">
@@ -300,7 +301,7 @@ const canGoNext = !maxMonthKey || nextMonthKey <= maxMonthKey;
               {/* Days of month */}
               {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
                 const dateString =
-  `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                  `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
                 const selected = isDaySelected(day);
                 const today = isDayToday(day);
@@ -312,17 +313,15 @@ const canGoNext = !maxMonthKey || nextMonthKey <= maxMonthKey;
                     type="button"
                     disabled={dateDisabled}
                     onClick={(e) => handleSelectDay(day, e)}
-                    className={`h-8 w-8 mx-auto rounded-lg text-xs font-mono flex items-center justify-center transition-all ${
-                        dateDisabled
-    ? 'text-slate-300 dark:text-slate-700 cursor-not-allowed opacity-50'
-    : 'cursor-pointer'
-} ${
-                      selected
+                    className={`h-8 w-8 mx-auto rounded-lg text-xs font-mono flex items-center justify-center transition-all ${dateDisabled
+                        ? 'text-slate-300 dark:text-slate-700 cursor-not-allowed opacity-50'
+                        : 'cursor-pointer'
+                      } ${selected
                         ? 'bg-sky-600 text-white font-bold shadow-xs'
                         : today
-                        ? 'border border-sky-400 text-sky-600 dark:text-sky-400 font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/50'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
+                          ? 'border border-sky-400 text-sky-600 dark:text-sky-400 font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/50'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
                   >
                     {day}
                   </button>
