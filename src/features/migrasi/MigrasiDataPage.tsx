@@ -38,6 +38,9 @@ import {
   Check,
   Trash2
 } from 'lucide-react';
+import { BackupRecoveryModal } from './BackupRecoveryModal';
+import { BackupRecoverySection } from './BackupRecoverySection';
+import { Modal } from '../../components/ui/Modal';
 
 type PendingAction = 'reset' | 'baseline' | 'mock';
 
@@ -47,6 +50,9 @@ export const MigrasiDataPage: React.FC = () => {
   const [repCounter, setRepCounter] = useState(getStoredCounterRepertorium());
   const [monthlyCounters, setMonthlyCounters] = useState(getStoredMonthlyCounters());
   const [deedsCount, setDeedsCount] = useState(0);
+
+  // Modal States
+  const [isBackupRecoveryOpen, setIsBackupRecoveryOpen] = useState(false);
 
   // File upload & parsing state
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -253,9 +259,6 @@ export const MigrasiDataPage: React.FC = () => {
       setIsCommitting(false);
     }
   };
-
-
-
 
   const handleResetToZero = async () => {
     const action = 'Reset Total Database ke 0';
@@ -818,175 +821,76 @@ export const MigrasiDataPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-6xl">
 
-      {pendingAction && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-action-title"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 100000,
-            background: 'rgba(0, 0, 0, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px'
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '520px',
-              background: '#fff',
-              color: '#222',
-              borderRadius: '12px',
-              padding: '24px',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
-            }}
-          >
-            <h2 id="confirm-action-title" style={{ marginTop: 0 }}>
-              {pendingAction === 'reset'
-                ? 'Konfirmasi Reset Total Database ke 0'
-                : pendingAction === 'baseline'
-                  ? 'Konfirmasi Set Counter ke Akhir Agustus 2026 (R-95073)'
-                  : 'Konfirmasi Muat 3 Mock Data Uji (September 2026)'}
-            </h2>
+      {/* Modal untuk konfirmasi aksi pending */}
+      <Modal
+        isOpen={!!pendingAction}
+        onClose={cancelPendingAction}
+        title={
+          pendingAction === 'reset'
+            ? 'Konfirmasi Reset Total Database ke 0'
+            : pendingAction === 'baseline'
+              ? 'Konfirmasi Set Counter ke Akhir Agustus 2026 (R-95073)'
+              : 'Konfirmasi Muat 3 Mock Data Uji (September 2026)'
+        }
+        maxWidth="md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {pendingAction === 'reset'
+              ? 'PERINGATAN: operasi ini akan mereset data pada database pengujian. Semua data yang ditargetkan dapat terhapus. Pastikan database operasional tidak sedang digunakan.'
+              : pendingAction === 'baseline'
+                ? 'Operasi ini akan menyetel counter repertorium ke R-95073, counter akta bulan Agustus 2026 ke nomor 537, dan waktu akta terakhir ke 31 Agustus 2026 pukul 16:30 WIB.'
+                : 'Operasi ini akan mencoba memasukkan tiga data uji September 2026 (R-95074 s/d R-95076) ke Supabase.'}
+          </p>
 
-            <p style={{ lineHeight: 1.6 }}>
-              {pendingAction === 'reset'
-                ? 'PERINGATAN: operasi ini akan mereset data pada database pengujian. Semua data yang ditargetkan dapat terhapus. Pastikan database operasional tidak sedang digunakan.'
-                : pendingAction === 'baseline'
-                  ? 'Operasi ini akan menyetel counter repertorium ke R-95073, counter akta bulan Agustus 2026 ke nomor 537, dan waktu akta terakhir ke 31 Agustus 2026 pukul 16:30 WIB. Ini mempersiapkan sistem untuk migrasi berkas fisik bulan September 2026 (mulai dari R-95074).'
-                  : 'Operasi ini akan mencoba memasukkan tiga data uji September 2026 (R-95074 s/d R-95076) ke Supabase. Jika nomor repertorium sudah ada, proses harus ditolak untuk mencegah duplikasi.'}
-            </p>
-
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '10px',
-                marginTop: '24px'
-              }}
+          <div className="flex justify-end gap-2.5 pt-2">
+            <Button variant="outline" size="sm" onClick={cancelPendingAction}>
+              Batal
+            </Button>
+            <Button
+              variant={pendingAction === 'reset' ? 'danger' : 'primary'}
+              size="sm"
+              isLoading={isSeeding}
+              onClick={() => void confirmPendingAction()}
             >
-              <button
-                type="button"
-                onClick={cancelPendingAction}
-                style={{
-                  padding: '10px 16px',
-                  border: '1px solid #ccc',
-                  borderRadius: '7px',
-                  background: '#fff',
-                  color: '#222',
-                  cursor: 'pointer'
-                }}
-              >
-                Batal
-              </button>
-
-              <button
-                type="button"
-                disabled={isSeeding}
-                onClick={() => {
-                  void confirmPendingAction();
-                }}
-                style={{
-                  padding: '10px 16px',
-                  border: 0,
-                  borderRadius: '7px',
-                  background: pendingAction === 'reset' ? '#b91c1c' : '#1d4ed8',
-                  color: '#fff',
-                  cursor: isSeeding ? 'not-allowed' : 'pointer',
-                  opacity: isSeeding ? 0.6 : 1
-                }}
-              >
-                {pendingAction === 'reset'
-                  ? 'Ya, reset database'
-                  : pendingAction === 'baseline'
-                    ? 'Ya, set baseline'
-                    : 'Ya, muat data uji'}
-              </button>
-            </div>
+              {pendingAction === 'reset'
+                ? 'Ya, reset database'
+                : pendingAction === 'baseline'
+                  ? 'Ya, set baseline'
+                  : 'Ya, muat data uji'}
+            </Button>
           </div>
         </div>
-      )}
+      </Modal>
 
-      {resetDebug && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 99999,
-            background: 'rgba(0, 0, 0, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '600px',
-              maxHeight: '80vh',
-              overflowY: 'auto',
-              background: '#fff',
-              color: '#222',
-              borderRadius: '12px',
-              padding: '24px',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
-            }}
-          >
-            <h2 style={{ marginTop: 0 }}>
-              Diagnostik: {resetDebug.action}
-            </h2>
+      {/* Modal untuk menampilkan debug info dari resetDebug */}
+      <Modal
+        isOpen={!!resetDebug}
+        onClose={() => setResetDebug(null)}
+        title={`Diagnostik: ${resetDebug?.action}`}
+        maxWidth="xl"
+      >
+        {resetDebug && (
+          <div className="space-y-4">
+            <div className="text-xs space-y-1 text-slate-700 dark:text-slate-300">
+              <p><strong>Aksi:</strong> {resetDebug.action}</p>
+              <p><strong>Status:</strong> {resetDebug.status}</p>
+              <p><strong>Tahap:</strong> {resetDebug.stage}</p>
+            </div>
 
-            <p>
-              <strong>Aksi:</strong> {resetDebug.action}
-              <strong>Status:</strong>{' '}
-              {resetDebug.status === 'running'
-                ? 'Sedang berjalan'
-                : resetDebug.status === 'success'
-                  ? 'Berhasil'
-                  : resetDebug.status === 'cancelled'
-                    ? 'Dibatalkan'
-                    : 'Gagal'}
-            </p>
-
-            <p>
-              <strong>Tahap:</strong> {resetDebug.stage}
-            </p>
-
-            <pre
-              style={{
-                whiteSpace: 'pre-wrap',
-                overflowWrap: 'anywhere',
-                background: '#f3f4f6',
-                padding: '14px',
-                borderRadius: '8px',
-                fontSize: '13px',
-              }}
-            >
+            <pre className="p-3.5 bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all border border-slate-200 dark:border-slate-800">
               {resetDebug.detail}
             </pre>
 
-            <button
-              type="button"
-              onClick={() => setResetDebug(null)}
-              style={{
-                padding: '10px 18px',
-                border: 0,
-                borderRadius: '6px',
-                background: '#222',
-                color: '#fff',
-                cursor: 'pointer',
-              }}
-            >
-              Tutup
-            </button>
+            <div className="flex justify-end pt-2">
+              <Button variant="secondary" size="sm" onClick={() => setResetDebug(null)}>
+                Tutup
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
+
       {/* Title & Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -1002,11 +906,11 @@ export const MigrasiDataPage: React.FC = () => {
         {/* Action button to download official template */}
         <div className="flex items-center gap-2">
           <Button
-            variant="outline"
+            variant="green"
             size="sm"
             onClick={handleDownloadTemplate}
             className="text-xs gap-1.5"
-            icon={<Download className="w-3.5 h-3.5 text-sky-600" />}
+            icon={<Download className="w-3.5 h-3.5 text-white" />}
           >
             <span>Unduh Template Excel (.xlsx)</span>
           </Button>
@@ -1038,7 +942,7 @@ export const MigrasiDataPage: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="w-4 h-4 text-sky-600" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-display">
+            <h3 className="text-normal font-medium text-slate-900 dark:text-slate-100">
               1. Unggah Berkas Batch Migrasi Akta Fisik (Excel / CSV)
             </h3>
           </div>
@@ -1074,8 +978,8 @@ export const MigrasiDataPage: React.FC = () => {
         {parseResult && (
           <div className="space-y-4 pt-2">
             {/* Summary cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs text-center">
+              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 ">
                 <span className="text-[10px] text-slate-500 uppercase font-bold">Total Baris</span>
                 <p className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
                   {parseResult.total}
@@ -1143,15 +1047,15 @@ export const MigrasiDataPage: React.FC = () => {
 
               <div className="flex items-center gap-2">
                 <Button
-                  variant="primary"
+                  variant="gradient"
                   size="sm"
                   onClick={handleCommitMigration}
                   isLoading={isCommitting}
+                  icon={<FileCheck2 className="w-4 h-4" />}
                   disabled={parseResult.validCount === 0}
                   className="text-xs gap-1.5"
                 >
-                  <FileCheck2 className="w-4 h-4" />
-                  <span>Komit &amp; Terapkan Migrasi ({parseResult.validCount} Akta)</span>
+                  <span>Commit &amp; Terapkan Migrasi ({parseResult.validCount} Akta)</span>
                 </Button>
               </div>
             </div>
@@ -1159,17 +1063,16 @@ export const MigrasiDataPage: React.FC = () => {
             {/* Pratinjau Tabel Interaktif */}
             <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto max-h-80 overflow-y-auto">
               <table className="w-full min-w-[860px] text-left text-xs border-collapse">
-                <thead className="bg-slate-50 dark:bg-slate-950/80 sticky top-0 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <thead className="bg-slate-50 dark:bg-slate-950/80 sticky top-0 border-b border-slate-200 dark:border-slate-800 text-center text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                   <tr>
                     <th className="p-2.5 text-center w-12">#</th>
                     <th className="p-2.5 w-24">No. Rep</th>
-                    <th className="p-2.5 w-20">No. Akta</th>
-                    <th className="p-2.5 w-28">Tanggal (ID)</th>
-                    <th className="p-2.5 w-20">Jam (WIB)</th>
+                    <th className="p-2.5 w-28">Tanggal Akta</th>
+                    <th className="p-2.5 w-20">Waktu</th>
                     <th className="p-2.5 min-w-44">Nama Akta</th>
                     <th className="p-2.5 min-w-48">Para Pihak</th>
                     <th className="p-2.5 w-20">Status</th>
-                    <th className="p-2.5 w-32">Validasi</th>
+                    <th className="p-2.5 min-w-48">Validasi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono">
@@ -1182,11 +1085,13 @@ export const MigrasiDataPage: React.FC = () => {
                           }`}
                       >
                         <td className="p-2 text-center text-slate-400 tabular-nums">{r.rowNo}</td>
-                        <td className="p-2 font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                          R-{r.nomor_repertorium}
-                        </td>
-                        <td className="p-2 text-slate-800 dark:text-slate-200 tabular-nums font-semibold">
-                          No. {r.nomor_akta}
+                        <td className="py-3.5 px-4 tabular-nums text-center">
+                          <div className="font-mono font-bold text-slate-900 dark:text-slate-100 text-sm text-center">
+                            {r.nomor_akta}
+                          </div>
+                          <div className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center justify-center gap-1 font-medium">
+                            <span className="font-semibold">R-{r.nomor_repertorium}</span>
+                          </div>
                         </td>
                         <td className="p-2 text-slate-700 dark:text-slate-300 font-sans">
                           {formatDateToId(r.tanggal_akta)}
@@ -1194,13 +1099,13 @@ export const MigrasiDataPage: React.FC = () => {
                         <td className="p-2.5 text-slate-600 dark:text-slate-400 tabular-nums">
                           {r.jam_akta}
                         </td>
-                        <td className="p-2.5 font-sans font-medium text-slate-900 dark:text-slate-100 min-w-44 max-w-xs">
+                        <td className="p-2.5 font-sans font-medium text-slate-900 dark:text-slate-100 min-w-44 max-w-xs text-center">
                           {r.nama_akta}
                         </td>
                         <td className="p-2.5 font-sans text-slate-700 dark:text-slate-200 min-w-56 max-w-md whitespace-pre-line text-xs font-normal leading-relaxed">
                           {r.para_pihak}
                         </td>
-                        <td className="p-2.5 font-sans">
+                        <td className="p-2.5 font-sans text-center">
                           <span
                             className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${r.status === 'AKTIF'
                               ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
@@ -1212,7 +1117,7 @@ export const MigrasiDataPage: React.FC = () => {
                         </td>
                         <td className="p-2.5 font-sans">
                           {isRowValid ? (
-                            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
+                            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium justify-center">
                               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Valid
                             </span>
                           ) : (
@@ -1221,7 +1126,7 @@ export const MigrasiDataPage: React.FC = () => {
                               title={r.validationMessage}
                             >
                               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate max-w-xs">{r.validationMessage}</span>
+                              <span>{r.validationMessage}</span>
                             </span>
                           )}
                         </td>
@@ -1236,11 +1141,11 @@ export const MigrasiDataPage: React.FC = () => {
       </div>
 
       {/* SECTION 2: STATUS TITIK AWAL & COUNTER DATABASE */}
-      <div className="p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-5">
+      <div className="px-6 py-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-5">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+          <div className="flex items-center gap-2 text-normal font-medium text-slate-900 dark:text-slate-100">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Status Counter SOT &amp; Titik Awal Ledger Database:</span>
+            <span>Status Counter SOT &amp; Titik Awal Ledger Database</span>
           </div>
           <span className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60">
             SOT Database Supabase
@@ -1286,8 +1191,10 @@ export const MigrasiDataPage: React.FC = () => {
 
           <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
             <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Waktu Akta Terakhir Commit:</span>
-            <p className="text-sm font-bold font-mono text-slate-800 dark:text-slate-200 mt-1.5 tabular-nums">
-              {repCounter.last_waktu_akta ? formatDateTimeWIB(repCounter.last_waktu_akta) : 'Belum ada data (Kosong)'}
+            <p className="text-sm font-bold font-mono text-slate-800 dark:text-slate-200 mt-1.5 tabular-nums whitespace-pre-line leading-relaxed">
+              {repCounter.last_waktu_akta
+                ? formatDateTimeWIB(repCounter.last_waktu_akta).replace(', ', '\n')
+                : 'Belum ada data (Kosong)'}
             </p>
             <p className="text-[11px] text-slate-400 mt-1">Batas acuan kronologi awal (BR-06)</p>
           </div>
@@ -1302,54 +1209,75 @@ export const MigrasiDataPage: React.FC = () => {
       </div>
 
       {/* SECTION 3: MANAJEMEN RESET BERSIH & PENYELARASAN TITIK AWAL */}
-      <div className="p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-4">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-display">
-            Aksi Kontrol Titik Awal &amp; Reset Basis Data
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Disediakan opsi untuk mereset sistem bersih dari 0, atau menyelaraskan counter fisik akhir Agustus 2026 (R-95073, Akta 537) sebagai persiapan migrasi berkas fisik September 2026.
-          </p>
-        </div>
+      <div className="px-4 py-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+        <div className="grid grid-cols-1 md:grid-cols-10 gap-6 md:gap-8 items-center px-4 md:px-10">
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 pt-2 w-full">
-          <Button
-            type="button"
-            variant="outline-danger"
-            size="sm"
-            onClick={() => requestActionConfirmation('reset')}
-            icon={<Trash2 className="w-3.5 h-3.5" />}
-            isLoading={isSeeding}
-            className="w-full sm:w-auto text-left sm:text-center"
-          >
-            Reset Total Database ke 0 (Clean Slate)
-          </Button>
+          {/* KOLOM KIRI: INFORMASI */}
+          <div className="md:col-span-6">
+            <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 mb-2.5">
+              Aksi Kontrol Titik Awal &amp; Reset Basis Data
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed max-w-md">
+              Disediakan opsi untuk mereset sistem bersih dari 0, atau menyelaraskan counter fisik akhir Agustus 2026 (R-95073, Akta 537) sebagai persiapan migrasi berkas fisik September 2026.
+            </p>
+          </div>
 
-          <Button
-            type="button"
-            variant="outline-success"
-            size="sm"
-            onClick={() => requestActionConfirmation('baseline')}
-            isLoading={isSeeding}
-            icon={<Check className="w-3.5 h-3.5" />}
-            className="w-full sm:w-auto text-left sm:text-center"
-          >
-            Set Counter Titik Awal ke Akhir Agustus 2026 (R-95073, Akta 537)
-          </Button>
+          {/* KOLOM KANAN: ACTION BUTTONS */}
+          <div className="md:col-span-4 w-full flex flex-col gap-2.5">
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => requestActionConfirmation('mock')}
-            isLoading={isSeeding}
-            icon={<RefreshCw className="w-3.5 h-3.5" />}
-            className="w-full sm:w-auto text-left sm:text-center"
-          >
-            Muat 3 Mock Data Uji (September 2026)
-          </Button>
+            <Button
+              type="button"
+              variant="outline-danger"
+              size="sm"
+              onClick={() => requestActionConfirmation('reset')}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              isLoading={isSeeding}
+              className="w-full justify-center"
+            >
+              Reset Database ke 0
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline-success"
+              size="sm"
+              onClick={() => requestActionConfirmation('baseline')}
+              icon={<Check className="w-3.5 h-3.5" />}
+              isLoading={isSeeding}
+              className="w-full justify-center"
+            >
+              Set Counter Awal
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => requestActionConfirmation('mock')}
+              icon={<RefreshCw className="w-3.5 h-3.5" />}
+              isLoading={isSeeding}
+              className="w-full justify-center"
+            >
+              Muat 3 Mock Data Uji
+            </Button>
+
+          </div>
         </div>
       </div>
+
+      {/* SECTION 4: PENCADANGAN & PEMULIHAN SISTEM (BACKUP & DISASTER RECOVERY) */}
+      <BackupRecoverySection onRestoreSuccess={refreshCounters} />
+
+      {/* Backup Recovery Modal (Akses Cepat) */}
+      <BackupRecoveryModal
+        isOpen={isBackupRecoveryOpen}
+        onClose={() => setIsBackupRecoveryOpen(false)}
+        onRestoreSuccess={() => {
+          setIsBackupRecoveryOpen(false);
+          refreshCounters();
+        }}
+      />
+
     </div>
   );
 };

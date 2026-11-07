@@ -10,6 +10,8 @@ import {
   Lock,
   Hash,
   RefreshCw,
+  TrendingUp,
+  TrendingDown,
 } from 'lucide-react';
 import { fetchLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
 import { fetchAllDeeds } from '../../services/aktaService';
@@ -31,6 +33,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
+  const [allDeeds, setAllDeeds] = useState<Akta[]>([]);
+
   // Fungsi pemuat data tersinkronisasi
   const loadData = useCallback(async (showRefreshingSpinner = false) => {
     if (showRefreshingSpinner) setIsRefreshing(true);
@@ -41,6 +45,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       ]);
       setMetrics(m);
       setTotalAllDeeds(deeds.length);
+      setAllDeeds(deeds);
 
       const sorted = [...deeds].sort((a, b) => b.nomor_repertorium - a.nomor_repertorium);
       setRecentDeeds(sorted.slice(0, 6));
@@ -62,6 +67,54 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
     return () => clearInterval(timer);
   }, [loadData]);
+
+  const growthStats = React.useMemo(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const elapsedDays = now.getDate();
+
+    const countByDate = (targetYear: number, targetMonth: number, maxDay: number) =>
+      allDeeds.filter(d => {
+        const date = new Date(`${d.tanggal_akta}T00:00:00`);
+
+        return (
+          date.getFullYear() === targetYear &&
+          date.getMonth() === targetMonth &&
+          date.getDate() <= maxDay
+        );
+      }).length;
+
+    const previousDate = new Date(year, month - 1, 1);
+    const previousMaxDay = Math.min(
+      elapsedDays,
+      new Date(year, month, 0).getDate()
+    );
+
+    const currentTotal = countByDate(year, month, elapsedDays);
+    const previousTotal = countByDate(
+      previousDate.getFullYear(),
+      previousDate.getMonth(),
+      previousMaxDay
+    );
+
+    const percentage = previousTotal > 0
+      ? ((currentTotal - previousTotal) / previousTotal) * 100
+      : currentTotal > 0 ? null : 0;
+
+    // Jumlah akta kumulatif per hari pada bulan berjalan
+    const dailyTotals = Array.from({ length: elapsedDays }, (_, index) =>
+      countByDate(year, month, index + 1)
+    );
+
+    return {
+      percentage,
+      dailyTotals,
+      previousTotal,
+    };
+  }, [allDeeds]);
+
+  const growthPercentage = growthStats.percentage;
 
   return (
     <div className="space-y-6">
@@ -144,7 +197,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         <div className="p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-1 text-slate-500 dark:text-slate-400">
-              <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase truncate">Total Akta</span>
+              <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase truncate">Total Akta Bulan Ini</span>
               <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
                 <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
@@ -154,17 +207,95 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                 {isLoading ? '-' : metrics?.totalAktaBulanIni ?? 0}
               </span>
               <span className="text-[11px] sm:text-xs font-medium text-slate-400">akta</span>
+
+              {!isLoading && (
+                <span
+                  className={`ml-auto inline-flex items-center gap-1 text-[10px] sm:text-xs font-bold whitespace-nowrap ${growthPercentage !== null && growthPercentage > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : growthPercentage !== null && growthPercentage < 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-slate-400'
+                    }`}
+                >
+                  {growthPercentage !== null && growthPercentage > 0 ? (
+                    <TrendingUp className="w-3.5 h-3.5" />
+                  ) : growthPercentage !== null && growthPercentage < 0 ? (
+                    <TrendingDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <span>—</span>
+                  )}
+
+                  {growthPercentage === null || growthPercentage === 0
+                    ? '0%'
+                    : `${growthPercentage > 0 ? '+' : ''}${growthPercentage.toFixed(1)}%`}
+                </span>
+              )}
             </div>
           </div>
-          <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs flex-wrap">
-            <span className="text-emerald-600 dark:text-emerald-400 font-semibold font-mono tabular-nums">
-              {metrics?.totalAktif ?? 0} Aktif
-            </span>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="text-rose-600 dark:text-rose-400 font-semibold font-mono tabular-nums">
-              {metrics?.totalBatal ?? 0} Batal
-            </span>
+
+          <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs flex-wrap">
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold font-mono tabular-nums">
+                {metrics?.totalAktif ?? 0} Aktif
+              </span>
+              <span className="text-slate-300 dark:text-slate-700">·</span>
+              <span className="text-rose-600 dark:text-rose-400 font-semibold font-mono tabular-nums">
+                {metrics?.totalBatal ?? 0} Batal
+              </span>
+            </div>
+
+            <div className="flex flex-col items-center gap-0.5 shrink-0">
+              <svg
+                viewBox="0 0 100 30"
+                className="w-16 sm:w-20 h-6 overflow-visible"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label="Tren kumulatif jumlah akta bulan ini"
+              >
+                {growthStats.dailyTotals.length > 1 && (() => {
+                  const values = growthStats.dailyTotals;
+                  const max = Math.max(...values, 1);
+
+                  const points = values.map((value, index) => {
+                    const x = (index / (values.length - 1)) * 100;
+                    const y = 26 - (value / max) * 22;
+
+                    return `${x},${y}`;
+                  }).join(' ');
+
+                  const trend = values[values.length - 1] - values[0];
+
+                  const strokeColor =
+                    trend > 0 ? '#10b981' :
+                      trend < 0 ? '#e11d48' :
+                        '#94a3b8';
+
+                  return (
+                    <>
+                      <polyline
+                        points={points}
+                        fill="none"
+                        stroke={strokeColor}
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <circle
+                        cx="100"
+                        cy={26 - (values[values.length - 1] / max) * 22}
+                        r="2.5"
+                        fill={strokeColor}
+                      />
+                    </>
+                  );
+                })()}
+              </svg>
+              <span className="text-[8px] sm:text-[9px] text-slate-400 whitespace-nowrap">
+                Pertumbuhan harian
+              </span>
+            </div>
           </div>
+
         </div>
 
         {/* KPI 2: Nomor Akta Terakhir Bulan Ini */}
@@ -189,8 +320,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[10px] sm:text-[11px] text-slate-500 truncate">
             <span>
               {metrics && metrics.nomorAktaTerakhirBulanIni > 0
-                ? 'Reset setiap bulan (BR-01)'
-                : `Terakhir di ${metrics?.namaBulanLalu ?? 'Bulan Lalu'} (${metrics?.counterAktaBulanLalu ?? 0})`}
+                ? 'No. Akta reset setiap bulan'
+                : `No. Terakhir di ${metrics?.namaBulanLalu ?? 'Bulan Lalu'} ${metrics?.counterAktaBulanLalu ?? 0}`}
             </span>
           </div>
         </div>

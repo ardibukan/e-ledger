@@ -34,7 +34,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
     canEditDeed: 'OWN_ONLY',
     canManageUsers: false,
     canViewAuditTrail: false,
-    canExportReports: true,
+    canExportReports: false,
     canImportMigration: false,
   },
   NOTARIS: {

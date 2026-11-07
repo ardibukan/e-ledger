@@ -68,7 +68,7 @@ const shouldDisableVideo = (): boolean => {
     deviceMemory?: number;
   };
 
-  const lowMemory = nav.deviceMemory !== undefined && nav.deviceMemory <= 8;
+  const lowMemory = nav.deviceMemory !== undefined && nav.deviceMemory <= 4;
   const lowCPU = nav.hardwareConcurrency !== undefined &&
     nav.hardwareConcurrency <= 2;
 
@@ -160,11 +160,12 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
 
   // Handle Carousel Auto-Slide
   useEffect(() => {
-    if (disableVideo || CAROUSEL_SLIDES.length <= 1) return;
+    if (CAROUSEL_SLIDES.length <= 1) return;
 
     const timer = setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % CAROUSEL_SLIDES.length);
     }, 6000);
+
     return () => clearInterval(timer);
   }, []);
 
@@ -241,6 +242,19 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
     setRole('STAF_INPUT');
   };
 
+  const sanitizeName = (str: string): string => {
+    if (!str) return '';
+
+    return str
+      .trim()
+      .replace(/\s+/g, ' ') // Gabungkan spasi berlebih/ganda menjadi 1 spasi
+      .toLowerCase()
+      .replace(/(?:^|[\s\-'`\.])\S/g, (char) => char.toUpperCase());
+  };
+
+  const sanitizedFullName = sanitizeName(fullName);
+  const sanitizedUsername = username.trim().toLowerCase();
+
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isFormValid) return;
@@ -251,8 +265,8 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
 
     try {
       const res = await register({
-        username: username.trim(),
-        fullName: fullName.trim(),
+        username: sanitizedUsername,
+        fullName: sanitizedFullName,
         email: identifier.trim(),
         password,
         role
@@ -279,7 +293,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
       setLoading(false);
     }
   };
-
 
   const handleResendConfirmation = async () => {
     if (!pendingEmail) return;
@@ -577,7 +590,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
           </div>
 
           {/* 2. Area Scroll Form (flex-1 mengisi sisa ruang, overflow-y-auto aktif) */}
-          <div className="flex-1 overflow-y-auto custom-scrollbar px-6 sm:px-12 md:px-16 lg:px-20 py-20 relative z-20">
+          <div className="flex-1 overflow-y-auto custom-scrollbar px-6 sm:px-12 md:px-16 lg:px-20 py-20 sm:py-5 relative z-20">
             <div className="w-full max-w-[430px] mx-auto space-y-6">
 
               {/* Mobile Branding Header */}
@@ -987,6 +1000,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                         {isLogin && (
                           <button
                             type="button"
+                            tabIndex={-1}
                             onClick={() => {
                               setIsForgotPasswordView(true);
                               setErrorMessage(null);

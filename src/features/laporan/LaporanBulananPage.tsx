@@ -13,7 +13,6 @@ import { getSupabaseClient } from '../../core/supabase/client';
 import {
   FileSpreadsheet,
   FileDown,
-  Calendar,
   FileText,
   Scale,
   RefreshCw,
@@ -23,7 +22,9 @@ import {
   Scroll,
   Minus,
   Plus,
+  CalendarDays,
 } from 'lucide-react';
+import { BadgeSelect } from '../../components/ui/BadgeSelect';
 
 export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = ({ }) => {
   useAuth();
@@ -148,7 +149,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
       .sort((a, b) => b.localeCompare(a))
       .map(pKey => ({
         value: pKey,
-        label: `${formatPeriodeNama(pKey)} (${periodMap[pKey]} Akta Tercatat)`,
+        label: `${formatPeriodeNama(pKey)} (${periodMap[pKey]} Akta)`,
         count: periodMap[pKey]
       }));
 
@@ -198,6 +199,27 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
       setSelectedMonthNum(parseInt(m, 10));
     }
   };
+
+  const yearOptions = availableYears.map((yr) => ({
+    value: String(yr),
+    label: String(yr),
+    badge: `${yearStats[yr]?.total || 0} Akta`
+  }));
+
+  // Quick Jumper Options
+  const quickJumpOptions = periodsWithData
+    .filter(p => p.value.startsWith(`${selectedYear}-`))
+    .map(p => {
+      const match = p.label.match(
+        /^(.*?)\s*\(([\d.,]+)\s*Akta\)$/i
+      );
+
+      return {
+        value: p.value,
+        label: match ? match[1] : p.label,
+        badge: match ? `${match[2]} Akta` : undefined
+      };
+    });
 
   const totalAkta = deeds.length;
   const totalAktif = deeds.filter(d => d.status === 'AKTIF').length;
@@ -274,7 +296,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
               : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/60 dark:border-amber-800/60'
               }`}>
               <Database className="w-3 h-3" />
-              <span>{isSupabaseActive ? 'Realtime Database' : 'Local Storage'}</span>
+              <span>{isSupabaseActive ? 'Realtime DB' : 'Local Storage'}</span>
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -289,7 +311,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
             onClick={() => loadData(true)}
             isLoading={isSyncing}
             icon={<RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />}
-            title="Segarkan data dari database Supabase"
+            title="Segarkan data dari database"
           >
             Perbarui Data
           </Button>
@@ -407,78 +429,67 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
 
       {/* Scalable Multi-Tier Period Navigation Panel (Tahun & Grid 12 Bulan) */}
       <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-4">
-        {/* Tier 1: Year Selector Tabs & Summary */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+        {/* Tier 1: Year Selector & Summary */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mr-1">
-              <Calendar className="w-3.5 h-3.5 text-sky-600" />
-              Tahun:
+            <span className="text-xs font-semibold text-slate-500 tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
+              <CalendarDays className="w-3.5 h-3.5 text-sky-600" />
+              Tahun
             </span>
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 max-w-full">
-              {availableYears.map(yr => {
-                const yrTotal = yearStats[yr]?.total || 0;
-                const isYrActive = selectedYear === yr;
-                return (
-                  <button
-                    key={yr}
-                    type="button"
-                    onClick={() => setSelectedYear(yr)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${isYrActive
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-sm ring-2 ring-slate-900/10 dark:ring-slate-100/20'
-                      : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                      }`}
-                  >
-                    <span>{yr}</span>
-                    <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded-md ${isYrActive
-                      ? 'bg-white/20 text-white dark:bg-slate-900/20 dark:text-slate-900'
-                      : yrTotal > 0
-                        ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-slate-200/60 dark:bg-slate-700 text-slate-400'
-                      }`}>
-                      {yrTotal} Akta
-                    </span>
-                  </button>
-                );
-              })}
+
+            <div className="w-fit">
+              <BadgeSelect
+                value={String(selectedYear)}
+                onChange={(value) => setSelectedYear((value))}
+                options={yearOptions}
+                placeholder="Pilih Tahun"
+                triggerClassName="!py-1.5 !px-3 !rounded-xl"
+                menuClassName="!w-[190px]"
+                maxMenuHeight={256}
+                title="Pilih Tahun Data Akta"
+              />
             </div>
           </div>
 
           <div className="flex items-center gap-2 self-end sm:self-center">
             {/* Quick Jumper Dropdown for Direct Access */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 ">
               <span className="text-[11px] text-slate-400 hidden md:inline">Lompat Cepat:</span>
-              <select
-                value={selectedMonth}
-                onChange={(e) => handleQuickJump(e.target.value)}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
-                title="Lompat langsung ke periode dengan data akta"
-              >
-                {periodsWithData.length === 0 ? (
-                  <option value="2026-10">Oktober 2026 (0 Akta)</option>
-                ) : (
-                  periodsWithData.map(p => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))
-                )}
-              </select>
+              <div>
+                <BadgeSelect
+                  value={selectedMonth}
+                  onChange={handleQuickJump}
+                  options={quickJumpOptions}
+                  placeholder="Pilih Periode"
+                  title="Quick Jump to Month with Data"
+                  triggerClassName="!py-1.5 !px-3 !rounded-xl"
+                  maxMenuHeight={256}
+                />
+              </div>
             </div>
+
           </div>
         </div>
 
         {/* Tier 2: 12-Month Interactive Grid for Selected Year */}
         <div>
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              Pilih Bulan Laporan — Tahun {selectedYear} ({currentYearTotal} Total Akta)
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Pilih Bulan Laporan
+              </span>
+              <span className="text-xs font-semibold text-slate-500">
+                Tahun {selectedYear} ({currentYearTotal} Total Akta)
+              </span>
+            </div>
             <span className="text-[11px] font-mono text-slate-400">
               {lastSyncTime ? `Terakhir diperbarui: ${lastSyncTime}` : ''}
             </span>
+
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-6 gap-2">
+          <div className="grid grid-flow-col grid-rows-2 auto-cols-[minmax(100px,1fr)] sm:grid-flow-row sm:grid-rows-none sm:auto-cols-auto sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-6 overflow-x-auto sm:overflow-x-visible gap-2 pb-2">
+
             {BULAN_INDO.map((namaBulan, idx) => {
               const mNum = idx + 1;
               const isSelected = selectedMonthNum === mNum;
@@ -519,29 +530,40 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
         </div>
 
         {/* Tier 3: Sequential Auditor Stepper (1-Click Audit Navigation) */}
-        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
           <button
             type="button"
             onClick={handlePrevMonth}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+            className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer order-2 sm:order-1"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
             <span>Bulan Sebelumnya</span>
           </button>
 
-          <div className="text-center">
-            <span className="text-[11px] text-slate-400 uppercase font-semibold tracking-wider block">
-              Periode Aktif Terpilih:
+          <div className="flex flex-col items-center gap-1 order-1 sm:order-2">
+            <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
+              Periode Terpilih
             </span>
-            <span className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-display">
-              {formatPeriodeNama(selectedMonth)} · <span className={totalAkta > 0 ? 'text-emerald-600 dark:text-emerald-400 font-mono' : 'text-slate-400 font-mono'}>{totalAkta} Akta</span>
-            </span>
+
+            {/* Modern Badge Container */}
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60 shadow-2xs">
+              <span className="text-xs font-extrabold text-slate-900 dark:text-slate-100 font-display">
+                {formatPeriodeNama(selectedMonth)}
+              </span>
+              <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-600" />
+              <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-full ${totalAkta > 0
+                  ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                  : 'bg-slate-200/60 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400'
+                }`}>
+                {totalAkta} Akta
+              </span>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={handleNextMonth}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+            className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer order-3"
           >
             <span>Bulan Berikutnya</span>
             <ChevronRight className="w-3.5 h-3.5" />
@@ -550,7 +572,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
       </div>
 
       {/* Metric Cards for Active Month */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
         <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
           <span className="text-xs font-semibold text-slate-500">Volume Akta ({formatPeriodeNama(selectedMonth)})</span>
           <p className="text-2xl font-extrabold font-display text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
@@ -715,6 +737,6 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
           </div>
         </div>
       </div>
-    </div>
+    </div >
   );
 };

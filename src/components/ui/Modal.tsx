@@ -60,9 +60,9 @@ export const Modal: React.FC<ModalProps> = ({
         {/* Header */}
         <div className="flex items-start justify-between p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800/80 shrink-0">
           <div>
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
+            <h2 className="text-base sm:text-lg font-medium text-slate-900 dark:text-slate-100 tracking-tight">
               {title}
-            </h3>
+            </h2>
             {description && (
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 {description}

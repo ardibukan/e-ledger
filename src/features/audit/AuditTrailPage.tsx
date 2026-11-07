@@ -308,7 +308,7 @@ const loadLogs = async () => {
                         {log.actor_role}
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-sans font-semibold text-slate-800 dark:text-slate-200">
+                    <td className="py-3 px-4 font-sans font-semibold text-slate-800 dark:text-slate-200 text-center">
                       {log.record_identifier || log.table_name}
                     </td>
                     <td className="py-3 px-4 text-slate-400 text-[11px]">
@@ -573,7 +573,7 @@ const loadLogs = async () => {
             <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2 text-[11px] text-slate-500">
                 <span className="inline-block w-2.5 h-2.5 rounded bg-emerald-100 border border-emerald-300 dark:bg-emerald-950 dark:border-emerald-800" />
-                <span>Perubahan Data Detected</span>
+                <span>Perubahan Data</span>
               </div>
               <Button size="sm" variant="outline" onClick={() => setSelectedLog(null)}>
                 Tutup

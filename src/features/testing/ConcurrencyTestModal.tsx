@@ -507,11 +507,12 @@ export const SEQUENTIAL_DEFINITIONS: TestResult[] = [
   makeResult('T-05', 'Batch Atomic Rollback', 'Item valid diproses sebelum item cacat; exception harus membatalkan semua perubahan batch.'),
   makeResult('T-06', 'Atomic Rollback Simulation', 'Pemeriksaan counter global, semua counter bulanan, akta, repertorium, dan audit setelah exception.'),
   makeResult('T-07', 'Monthly Reset & Repertorium Continuity', 'Dua akta di bulan baru mendapat nomor bulanan 1,2; bulan selanjutnya kembali 1; repertorium tetap kumulatif.'),
-  makeResult('T-08', 'End-to-End Batch Flow (createBatchStaging & commitBatch)', 'Alur integrasi nyata createBatchStaging() & commitBatch(): verifikasi batch_staging pra-commit, penolakan total batch cacat (REJECTED), commit atomik 20 akta & 20 repertorium (COMMITTED), penautan test_run_id pada batch_logs, serta verifikasi pembersihan staging/log saat cleanup.'),
+  makeResult('T-08', 'End-to-End Batch Flow (createBatchStaging & commitBatch)', 'Alur integrasi nyata createBatchStaging() & commitBatch(): verifikasi batch_staging pra-commit, penolakan total batch cacat (REJECTED), commit atomik 50 akta & 50 repertorium (COMMITTED), penautan test_run_id pada batch_logs, serta verifikasi pembersihan staging/log saat cleanup.'),
   makeResult('T-09', 'Hard-Delete Trigger Guard', 'Helper transaksional membuktikan trigger E-INTEGRITY-01 benar-benar aktif.'),
   makeResult('T-10', 'RBAC & Privacy Masking', 'Perlu sesi autentikasi role berbeda dan endpoint baca yang memang menerapkan masking server-side.'),
-  makeResult('T-11', 'Batch Limit 21', 'Batch 21 item ditolak sebelum counter atau tabel berubah.'),
-  makeResult('T-12', 'SOT Counter Integrity', 'Counter global/bulanan tidak boleh berada di bawah maksimum data yang tersimpan; bukan uji baseline September yang hanya berlaku pada DB baru.')
+  makeResult('T-11', 'Batch Limit 51', 'Batch 51 item ditolak sebelum counter atau tabel berubah.'),
+  makeResult('T-12', 'SOT Counter Integrity', 'Counter global/bulanan tidak boleh berada di bawah maksimum data yang tersimpan; bukan uji baseline September yang hanya berlaku pada DB baru.'),
+  makeResult('T-13', 'Fidusia Interval Tolerance (2 mins)', 'Akta berjenis fidusia diizinkan berjarak 2 menit. A1 (Fidusia) dan A2 (Fidusia) berjarak 2 menit harus sukses, sedangkan jarak 1 menit ditolak.'),
 ];
 
 export async function runParallelSuite(
@@ -866,7 +867,7 @@ export async function runSequentialSuite(
     const before = await getGlobalSnapshot(client);
     const anchor = nextMonthAnchor(before);
     const t1 = dateAt(anchor, 30);
-    const t2 = dateAt(anchor, 40);
+    const t2 = dateAt(anchor, 39);
     const id1 = crypto.randomUUID();
     const id2 = crypto.randomUUID();
     return withCleanup(client, [id1, id2], async () => {
@@ -930,9 +931,25 @@ export async function runSequentialSuite(
       assertJsonEqual(rows.map((r) => r.nama_akta), ['T-04 Early', 'T-04 Middle', 'T-04 Late'], 'Identitas item tidak sejalan dengan urutan kronologis.');
       assertJsonEqual(rows.map((r) => asSafeNumber(r.nomor_repertorium, 'R')).sort((a, b) => a - b), [c0 + 1, c0 + 2, c0 + 3], 'Nomor repertorium tidak relatif berurutan setelah sorting.');
       assertJsonEqual(rows.map((r) => r.nomor_akta).sort((a, b) => a - b), [m0 + 1, m0 + 2, m0 + 3], 'Nomor bulanan tidak relatif berurutan setelah sorting.');
+      
+      // Kode lama
+      // const pair = await getRepertoriumForAkta(client, rows.map((r) => r.id));
+      // const audit = await getAuditByRun(client, id);
+      // assert(pair.length === 3 && audit.length === 3, 'Batch sukses tidak memiliki tiga repertorium dan tiga audit.');
+
       const pair = await getRepertoriumForAkta(client, rows.map((r) => r.id));
       const audit = await getAuditByRun(client, id);
-      assert(pair.length === 3 && audit.length === 3, 'Batch sukses tidak memiliki tiga repertorium dan tiga audit.');
+
+      // Validasi repertorium: satu pasangan untuk setiap akta.
+      assert( pair.length === 3, `Seharusnya 3 repertorium, didapat ${pair.length}.` );
+
+      // Validasi audit: 3 audit akta + 1 audit batch.
+      assert( audit.length === 4, `Seharusnya 4 audit (3 akta + 1 BATCH_COMMIT), didapat ${audit.length}.` );
+
+      // Pastikan event BATCH_COMMIT benar-benar tercatat.
+      const batchAudit = audit.filter( (r) => r.action === 'BATCH_COMMIT' );
+      assert( batchAudit.length === 1, `Seharusnya 1 audit BATCH_COMMIT, didapat ${batchAudit.length}.` );
+
       for (const row of rows) assert(pair.filter((r) => r.akta_id === row.id && asSafeNumber(r.nomor_repertorium, 'R') === asSafeNumber(row.nomor_repertorium, 'akta R')).length === 1, `Relasi repertorium tidak cocok untuk ${row.id}.`);
       const after = await getGlobalSnapshot(client);
       const periodAfter = await getPeriodSnapshot(client, period);
@@ -1113,9 +1130,9 @@ export async function runSequentialSuite(
       assert(invalidAkta.length === 0, 'All-or-Nothing gagal: ditemukan akta tersimpan untuk batch yang berstatus REJECTED.');
 
       // -----------------------------------------------------------------------
-      // 2. UJI ALUR NYATA BATCH 20 AKTA VALID (createBatchStaging + commitBatch)
-      // Membuktikan alur pengguna penuh: 20 akta valid di-stage, diverifikasi VALID,
-      // di-commit secara atomik menjadi 20 akta & 20 repertorium berurutan tanpa gap.
+      // 2. UJI ALUR NYATA BATCH 50 AKTA VALID (createBatchStaging + commitBatch)
+      // Membuktikan alur pengguna penuh: 50 akta valid di-stage, diverifikasi VALID,
+      // di-commit secara atomik menjadi 50 akta & 50 repertorium berurutan tanpa gap.
       // -----------------------------------------------------------------------
       const deedCategories = [
         'Pendirian Badan Usaha PT',
@@ -1124,7 +1141,7 @@ export async function runSequentialSuite(
         'Kuasa Menjual & Membebankan Hak',
         'Pernyataan Keputusan Sirkuler RUPS'
       ];
-      const validRows: AktaInput[] = Array.from({ length: 20 }, (_, i) => {
+      const validRows: AktaInput[] = Array.from({ length: 50 }, (_, i) => {
         const dt = dateAt(anchor, 30 + i * 15);
         return {
           tanggal_akta: dt.tanggal,
@@ -1137,20 +1154,21 @@ export async function runSequentialSuite(
         };
       });
 
-      const validStaging = createBatchStaging('batch_20_resmi.xlsx', validRows, 'Admin Test Runner', 'ADMIN', validTestRunId);
-      assert(validStaging.validationReport.isAllValid, '20 akta valid seharusnya 100% lulus validasi awal.');
-      assert(validStaging.stagingRows.length === 20, 'Harus ada tepat 20 baris staging.');
+      // Ubah nama file staging dan assertion jumlah baris staging
+      const validStaging = createBatchStaging('batch_50_resmi.xlsx', validRows, 'Admin Test Runner', 'ADMIN', validTestRunId);
+      assert(validStaging.validationReport.isAllValid, '50 akta valid seharusnya 100% lulus validasi awal.');
+      assert(validStaging.stagingRows.length === 50, 'Harus ada tepat 50 baris staging.');
 
       // Simpan baris staging ke Supabase PostgreSQL
       await stageBatchToSupabase(client, validStaging.batchLog, validStaging.stagingRows);
 
-      // Verifikasi seluruh 20 baris batch_staging berstatus VALID sebelum commit
+      // Verifikasi seluruh 50 baris batch_staging berstatus VALID sebelum commit
       const { data: preValidStagingDb, error: preValidStagingErr } = await client
         .from('batch_staging')
         .select('row_no, validation_status')
         .eq('batch_id', validStaging.batchLog.id);
       assert(!preValidStagingErr, `Baca batch_staging valid gagal: ${errorText(preValidStagingErr as RpcError | null)}`);
-      assert(preValidStagingDb?.length === 20, `Jumlah baris staging di DB harus 20, didapat: ${preValidStagingDb?.length}.`);
+      assert(preValidStagingDb?.length === 50, `Jumlah baris staging di DB harus 50, didapat: ${preValidStagingDb?.length}.`);
       assert(
         preValidStagingDb?.every((r) => r.validation_status === 'VALID'),
         'Seluruh baris batch_staging harus berstatus VALID sebelum commit.'
@@ -1164,8 +1182,8 @@ export async function runSequentialSuite(
         'ADMIN',
         client
       );
-      assert(commitResult.success, `commitBatch() 20 akta gagal: ${commitResult.message}`);
-      assert(commitResult.committed_count === 20, `committed_count seharusnya 20, didapat: ${commitResult.committed_count}`);
+      assert(commitResult.success, `commitBatch() 50 akta gagal: ${commitResult.message}`);
+      assert(commitResult.committed_count === 50, `committed_count seharusnya 50, didapat: ${commitResult.committed_count}`);
 
       // Verifikasi status akhir batch_logs di database Supabase adalah COMMITTED
       const { data: committedLogDb, error: committedLogErr } = await client
@@ -1178,31 +1196,32 @@ export async function runSequentialSuite(
       assert(committedLogDb.test_run_id === validTestRunId, `batch_logs.test_run_id (${committedLogDb.test_run_id}) tidak cocok dengan ${validTestRunId}.`);
       assert(Boolean(committedLogDb.committed_at), 'batch_logs wajib mencatat committed_at.');
 
-      // Verifikasi 20 baris akta dan 20 pasangan repertorium di database
+      // Verifikasi 50 baris akta dan 50 pasangan repertorium di database
       const [savedAkta, savedAudit] = await Promise.all([
         getAktaByRun(client, validTestRunId),
         getAuditByRun(client, validTestRunId)
       ]);
-      assert(savedAkta.length === 20, `Seharusnya ada 20 akta di tabel akta, didapat ${savedAkta.length}.`);
+      assert(savedAkta.length === 50, `Seharusnya ada 50 akta di tabel akta, didapat ${savedAkta.length}.`);
       const savedReps = await getRepertoriumForAkta(client, savedAkta.map((r) => r.id));
-      assert(savedReps.length === 20, `Seharusnya ada tepat 20 baris repertorium berpasangan 1:1, didapat ${savedReps.length}.`);
-      assert(savedAudit.length >= 20, `Audit trail harus memuat log untuk 20 akta yang tersimpan.`);
+      assert(savedReps.length === 50, `Seharusnya ada tepat 50 baris repertorium berpasangan 1:1, didapat ${savedReps.length}.`);
+      assert(savedAudit.length >= 50, `Audit trail harus memuat log untuk 50 akta yang tersimpan.`);
 
       // Verifikasi nomor repertorium dan nomor bulanan kontinu tanpa gap
       const repNumbers = savedAkta.map((r) => asSafeNumber(r.nomor_repertorium, 'R')).sort((a, b) => a - b);
       const monthlyNumbers = savedAkta.map((r) => r.nomor_akta).sort((a, b) => a - b);
-      assertJsonEqual(repNumbers, Array.from({ length: 20 }, (_, i) => c0 + i + 1), 'Nomor repertorium hasil commit batch 20 tidak kontinu tanpa gap.');
-      assertJsonEqual(monthlyNumbers, Array.from({ length: 20 }, (_, i) => m0 + i + 1), 'Nomor bulanan hasil commit batch 20 tidak kontinu tanpa gap.');
+      assertJsonEqual(repNumbers, Array.from({ length: 50 }, (_, i) => c0 + i + 1), 'Nomor repertorium hasil commit batch 50 tidak kontinu tanpa gap.');
+      assertJsonEqual(monthlyNumbers, Array.from({ length: 50 }, (_, i) => m0 + i + 1), 'Nomor bulanan hasil commit batch 50 tidak kontinu tanpa gap.');
 
-      // Verifikasi counter di database bertambah tepat 20
+
+      // Verifikasi counter di database bertambah tepat 50
       const after = await getGlobalSnapshot(client);
       const monthAfter = await getPeriodSnapshot(client, period);
-      assert(asSafeNumber(after.counter.last_number, 'counter global akhir') === c0 + 20, `Counter global tidak bertambah tepat 20 (${c0}→${after.counter.last_number}).`);
-      assert(monthAfter.counterValue === m0 + 20, `Counter bulanan tidak bertambah tepat 20 (${m0}→${monthAfter.counterValue}).`);
+      assert(asSafeNumber(after.counter.last_number, 'counter global akhir') === c0 + 50, `Counter global tidak bertambah tepat 50 (${c0}→${after.counter.last_number}).`);
+      assert(monthAfter.counterValue === m0 + 50, `Counter bulanan tidak bertambah tepat 50 (${m0}→${monthAfter.counterValue}).`);
 
       return `Alur integrasi batch sesungguhnya (createBatchStaging & commitBatch) berhasil diverifikasi:
 1. Penolakan total batch tidak valid: batch_staging baris #2 mencatat INVALID sebelum commit, commitBatch() menolak total, batch_logs berstatus REJECTED dengan test_run_id dan error_summary, 0 akta / repertorium tersimpan.
-2. Keberhasilan batch 20 akta valid: 20 baris batch_staging berstatus VALID sebelum commit, commitBatch() berhasil menerbitkan 20 akta dan 20 pasangan repertorium berurutan tanpa gap (R-${c0 + 1} s/d R-${c0 + 20}), status batch_logs menjadi COMMITTED dengan test_run_id, counter global dan bulanan bertambah tepat +20.
+2. Keberhasilan batch 50 akta valid: 50 baris batch_staging berstatus VALID sebelum commit, commitBatch() berhasil menerbitkan 50 akta dan 50 pasangan repertorium berurutan tanpa gap (R-${c0 + 1} s/d R-${c0 + 50}), status batch_logs menjadi COMMITTED dengan test_run_id, counter global dan bulanan bertambah tepat +50.
 3. Cleanup otomatis diverifikasi: seluruh data staging uji, batch_logs, akta, repertorium, dan audit log berhasil dihapus bersih tanpa meninggalkan jejak.`;
     });
   }, callbacks.onResult));
@@ -1230,7 +1249,7 @@ export async function runSequentialSuite(
     const anchor = nextMonthAnchor(before);
     const id = crypto.randomUUID();
     return withCleanup(client, [id], async () => {
-      const deeds = Array.from({ length: 21 }, (_, i) => {
+      const deeds = Array.from({ length: 51 }, (_, i) => {
         const dt = dateAt(anchor, 30 + i * 15);
         return {
           client_row_id: `row-${String(i + 1).padStart(2, '0')}`,
@@ -1243,10 +1262,10 @@ export async function runSequentialSuite(
         };
       });
       const result = await callBatch(client, deeds, id);
-      assert(result.error && errorText(result.error).includes('E-BATCH-LIMIT-01'), `Batch 21 harus ditolak E-BATCH-LIMIT-01: ${errorText(result.error)}`);
-      assertJsonEqual(await getGlobalSnapshot(client), before, 'Batch 21 menyentuh counter/state sebelum ditolak.');
+      assert(result.error && errorText(result.error).includes('E-BATCH-LIMIT-01'), `Batch 51 harus ditolak E-BATCH-LIMIT-01: ${errorText(result.error)}`);
+      assertJsonEqual(await getGlobalSnapshot(client), before, 'Batch 51 menyentuh counter/state sebelum ditolak.');
       await assertNoRowsForRuns(client, [id]);
-      return 'Batch 21 ditolak pada validasi awal E-BATCH-LIMIT-01; seluruh snapshot counter/bulanan dan tabel terkait tidak berubah.';
+      return 'Batch 51 ditolak pada validasi awal E-BATCH-LIMIT-01; seluruh snapshot counter/bulanan dan tabel terkait tidak berubah.';
     });
   }, callbacks.onResult));
 
@@ -1274,9 +1293,37 @@ export async function runSequentialSuite(
       assert(report.counter_last_waktu_akta !== null, 'Ada akta tetapi counter_last_waktu_akta NULL.');
       assert(report.counter_last_waktu_akta >= report.max_akta_waktu_akta, `last_waktu_akta (${report.counter_last_waktu_akta}) lebih awal daripada waktu akta terbesar (${report.max_akta_waktu_akta}).`);
     }
-    return `Invariant SOT lulus: counter global=${counter} >= max repertorium=${maxRep}; pelanggaran counter bulanan=0, akta tanpa repertorium=0, mismatch repertorium=0; last_waktu=${report.counter_last_waktu_akta ?? 'NULL'}. Ini bukan assertion baseline September 1850; baseline diperiksa pada database pristine sebelum suite.`;
+    return `Invariant SOT lulus: counter global=${counter} >= max repertorium=${maxRep}; pelanggaran counter bulanan=0, akta tanpa repertorium=0, mismatch repertorium=0; last_waktu=${report.counter_last_waktu_akta ?? 'NULL'}. Ini bukan assertion baseline Agustus 2026 ; baseline diperiksa pada database pristine sebelum suite.`;
   }, callbacks.onResult));
 
+  add(await executeScenario(baseResult('T-13'), async () => {
+    await ensureAdminRunner(client);
+    const before = await getGlobalSnapshot(client);
+    const anchor = nextMonthAnchor(before);
+    // t1, t2 (jarak 2 menit - valid), t3 (jarak 1 menit - invalid)
+    const t1 = dateAt(anchor, 30);
+    const t2 = dateAt(anchor, 32);
+    const t3 = dateAt(anchor, 33);
+
+    const id1 = crypto.randomUUID();
+    const id2 = crypto.randomUUID();
+    const id3 = crypto.randomUUID();
+
+    return withCleanup(client, [id1, id2, id3], async () => {
+      // 1. Sukses 2 Menit
+      const a1 = await callCatat(client, { ...t1, namaAkta: 'Fidusia 1', jenisAkta: 'Jaminan Fidusia', paraPihak: 'Pihak A', testRunId: id1 });
+      assert(!a1.error, `Fidusia 1 gagal: ${errorText(a1.error)}`);
+
+      const a2 = await callCatat(client, { ...t2, namaAkta: 'Fidusia 2', jenisAkta: 'Jaminan Fidusia', paraPihak: 'Pihak B', testRunId: id2 });
+      assert(!a2.error, `Fidusia 2 (jeda 2m) harus valid: ${errorText(a2.error)}`);
+
+      // 2. Gagal 1 Menit
+      const a3 = await callCatat(client, { ...t3, namaAkta: 'Fidusia 3', jenisAkta: 'Jaminan Fidusia', paraPihak: 'Pihak C', testRunId: id3 });
+      assert(a3.error && errorText(a3.error).includes('E-KRONO-02'), `Fidusia 3 (jeda 1m) harus ditolak E-KRONO-02.`);
+
+      return 'Aturan interval khusus Fidusia terverifikasi: Jeda 2 menit berhasil dieksekusi, jeda 1 menit ditolak oleh E-KRONO-02 secara deterministik.';
+    });
+  }, callbacks.onResult));
   return results;
 }
 
@@ -1615,7 +1662,7 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           >
             Semua Pengujian
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono">
-              17
+              18
             </span>
           </button>
           <button
@@ -1639,7 +1686,7 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           >
             Integritas Aturan Bisnis
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 font-mono">
-              12
+              13
             </span>
           </button>
           <button
@@ -1754,197 +1801,197 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           </span>
         </button>
 
-      {/* VIEW TAB RAW TEXT */}
-      {activeTab === 'raw' && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500">
-              Teks mentah seluruh log pengujian dapat langsung disalin menggunakan tombol di bawah atau Ctrl+A.
-            </span>
-            <Button
-              size="sm"
-              onClick={handleCopyRaw}
-              className="text-xs gap-1.5 bg-slate-800 hover:bg-slate-900 text-white"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Tersalin!' : 'Salin Semua Teks'}
-            </Button>
-          </div>
-
-          <textarea
-            readOnly
-            value={rawLogText}
-            onClick={(e) => (e.target as HTMLTextAreaElement).select()}
-            className="w-full h-[400px] p-4 font-mono text-[11px] leading-relaxed rounded-xl bg-slate-950 text-slate-200 border border-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none selection:bg-indigo-500 selection:text-white"
-          />
-        </div>
-      )}
-
-      {/* Filter Pills for Test Lists */}
-      {activeTab !== 'threads' && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-          <span className="text-slate-400 text-[11px] flex items-center gap-1 mr-1">
-            <Filter className="w-3 h-3" /> Filter:
-          </span>
-          {(['ALL', 'PASSED', 'FAILED', 'SKIPPED', 'PENDING'] as const).map((st) => (
-            <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${statusFilter === st
-                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-            >
-              {st === 'ALL'
-                ? 'Semua'
-                : st === 'PASSED'
-                  ? 'Lulus'
-                  : st === 'FAILED'
-                    ? 'Gagal'
-                    : st === 'SKIPPED'
-                      ? 'Dilewati'
-                      : 'Pending'}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Test List Accordion Cards */}
-      {activeTab !== 'threads' && (
-        <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
-          {filteredResults.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
-              Tidak ada pengujian dengan filter status ini.
+        {/* VIEW TAB RAW TEXT */}
+        {activeTab === 'raw' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-500">
+                Teks mentah seluruh log pengujian dapat langsung disalin menggunakan tombol di bawah atau Ctrl+A.
+              </span>
+              <Button
+                size="sm"
+                onClick={handleCopyRaw}
+                icon={copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                className="text-xs gap-1.5 bg-slate-800 hover:bg-slate-900 text-white"
+              >
+                {copied ? 'Tersalin!' : 'Salin Semua Teks'}
+              </Button>
             </div>
-          ) : (
-            filteredResults.map((scenario) => {
-              const isExpanded = expandedId === scenario.id;
-              const isPassed = scenario.status === 'PASSED';
-              const isFailed = scenario.status === 'FAILED';
-              const isSkipped = scenario.status === 'SKIPPED';
-              const isRunningThis = scenario.status === 'RUNNING';
 
-              return (
-                <div
-                  key={scenario.id}
-                  className={`rounded-xl border transition-all ${isPassed
-                    ? 'bg-emerald-50/20 border-emerald-200/80 dark:bg-emerald-950/10 dark:border-emerald-800/50'
-                    : isFailed
-                      ? 'bg-rose-50/30 border-rose-200/80 dark:bg-rose-950/10 dark:border-rose-800/50'
-                      : isSkipped
-                        ? 'bg-amber-50/20 border-amber-200/80 dark:bg-amber-950/10 dark:border-amber-800/50'
-                        : isRunningThis
-                          ? 'bg-blue-50/30 border-blue-300 dark:bg-blue-950/20 dark:border-blue-700/60'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                    }`}
-                >
+            <textarea
+              readOnly
+              value={rawLogText}
+              onClick={(e) => (e.target as HTMLTextAreaElement).select()}
+              className="w-full h-[400px] p-4 font-mono text-[11px] leading-relaxed rounded-xl bg-slate-950 text-slate-200 border border-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none selection:bg-indigo-500 selection:text-white"
+            />
+          </div>
+        )}
+
+        {/* Filter Pills for Test Lists */}
+        {activeTab !== 'threads' && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+            <span className="text-slate-400 text-[11px] flex items-center gap-1 mr-1">
+              <Filter className="w-3 h-3" /> Filter:
+            </span>
+            {(['ALL', 'PASSED', 'FAILED', 'SKIPPED', 'PENDING'] as const).map((st) => (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${statusFilter === st
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
+              >
+                {st === 'ALL'
+                  ? 'Semua'
+                  : st === 'PASSED'
+                    ? 'Lulus'
+                    : st === 'FAILED'
+                      ? 'Gagal'
+                      : st === 'SKIPPED'
+                        ? 'Dilewati'
+                        : 'Pending'}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Test List Accordion Cards */}
+        {activeTab !== 'threads' && (
+          <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
+            {filteredResults.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+                Tidak ada pengujian dengan filter status ini.
+              </div>
+            ) : (
+              filteredResults.map((scenario) => {
+                const isExpanded = expandedId === scenario.id;
+                const isPassed = scenario.status === 'PASSED';
+                const isFailed = scenario.status === 'FAILED';
+                const isSkipped = scenario.status === 'SKIPPED';
+                const isRunningThis = scenario.status === 'RUNNING';
+
+                return (
                   <div
-                    onClick={() => setExpandedId(isExpanded ? null : scenario.id)}
-                    className="p-3.5 flex items-start sm:items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-800/30 rounded-xl transition-colors select-none"
+                    key={scenario.id}
+                    className={`rounded-xl border transition-all ${isPassed
+                      ? 'bg-emerald-50/20 border-emerald-200/80 dark:bg-emerald-950/10 dark:border-emerald-800/50'
+                      : isFailed
+                        ? 'bg-rose-50/30 border-rose-200/80 dark:bg-rose-950/10 dark:border-rose-800/50'
+                        : isSkipped
+                          ? 'bg-amber-50/20 border-amber-200/80 dark:bg-amber-950/10 dark:border-amber-800/50'
+                          : isRunningThis
+                            ? 'bg-blue-50/30 border-blue-300 dark:bg-blue-950/20 dark:border-blue-700/60'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                      }`}
                   >
-                    <div className="flex items-start sm:items-center gap-3 min-w-0">
-                      {/* Status Icon */}
-                      <div className="shrink-0 mt-0.5 sm:mt-0">
-                        {isPassed && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-                        {isFailed && <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />}
-                        {isSkipped && <AlertTriangle className="w-4 h-4 text-amber-500" />}
-                        {isRunningThis && <RefreshCw className="w-4 h-4 text-blue-600 animate-spin" />}
-                        {scenario.status === 'PENDING' && <Clock className="w-4 h-4 text-slate-400" />}
-                      </div>
-
-                      {/* ID Badge & Title */}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                            [{scenario.id}]
-                          </span>
-                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {scenario.name}
-                          </span>
+                    <div
+                      onClick={() => setExpandedId(isExpanded ? null : scenario.id)}
+                      className="p-3.5 flex items-start sm:items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-800/30 rounded-xl transition-colors select-none"
+                    >
+                      <div className="flex items-start sm:items-center gap-3 min-w-0">
+                        {/* Status Icon */}
+                        <div className="shrink-0 mt-0.5 sm:mt-0">
+                          {isPassed && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+                          {isFailed && <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />}
+                          {isSkipped && <AlertTriangle className="w-4 h-4 text-amber-500" />}
+                          {isRunningThis && <RefreshCw className="w-4 h-4 text-blue-600 animate-spin" />}
+                          {scenario.status === 'PENDING' && <Clock className="w-4 h-4 text-slate-400" />}
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 max-w-xl">
-                          {scenario.description}
-                        </p>
-                      </div>
-                    </div>
 
-                    {/* Right Side: Status Badge, Latency & Chevron */}
-                    <div className="flex items-center gap-2 shrink-0">
-                      {scenario.executionTimeMs !== undefined && (
-                        <span className="text-[11px] font-mono text-slate-400 hidden sm:inline-block">
-                          {scenario.executionTimeMs}ms
-                        </span>
-                      )}
-
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${isPassed
-                          ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300'
-                          : isFailed
-                            ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300'
-                            : isSkipped
-                              ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300'
-                              : isRunningThis
-                                ? 'bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 animate-pulse'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                          }`}
-                      >
-                        {scenario.status === 'PASSED'
-                          ? 'Lulus'
-                          : scenario.status === 'FAILED'
-                            ? 'Gagal'
-                            : scenario.status === 'SKIPPED'
-                              ? 'Dilewati'
-                              : scenario.status === 'RUNNING'
-                                ? 'Berjalan'
-                                : 'Pending'}
-                      </span>
-
-                      {isExpanded ? (
-                        <ChevronUp className="w-4 h-4 text-slate-400" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400" />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Expandable Assertion Logs & Details */}
-                  {isExpanded && (
-                    <div className="p-3.5 pt-0 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-300 mt-1">
-                      <div className="mb-2">
-                        <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-                          Deskripsi Pengujian:
-                        </span>
-                        <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {scenario.description}
-                        </p>
-                      </div>
-
-                      {scenario.details && (
-                        <div className="mt-3">
-                          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-                            Hasil Log Verifikasi / Invariant Assertion:
-                          </span>
-                          <div
-                            className={`p-3 rounded-lg font-mono text-[11px] leading-relaxed break-words whitespace-pre-wrap ${isPassed
-                              ? 'bg-emerald-950/10 text-emerald-900 dark:text-emerald-200 border border-emerald-200/50 dark:border-emerald-800/50'
-                              : isFailed
-                                ? 'bg-rose-950/10 text-rose-900 dark:text-rose-200 border border-rose-200/50 dark:border-rose-800/50'
-                                : 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300'
-                              }`}
-                          >
-                            {scenario.details}
+                        {/* ID Badge & Title */}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                              [{scenario.id}]
+                            </span>
+                            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {scenario.name}
+                            </span>
                           </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 max-w-xl">
+                            {scenario.description}
+                          </p>
                         </div>
-                      )}
+                      </div>
+
+                      {/* Right Side: Status Badge, Latency & Chevron */}
+                      <div className="flex items-center gap-2 shrink-0">
+                        {scenario.executionTimeMs !== undefined && (
+                          <span className="text-[11px] font-mono text-slate-400 hidden sm:inline-block">
+                            {scenario.executionTimeMs}ms
+                          </span>
+                        )}
+
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${isPassed
+                            ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300'
+                            : isFailed
+                              ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300'
+                              : isSkipped
+                                ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300'
+                                : isRunningThis
+                                  ? 'bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 animate-pulse'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                            }`}
+                        >
+                          {scenario.status === 'PASSED'
+                            ? 'Lulus'
+                            : scenario.status === 'FAILED'
+                              ? 'Gagal'
+                              : scenario.status === 'SKIPPED'
+                                ? 'Dilewati'
+                                : scenario.status === 'RUNNING'
+                                  ? 'Berjalan'
+                                  : 'Pending'}
+                        </span>
+
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4 text-slate-400" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-slate-400" />
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-    </div>
+
+                    {/* Expandable Assertion Logs & Details */}
+                    {isExpanded && (
+                      <div className="p-3.5 pt-0 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-300 mt-1">
+                        <div className="mb-2">
+                          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
+                            Deskripsi Pengujian:
+                          </span>
+                          <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {scenario.description}
+                          </p>
+                        </div>
+
+                        {scenario.details && (
+                          <div className="mt-3">
+                            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
+                              Hasil Log Verifikasi / Invariant Assertion:
+                            </span>
+                            <div
+                              className={`p-3 rounded-lg font-mono text-[11px] leading-relaxed break-words whitespace-pre-wrap ${isPassed
+                                ? 'bg-emerald-950/10 text-emerald-900 dark:text-emerald-200 border border-emerald-200/50 dark:border-emerald-800/50'
+                                : isFailed
+                                  ? 'bg-rose-950/10 text-rose-900 dark:text-rose-200 border border-rose-200/50 dark:border-rose-800/50'
+                                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                                }`}
+                            >
+                              {scenario.details}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
     </Modal >
   );
 };

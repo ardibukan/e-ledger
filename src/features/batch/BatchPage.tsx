@@ -494,17 +494,16 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
           {batchFormat === 'fidusia' ? (
             <Button
               size="sm"
-              variant="outline"
+              variant="green"
               onClick={downloadFidusiaExcelTemplate}
               icon={<Download className="w-3.5 h-3.5" />}
-              className="border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
             >
               Unduh Template Fidusia
             </Button>
           ) : (
             <Button
               size="sm"
-              variant="outline"
+              variant="green"
               onClick={downloadSampleExcelTemplate}
               icon={<Download className="w-3.5 h-3.5" />}
             >

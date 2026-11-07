@@ -106,7 +106,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         key: 'migrasi',
         label: 'Migrasi & Counter',
         icon: <Database className="w-4 h-4" />,
-        visible: activeRole === 'ADMIN' || activeRole === 'NOTARIS'
+        // visible: activeRole === 'ADMIN' || activeRole === 'NOTARIS'
+        visible: activeRole === 'ADMIN'
       },
       {
         key: 'analitik',

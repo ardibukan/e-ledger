@@ -510,6 +510,21 @@ export async function commitPhysicalDeedMigration(
 
   if (client) {
     try {
+
+      const currentCounter = await fetchTrueCounterRepertorium();
+      const minImportRep = Math.min(...validRows.map((r) => r.nomor_repertorium));
+
+      if (minImportRep <= currentCounter.last_number) {
+        return {
+          success: false,
+          message: `Migrasi dibatalkan: Nomor repertorium terendah dalam file (R-${minImportRep}) ` +
+            `kurang dari atau sama dengan posisi counter repertorium basis data (R-${currentCounter.last_number}). ` +
+            `Pastikan penomoran diawali dari R-${currentCounter.last_number + 1}.`,
+          totalCommitted: 0,
+          maxRep: 0
+        };
+      }
+
       // 1. Invoke stored procedure migrasi_batch_akta in Supabase
       // Pastikan semua waktu dinormalisasi (baik input titik 13.00 maupun titik dua 22:00)
       const sanitizedRowsForRpc = validRows.map((r) => {
@@ -528,7 +543,7 @@ export async function commitPhysicalDeedMigration(
 
       if (error) {
         console.warn('[Migrasi] RPC migrasi_batch_akta returned notice/error, attempting direct table fallback:', error.message);
-        
+
         // Direct table upsert fallback
         const aktaInserts = validRows.map((r) => {
           const normJam = String(r.jam_akta || '10:00').replace(/\./g, ':');
@@ -555,13 +570,13 @@ export async function commitPhysicalDeedMigration(
 
         const { data: insertedAkta, error: insertErr } = await client
           .from('akta')
-          .upsert(aktaInserts, { onConflict: 'nomor_repertorium' })
+          .insert(aktaInserts)
           .select();
 
         if (insertErr) {
           return {
             success: false,
-            message: `Gagal komit migrasi ke Supabase: ${insertErr.message} (Kode: ${insertErr.code})`,
+            message: `Gagal komit migrasi ke Database: ${insertErr.message} (Kode: ${insertErr.code})`,
             totalCommitted: 0,
             maxRep: 0
           };
@@ -579,7 +594,8 @@ export async function commitPhysicalDeedMigration(
             status: ak.status,
             created_at: new Date().toISOString()
           }));
-          await client.from('repertorium').upsert(repInserts, { onConflict: 'nomor_repertorium' });
+          // await client.from('repertorium').upsert(repInserts, { onConflict: 'nomor_repertorium' });
+          await client.from('repertorium').insert(repInserts);
         }
       }
 
@@ -682,7 +698,7 @@ export async function commitPhysicalDeedMigration(
 
       return {
         success: true,
-        message: `Migrasi ${validRows.length} akta fisik BERHASIL disimpan ke database Supabase! Counter Repertorium disetel ke R-${maxRep}, dan Counter Bulanan disetel ke (${periodDesc}).`,
+        message: `Migrasi ${validRows.length} akta fisik BERHASIL disimpan ke database! Counter Repertorium disetel ke R-${maxRep}, dan Counter Bulanan disetel ke (${periodDesc}).`,
         totalCommitted: validRows.length,
         maxRep
       };
