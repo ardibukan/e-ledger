@@ -40,8 +40,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     <div className="min-h-screen flex bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors duration-150">
       {/* Sidebar Navigation */}
       <Sidebar
-        currentNav={currentNav}
-        onSelectNav={onSelectNav}
+        // currentNav={currentNav}
+        // onSelectNav={onSelectNav}
         isOpenMobile={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
       />

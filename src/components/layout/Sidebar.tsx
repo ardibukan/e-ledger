@@ -12,6 +12,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { NavLink } from 'react-router-dom';
 
 export type NavItemKey =
   | 'dashboard'
@@ -25,16 +26,25 @@ export type NavItemKey =
   | 'analitik'
   | 'profile';
 
+const navPaths: Record<NavItemKey, string> = {
+  dashboard: '/beranda',
+  pencatatan: '/pencatatan',
+  khusus: '/akta-khusus',
+  batch: '/batch',
+  repertorium: '/repertorium',
+  laporan: '/laporan',
+  audit: '/audit-trail',
+  migrasi: '/migrasi',
+  analitik: '/analitik',
+  profile: '/profil',
+};
+
 interface SidebarProps {
-  currentNav: NavItemKey;
-  onSelectNav: (key: NavItemKey) => void;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
-  currentNav,
-  onSelectNav,
   isOpenMobile,
   onCloseMobile
 }) => {
@@ -140,38 +150,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {items
         .filter(item => item.visible)
         .map(item => {
-          const isActive = currentNav === item.key;
           return (
-            <button
+            <NavLink
+              to={navPaths[item.key]}
               key={item.key}
               onClick={() => {
-                onSelectNav(item.key);
+                // onSelectNav(item.key);
                 onCloseMobile();
               }}
-              className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-150 text-left cursor-pointer ${isActive
-                ? 'bg-gradient-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
-                }`}
+              className={({ isActive }) => 
+                `w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-150 text-left cursor-pointer ${isActive
+                  ? 'bg-gradient-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/60 dark:to-indigo-950/30 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                }`
+              }
             >
-              <div className="flex items-center gap-3">
-                <span className={`transition-colors ${isActive ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200'}`}>
-                  {item.icon}
-                </span>
-                <span className="truncate">{item.label}</span>
-              </div>
-              {item.badge ? (
-                <span
-                  className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium ${isActive
-                    ? 'bg-sky-200/80 text-sky-900 dark:bg-sky-900/80 dark:text-sky-200'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                    }`}
-                >
-                  {item.badge}
-                </span>
-              ) : isActive ? (
-                <ChevronRight className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 opacity-80" />
-              ) : null}
-            </button>
+              {({ isActive }) => (
+                <>
+                  <div className="flex items-center gap-3">
+                    <span className={`transition-colors ${isActive ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200'}`}>
+                      {item.icon}
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </div>
+                  {item.badge ? (
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium ${isActive
+                        ? 'bg-sky-200/80 text-sky-900 dark:bg-sky-900/80 dark:text-sky-200'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                        }`}
+                    >
+                      {item.badge}
+                    </span>
+                  ) : isActive ? (
+                    <ChevronRight className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 opacity-80" />
+                  ) : null}
+                </>
+              )}
+            </NavLink>
           );
         })}
     </div>
@@ -211,13 +227,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* User Profile Card & Legal Footer */}
       <div className="shrink-0 p-3.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-2.5">
-        <button
-          type="button"
+        <NavLink
+          to={navPaths['profile']}
           onClick={() => {
-            onSelectNav('profile');
             onCloseMobile();
           }}
-          className={`w-full flex items-center gap-2.5 p-2 rounded-xl border shadow-2xs transition-all text-left cursor-pointer group ${currentNav === 'profile'
+          className={({ isActive }) => `w-full flex items-center gap-2.5 p-2 rounded-xl border shadow-2xs transition-all text-left cursor-pointer group ${isActive
             ? 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-500/50 ring-1 ring-blue-500/30'
             : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800/80 border-slate-200/80 dark:border-slate-800'
             }`}
@@ -238,7 +253,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {activeRole.toLowerCase().replace('_', ' ')}
             </p>
           </div>
-        </button>
+        </NavLink>
 
         <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 px-1">
           <span className="flex items-center gap-1.5">

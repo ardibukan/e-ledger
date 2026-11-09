@@ -424,11 +424,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           <table className="w-full text-center text-xs">
             <thead className="bg-slate-50/70 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-medium text-[11px] uppercase tracking-wider">
               <tr>
-                <th className="py-3 px-4 w-24">No. Akta</th>
+                <th className="py-3 px-4 min-w-24">No. Akta</th>
                 <th className="py-3 px-4">Tanggal & Jam</th>
-                <th className="py-3 px-4">Nama / Judul Akta</th>
-                <th className="py-3 px-4">Para Pihak</th>
-                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 min-w-[240px]">Nama / Judul Akta</th>
+                <th className="py-3 px-4 min-w-[240px]">Para Pihak</th>
+                <th className="py-3 px-4 min-w-[120px]">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -462,7 +462,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                       <div className="font-semibold text-slate-800 dark:text-slate-200">
                         {formatDateIndo(d.tanggal_akta)}
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
                         {d.jam_akta} WIB
                       </div>
                     </td>
