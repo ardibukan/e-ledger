@@ -1,104 +1,3 @@
-// import { useState, useEffect } from 'react';
-// import { ThemeProvider } from './context/ThemeContext';
-// import { AuthProvider, useAuth } from './context/AuthContext';
-// import { SupabaseConfigProvider } from './context/SupabaseConfigContext';
-// import { MainLayout } from './components/layout/MainLayout';
-// import { NavItemKey } from './components/layout/Sidebar';
-// import { DashboardPage } from './features/dashboard/DashboardPage';
-// import { PencatatanAktaPage } from './features/pencatatan/PencatatanAktaPage';
-// import { BatchPage } from './features/batch/BatchPage';
-// import { RepertoriumPage } from './features/repertorium/RepertoriumPage';
-// import { LaporanBulananPage } from './features/laporan/LaporanBulananPage';
-// import { AuditTrailPage } from './features/audit/AuditTrailPage';
-// import { MigrasiDataPage } from './features/migrasi/MigrasiDataPage';
-// import { AnalitikPage } from './features/analitik/AnalitikPage';
-// import { FormAktaKhusus } from './features/khusus/formAktaKhusus';
-// import { ProfilePage } from './features/profile/ProfilePage';
-// import { AuthPages } from './features/auth/AuthPages';
-
-// function AppContent() {
-//   const [currentNav, setCurrentNav] = useState<NavItemKey>('dashboard');
-//   const { isAuthenticated, isAuthPageOpen, closeAuthPage } = useAuth();
-
-//   // Keyboard navigation shortcuts
-//   useEffect(() => {
-//     const handleKeyDown = (e: KeyboardEvent) => {
-//       if (e.altKey) {
-//         if (e.key === 'd' || e.key === 'D') {
-//           e.preventDefault();
-//           setCurrentNav('dashboard');
-//         } else if (e.key === 'n' || e.key === 'N') {
-//           e.preventDefault();
-//           setCurrentNav('pencatatan');
-//         } else if (e.key === 'b' || e.key === 'B') {
-//           e.preventDefault();
-//           setCurrentNav('batch');
-//         } else if (e.key === 'r' || e.key === 'R') {
-//           e.preventDefault();
-//           setCurrentNav('repertorium');
-//         } else if (e.key === 'l' || e.key === 'L') {
-//           e.preventDefault();
-//           setCurrentNav('laporan');
-//         }
-//       }
-//     };
-//     window.addEventListener('keydown', handleKeyDown);
-//     return () => window.removeEventListener('keydown', handleKeyDown);
-//   }, []);
-
-//   // Display the dedicated full-screen AuthPage if not authenticated or explicitly opened
-//   if (!isAuthenticated || isAuthPageOpen) {
-//     return (
-//       <AuthPages
-//         onAuthSuccess={() => {
-//           closeAuthPage();
-//         }}
-//         onBackToApp={() => {
-//           closeAuthPage();
-//         }}
-//         canBackToApp={isAuthenticated}
-//       />
-//     );
-//   }
-
-//   return (
-//     <MainLayout currentNav={currentNav} onSelectNav={setCurrentNav}>
-//       {currentNav === 'dashboard' && <DashboardPage onNavigate={setCurrentNav} />}
-//       {currentNav === 'pencatatan' && (
-//         <PencatatanAktaPage onNavigateToRepertorium={() => setCurrentNav('repertorium')} />
-//       )}
-//       {currentNav === 'khusus' && <FormAktaKhusus />}
-//       {currentNav === 'batch' && (
-//         <BatchPage onNavigateToRepertorium={() => setCurrentNav('repertorium')} />
-//       )}
-//       {currentNav === 'repertorium' && <RepertoriumPage />}
-//       {currentNav === 'laporan' && <LaporanBulananPage />}
-//       {currentNav === 'audit' && <AuditTrailPage />}
-//       {currentNav === 'migrasi' && <MigrasiDataPage />}
-//       {currentNav === 'analitik' && <AnalitikPage />}
-//       {currentNav === 'profile' && <ProfilePage onNavigate={setCurrentNav} />}
-//     </MainLayout>
-//   );
-// }
-
-// export default function App() {
-//   return (
-//     <ThemeProvider>
-//       <AuthProvider>
-//         <SupabaseConfigProvider>
-//           <AppContent />
-//         </SupabaseConfigProvider>
-//       </AuthProvider>
-//     </ThemeProvider>
-//   );
-// }
-
-// for testing auth pages only, uncomment the following lines and comment out the above App function
-// export default function App() {
-//   return <AuthPages />;
-// }
-
-
 import { useEffect } from 'react';
 import {
   Routes,
@@ -106,6 +5,7 @@ import {
   Navigate,
   useLocation,
   useNavigate,
+  Outlet
 } from 'react-router-dom';
 
 import { ThemeProvider } from './context/ThemeContext';
@@ -113,7 +13,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { SupabaseConfigProvider } from './context/SupabaseConfigContext';
 
 import { MainLayout } from './components/layout/MainLayout';
-import { NavItemKey } from './components/layout/Sidebar';
+import type { NavItemKey } from './components/layout/Sidebar';
 
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { PencatatanAktaPage } from './features/pencatatan/PencatatanAktaPage';
@@ -126,8 +26,11 @@ import { AnalitikPage } from './features/analitik/AnalitikPage';
 import { FormAktaKhusus } from './features/khusus/formAktaKhusus';
 import { ProfilePage } from './features/profile/ProfilePage';
 import { AuthPages } from './features/auth/AuthPages';
+import { Toaster } from 'sonner';
+import 'sonner/dist/styles.css';
+import { RequireAccess } from './features/auth/RequireAccess';
+import { ForbiddenPage } from './features/auth/ForbiddenPage';
 
-// Pemetaan menu ke URL
 const navPaths: Record<NavItemKey, string> = {
   dashboard: '/beranda',
   pencatatan: '/pencatatan',
@@ -141,28 +44,62 @@ const navPaths: Record<NavItemKey, string> = {
   profile: '/profil',
 };
 
-// Pemetaan URL ke menu
 const pathToNav: Record<string, NavItemKey> = Object.fromEntries(
   Object.entries(navPaths).map(([key, path]) => [path, key])
 ) as Record<string, NavItemKey>;
 
-function AppContent() {
-  const navigate = useNavigate();
+// Komponen Pelindung Rute (Clean Pattern)
+function ProtectedLayout() {
+  const { isAuthenticated, isLoadingAuth } = useAuth();
   const location = useLocation();
-
-  const { isAuthenticated, isAuthPageOpen, closeAuthPage } = useAuth();
+  const navigate = useNavigate();
 
   const currentNav = pathToNav[location.pathname] || 'dashboard';
 
-  // Navigasi berdasarkan menu
   const handleNavigate = (key: NavItemKey) => {
     navigate(navPaths[key]);
   };
 
+  if (isLoadingAuth) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-slate-900 text-white">
+        <div className="text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-500 border-t-transparent mx-auto mb-4"></div>
+          <p className="text-sm text-slate-400">Memverifikasi sesi pengguna...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    // Simpan lokasi awal agar setelah login bisa kembali ke URL asal
+    return <Navigate to="/auth" state={{ from: location }} replace />;
+  }
+
+  return (
+    <MainLayout currentNav={currentNav} onSelectNav={handleNavigate}>
+      <Outlet />
+    </MainLayout>
+  );
+}
+
+function AppContent() {
+  const navigate = useNavigate();
+  const { isAuthenticated, isLoadingAuth } = useAuth();
+  const location = useLocation();
+
   // Keyboard navigation shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!e.altKey) return;
+      const targetElement = e.target as HTMLElement;
+
+      const isTyping =
+        targetElement.tagName === 'INPUT' ||
+        targetElement.tagName === 'TEXTAREA' ||
+        targetElement.tagName === 'SELECT' ||
+        targetElement.isContentEditable;
+
+      if (isTyping || !e.altKey || e.ctrlKey || e.metaKey) return;
 
       const shortcuts: Record<string, NavItemKey> = {
         d: 'dashboard',
@@ -170,76 +107,102 @@ function AppContent() {
         b: 'batch',
         r: 'repertorium',
         l: 'laporan',
+        a: 'audit',
+        m: 'migrasi',
+        y: 'analitik',
+        p: 'profile',
       };
 
-      const target = shortcuts[e.key.toLowerCase()];
+      const destination = shortcuts[e.key.toLowerCase()];
 
-      if (target) {
+      if (destination) {
         e.preventDefault();
-        handleNavigate(target);
+        navigate(navPaths[destination]);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [navigate]);
 
-  // Auth page
-  if (!isAuthenticated || isAuthPageOpen) {
+  if (isLoadingAuth) {
     return (
-      <AuthPages
-        onAuthSuccess={closeAuthPage}
-        onBackToApp={closeAuthPage}
-        canBackToApp={isAuthenticated}
-      />
+      <div className="flex h-screen w-full items-center justify-center bg-slate-900 text-white">
+        <div className="text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-500 border-t-transparent mx-auto mb-4"></div>
+          <p className="text-lg font-light font-sans text-slate-400">Memverifikasi sesi pengguna...</p>
+        </div>
+      </div>
     );
   }
 
-  return (
-    <MainLayout
-      currentNav={currentNav}
-      onSelectNav={handleNavigate}
-    >
-      <Routes>
-        <Route
-          path="/beranda"
-          element={<DashboardPage onNavigate={handleNavigate} />}
-        />
+  const from = location.state?.from?.pathname || '/beranda';
 
+  return (
+    <Routes>
+      {/* Route Auth */}
+      <Route
+        path="/auth"
+        element={
+          isAuthenticated ? (
+            <Navigate to={from} replace />
+          ) : (
+            <AuthPages
+              onAuthSuccess={() => navigate(from, { replace: true })}
+              onBackToApp={() => navigate(from, { replace: true })}
+              canBackToApp={isAuthenticated}
+            />
+          )
+        }
+      />
+
+      {/* Rute Terproteksi dengan Outlet */}
+      <Route element={<ProtectedLayout />}>
+        <Route path="/beranda" element={<DashboardPage onNavigate={(key) => navigate(navPaths[key as NavItemKey])} />} />
         <Route
           path="/pencatatan"
           element={
-            <PencatatanAktaPage
-              onNavigateToRepertorium={() => handleNavigate('repertorium')}
-            />
+            <RequireAccess permission="canRecordSingle">
+              <PencatatanAktaPage onNavigateToRepertorium={() => navigate(navPaths.repertorium)} />
+            </RequireAccess>
           }
         />
-
-        <Route path="/akta-khusus" element={<FormAktaKhusus />} />
-
+        <Route path="/akta-khusus" element={
+          <RequireAccess allowedRoles={['NOTARIS']}>
+            <FormAktaKhusus />
+          </RequireAccess>
+        } />
         <Route
           path="/batch"
           element={
-            <BatchPage
-              onNavigateToRepertorium={() => handleNavigate('repertorium')}
-            />
+            <RequireAccess permission="canRecordBatch">
+              <BatchPage onNavigateToRepertorium={() => navigate(navPaths.repertorium)} />
+            </RequireAccess>
           }
         />
-
         <Route path="/repertorium" element={<RepertoriumPage />} />
-        <Route path="/laporan" element={<LaporanBulananPage />} />
-        <Route path="/audit-trail" element={<AuditTrailPage />} />
-        <Route path="/migrasi" element={<MigrasiDataPage />} />
+        <Route path="/laporan" element={
+          <RequireAccess permission="canExportReports">
+            <LaporanBulananPage />
+          </RequireAccess>
+        } />
+        <Route path="/audit-trail" element={
+          <RequireAccess permission="canViewAuditTrail">
+            <AuditTrailPage />
+          </RequireAccess>
+        } />
+        <Route path="/migrasi" element={
+          <RequireAccess permission="canImportMigration">
+            <MigrasiDataPage />
+          </RequireAccess>
+        } />
         <Route path="/analitik" element={<AnalitikPage />} />
-
-        <Route
-          path="/profil"
-          element={<ProfilePage onNavigate={handleNavigate} />}
-        />
-
+        <Route path="/profil" element={<ProfilePage onNavigate={(key) => navigate(navPaths[key as NavItemKey])} />} />
+        <Route path="/403" element={<ForbiddenPage />} />
+        <Route path="/" element={<Navigate to="/beranda" replace />} />
         <Route path="*" element={<Navigate to="/beranda" replace />} />
-      </Routes>
-    </MainLayout>
+      </Route>
+    </Routes>
   );
 }
 
@@ -249,6 +212,17 @@ export default function App() {
       <AuthProvider>
         <SupabaseConfigProvider>
           <AppContent />
+          <Toaster
+            position="bottom-right"
+            richColors
+            closeButton
+            toastOptions={{
+              className: '!rounded-2xl !border !border-slate-200 dark:!border-slate-800 !shadow-lg !font-sans !text-xs',
+              style: {
+                zIndex: 999999,
+              },
+            }}
+          />
         </SupabaseConfigProvider>
       </AuthProvider>
     </ThemeProvider>

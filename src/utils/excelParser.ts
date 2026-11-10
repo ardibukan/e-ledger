@@ -426,8 +426,8 @@ export function exportBatchDeedsToExcel(
 
   const headers = [
     'No',
-    'No. Akta',
     'No. Repertorium',
+    'No. Akta',
     'Tanggal Akta',
     'Jam Akta',
     'Nama / Judul Akta',
@@ -437,10 +437,10 @@ export function exportBatchDeedsToExcel(
 
   const dataRows = deeds.map((d, index) => [
     index + 1,
-    `No. ${d.nomor_akta}`,
-    `R-${d.nomor_repertorium}`,
+    `${d.nomor_repertorium}`,
+    `${d.nomor_akta}`,
     formatDateToId(d.tanggal_akta),
-    `${d.jam_akta || '09:00'} WIB`,
+    `${d.jam_akta || '09:00'}`,
     d.nama_akta,
     d.para_pihak,
     extractFinanceFromParaPihak(d.para_pihak),

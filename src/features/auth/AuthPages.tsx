@@ -22,6 +22,7 @@ import {
   Copy,
   RefreshCw
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { UserRole } from '../../types';
@@ -83,12 +84,13 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   onAuthSuccess,
   onBackToApp,
   canBackToApp = false
+  
 }) => {
+  const navigate = useNavigate();
   const authContext = useAuth();
   const {
     login,
     register,
-    closeAuthPage,
     isAuthenticated,
     currentUser,
     resendConfirmEmail,
@@ -222,8 +224,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
       if (!res.success) {
         setErrorMessage(res.error || 'Autentikasi ditolak.');
       } else {
-        closeAuthPage(); // <--- Paksa tutup AuthPages di state context
-        if (onAuthSuccess) onAuthSuccess();
+        if (onAuthSuccess) {
+          onAuthSuccess();
+        } else {
+          navigate('/beranda', { replace: true });
+        }
       }
     } catch (err: any) {
       setErrorMessage(err?.message || 'Autentikasi ditolak.');
@@ -284,7 +289,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
         setSuccessMessage('Akun berhasil didaftarkan dan terhubung ke profil pengguna. Menginisialisasi sesi...');
         resetRegisterFormInputs();
         setTimeout(() => {
-          if (onAuthSuccess) onAuthSuccess();
+          if (onAuthSuccess) {
+            onAuthSuccess();
+          } else {
+            navigate('/beranda', { replace: true });
+          }
         }, 400);
       }
     } catch (err: any) {
@@ -362,7 +371,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
         setTimeout(() => {
           setIsPasswordRecovery(false);
           setIsLogin(true);
-          if (onAuthSuccess) onAuthSuccess();
+          if (onAuthSuccess) {
+            onAuthSuccess();
+          } else {
+            navigate('/beranda', { replace: true });
+          }
         }, 1200);
       } else {
         setRecoveryNotice({ type: 'error', text: res.error || 'Gagal menyimpan kata sandi baru.' });

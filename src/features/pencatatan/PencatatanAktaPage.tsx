@@ -122,9 +122,9 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
           ].join('-');
 
           if (lastDate === selectedDate) {
-            // Tanggal sama: sarankan 10 menit setelah akta terakhir (BR-05).
+            // Tanggal sama: sarankan 5 menit setelah akta terakhir (BR-05).
             const nextDateTime = new Date(
-              lastDateTime.getTime() + 10 * 60 * 1000
+              lastDateTime.getTime() + 5 * 60 * 1000
             );
 
             const hh = String(nextDateTime.getHours()).padStart(2, '0');
@@ -173,7 +173,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
   useEffect(() => {
     if (tanggal && jam) {
       const isFidusia = /fidusia/i.test(namaAkta || '') || /fidusia/i.test(jenisAkta || '');
-      const minInterval = isFidusia ? 2 : 10;
+      const minInterval = isFidusia ? 2 : 5;
       const check = validateChronology(tanggal, jam, lastCommittedTimestamp, minInterval, namaAkta);
 
       if (!check.valid) {
@@ -491,13 +491,13 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   label="Jam Akta (WIB)"
                   value={jam}
                   onChange={(newJam) => setJam(newJam)}
-                  helperText="Format 24 jam. Minimal selisih 10 menit (2 menit khusus Fidusia)"
+                  helperText="Format 24 jam. Minimal selisih 5 menit (2 menit khusus Fidusia)"
                 />
 
                 {/* Tactical Quick Jump Chips (BR-04) */}
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap w-full">
                   <span className="text-[11px] text-slate-400 font-medium shrink-0">Tambah:</span>
-                  {[10, 15, 30, 45].map(mins => (
+                  {[5, 10, 15, 30].map(mins => (
                     <button
                       key={mins}
                       type="button"

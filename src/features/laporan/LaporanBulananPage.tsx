@@ -41,8 +41,8 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
   const tanggalCetakTerakhir = formatDateIndo(lastDateIso);
 
   // State for dynamic Wasiat reporting input
-  const todayFormatted = formatDateNumeric(new Date().toISOString().substring(0, 10));
-  const [tanggalWasiat, setTanggalWasiat] = useState<string>(todayFormatted);
+  const todayIso = new Date().toISOString().substring(0, 10); // Format "YYYY-MM-DD"
+  const [tanggalWasiat, setTanggalWasiat] = useState<string>(todayIso);
   const [jumlahWasiat, setJumlahWasiat] = useState<number>(0);
 
   const [allDeeds, setAllDeeds] = useState<UnifiedDeed[]>([]);
@@ -230,7 +230,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
   const lastAkta = deeds.length > 0 ? deeds[deeds.length - 1].nomor_akta : 0;
 
   // Resolved dynamic values for narrative text
-  const isoTanggalWasiat = parseDateIdToIso(tanggalWasiat) || new Date().toISOString().substring(0, 10);
+  const isoTanggalWasiat = parseDateIdToIso(tanggalWasiat) || todayIso;
   const formattedTanggalWasiatIndo = formatDateIndo(isoTanggalWasiat);
   const spelledDayWasiat = spellDay(isoTanggalWasiat);
   const formattedJumlahWasiatText = jumlahWasiat === 0 ? '0 (Nihil)' : `${jumlahWasiat} ( ${numberToWords(jumlahWasiat)} )`;
@@ -249,7 +249,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
     nomorAwalAkta: firstAkta,
     nomorAkhirAkta: lastAkta,
     tanggalCetak: tanggalCetakTerakhir,
-    tanggalWasiat,
+    tanggalWasiat: formatDateNumeric(tanggalWasiat),
     jumlahWasiat
   };
 
@@ -552,8 +552,8 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
               </span>
               <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-600" />
               <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-full ${totalAkta > 0
-                  ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                  : 'bg-slate-200/60 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400'
+                ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                : 'bg-slate-200/60 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400'
                 }`}>
                 {totalAkta} Akta
               </span>

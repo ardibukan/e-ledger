@@ -252,7 +252,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                       </p>
                       <div className="flex items-center gap-1 mt-1">
                         <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200/50 dark:border-sky-800/50">
-                          Role Server: {actualRole}
+                          {actualRole.replace('_', ' ')}
                         </span>
                         {isAdmin && activeRole !== actualRole && (
                           <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">

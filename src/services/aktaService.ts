@@ -401,9 +401,9 @@ export async function recordSingleAkta(
   const counterRep = getStoredCounterRepertorium();
   const lastTimestamp = counterRep.last_waktu_akta;
 
-  // 1. Validate chronology & interval (BR-05: 10 mins general / 2 mins fidusia, & BR-06)
+  // 1. Validate chronology & interval (BR-05: 5 mins general / 2 mins fidusia, & BR-06)
   const isFidusia = /fidusia/i.test(input.nama_akta || '') || /fidusia/i.test(input.jenis_akta || '');
-  const minInterval = isFidusia ? 2 : 10;
+  const minInterval = isFidusia ? 2 : 5;
 
   const chronoValidation = validateChronology(input.tanggal_akta, input.jam_akta, lastTimestamp, minInterval, input.nama_akta);
 
@@ -771,94 +771,103 @@ export async function correctAkta(
 }
 
 /**
- * Penghapusan akta dari Buku Repertorium (Admin & Notaris)
- * Menghapus data dari Supabase (jika terhubung), membersihkan dari local storage mirror,
- * dan mencatat ke immutable audit logs.
+ * Penghapusan akta terakhir melalui RPC Supabase.
+ * Penghapusan akta, repertorium, counter, dan audit
+ * diproses secara atomik di database.
  */
 export async function deleteAkta(
   aktaId: string,
-  actorName: string,
   actorRole: UserRole,
   deleteReason?: string
 ): Promise<{ success: boolean; message?: string; error?: string }> {
+
+  // Validasi awal di frontend.
+  // Otorisasi sesungguhnya tetap dilakukan oleh RPC.
   if (actorRole !== 'ADMIN' && actorRole !== 'NOTARIS') {
     return {
       success: false,
-      error: 'Akses ditolak: Hanya Administrator atau Notaris yang memiliki wewenang untuk menghapus akta.'
+      error: 'Akses ditolak: Hanya Administrator atau Notaris yang dapat menghapus akta.'
     };
   }
 
-  const deeds = getStoredDeeds();
-  const targetIndex = deeds.findIndex(d => d.id === aktaId);
-  if (targetIndex === -1) {
-    return { success: false, error: 'Data akta tidak ditemukan pada sistem.' };
+  const reason = deleteReason?.trim();
+
+  if (!reason) {
+    return {
+      success: false,
+      error: 'Alasan penghapusan wajib diisi.'
+    };
   }
 
-  const target = deeds[targetIndex];
-  const beforeState = { ...target };
-
-  // 1. Hapus dari Supabase jika terhubung
   const client = getSupabaseClient();
-  if (client) {
-    try {
-      const { data, error: dbError } = await client
-        .from('akta')
-        .delete()
-        .eq('id', aktaId)
-        .select();
 
-      if (dbError) {
-        console.error('Supabase delete error:', dbError);
-        return {
-          success: false,
-          error: `Supabase menolak penghapusan akta: ${dbError.message} (Kode: ${dbError.code || 'DB_ERROR'}).`
-        };
-      }
+  // Database merupakan Source of Truth.
+  // Tidak boleh menghapus hanya dari local storage.
+  if (!client) {
+    return {
+      success: false,
+      error: 'E-SOT-BLOCKED: Koneksi Supabase tidak tersedia. Penghapusan dibatalkan.'
+    };
+  }
 
-      if (!data || data.length === 0) {
-        return {
-          success: false,
-          error: 'Penghapusan tidak berpengaruh pada database Supabase (0 baris terhapus). Kemungkinan diblokir oleh trigger atau kebijakan RLS.'
-        };
+  try {
+    // Eksekusi satu RPC untuk seluruh proses penghapusan.
+    const { data, error: dbError } = await client.rpc(
+      'hapus_akta_terakhir',
+      {
+        p_akta_id: aktaId,
+        p_alasan_penghapusan: reason
       }
+    );
 
-      // Hapus dari tabel repertorium jika ada korelasi
-      try {
-        await client.from('repertorium').delete().eq('id', aktaId);
-      } catch {
-        // abaikan jika tidak ada tabel terpisah
-      }
-    } catch (err: any) {
+    if (dbError) {
+      console.error('Supabase delete RPC error:', dbError);
+
       return {
         success: false,
-        error: `Kesalahan koneksi saat menghapus akta: ${err?.message || 'Gagal berkomunikasi dengan basis data.'}`
+        error: dbError.message || 'Gagal menghapus akta melalui database.'
       };
     }
-  }
 
-  // 2. Hapus dari local storage mirror
-  const updatedDeeds = deeds.filter(d => d.id !== aktaId);
-  saveStoredDeeds(updatedDeeds);
-
-  // 3. Catat ke Audit Trail (Append-only)
-  saveAuditLog(
-    actorName,
-    actorRole,
-    'DELETE',
-    'akta',
-    target.id,
-    `Akta No. ${target.nomor_akta} / R-${target.nomor_repertorium}`,
-    beforeState,
-    {
-      deleted_at: new Date().toISOString(),
-      deleted_by_name: actorName,
-      deleted_by_role: actorRole,
-      alasan_penghapusan: deleteReason || 'Dihapus dari Buku Notaris'
+    if (!data || data.success !== true) {
+      return {
+        success: false,
+        error: data?.message || 'Database tidak mengonfirmasi penghapusan akta.'
+      };
     }
-  );
 
-  return {
-    success: true,
-    message: `Akta No. ${target.nomor_akta} (R-${target.nomor_repertorium}) "${target.nama_akta}" berhasil dihapus dari Buku Notaris.`
-  };
+    // Bersihkan local storage mirror setelah RPC berhasil.
+    // Kegagalan mirror tidak membatalkan transaksi database.
+    try {
+      const deeds = getStoredDeeds();
+      const updatedDeeds = deeds.filter(d => d.id !== aktaId);
+
+      saveStoredDeeds(updatedDeeds);
+    } catch (storageError) {
+      console.warn(
+        'Gagal memperbarui local storage mirror:',
+        storageError
+      );
+    }
+
+    // Audit DELETE sudah dicatat oleh RPC.
+    // Jangan memanggil saveAuditLog() lagi.
+
+    return {
+      success: true,
+      message: data.message || 'Akta terakhir berhasil dihapus.'
+    };
+
+  } catch (err: unknown) {
+    const message = err instanceof Error
+      ? err.message
+      : 'Gagal berkomunikasi dengan database.';
+
+    console.error('Delete akta exception:', err);
+
+    return {
+      success: false,
+      error: message
+    };
+  }
 }

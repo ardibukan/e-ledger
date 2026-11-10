@@ -490,7 +490,7 @@ const loadLogs = async () => {
                     </div>
                   ) : (
                     <div className="space-y-1.5 font-mono text-[11px]">
-                      {Object.entries(selectedLog.before_state).map(([key, value]) => {
+                      {Object.entries(selectedLog.before_state).filter(([key]) => key !== 'test_run_id').map(([key, value]) => {
                         const afterVal = selectedLog.after_state?.[key];
                         const isChanged = selectedLog.after_state && JSON.stringify(value) !== JSON.stringify(afterVal);
 
@@ -540,7 +540,7 @@ const loadLogs = async () => {
                     </div>
                   ) : (
                     <div className="space-y-1.5 font-mono text-[11px]">
-                      {Object.entries(selectedLog.after_state).map(([key, value]) => {
+                      {Object.entries(selectedLog.after_state).filter(([key]) => key !== 'test_run_id').map(([key, value]) => {
                         const beforeVal = selectedLog.before_state?.[key];
                         const isChanged = selectedLog.before_state && JSON.stringify(value) !== JSON.stringify(beforeVal);
 

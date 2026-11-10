@@ -22,7 +22,7 @@ export function combineDateTime(date: string, time: string): string {
 
 /**
  * Validates new deed time vs last committed deed time according to BR-05 and BR-06
- * Default minIntervalMinutes is 10 minutes (updated from 15 minutes), or 2 minutes for Fidusia deeds.
+ * Default minIntervalMinutes is 5 minutes (updated from 15 minutes), or 2 minutes for Fidusia deeds.
  */
 export function validateChronology(
   newDate: string,
@@ -73,10 +73,10 @@ export function validateChronology(
     };
   }
 
-  // BR-05: Untuk akta pada tanggal yang sama, selisih waktu minimal 10 menit (atau 2 menit untuk Fidusia)
+  // BR-05: Untuk akta pada tanggal yang sama, selisih waktu minimal 5 menit (atau 2 menit untuk Fidusia)
 
   const isFidusia = deedNameOrType ? /fidusia/i.test(deedNameOrType) : false;
-  const effectiveMinInterval = minIntervalMinutes ?? (isFidusia ? 2 : 10);
+  const effectiveMinInterval = minIntervalMinutes ?? (isFidusia ? 2 : 5);
 
   const lastDateOnly = lastCommittedTimestamp.split('T')[0];
   if (newDate === lastDateOnly) {
@@ -100,7 +100,7 @@ export function validateChronology(
 
 /**
  * Validates batch items: count <= 50, internal chronological order, internal duplicates, and vs last committed
- * Supports 10-minute interval for regular deeds and 2-minute interval for fidusia batch
+ * Supports 5-minute interval for regular deeds and 2-minute interval for fidusia batch
 
  */
 export function validateBatchRows(
@@ -186,7 +186,7 @@ export function validateBatchRows(
 
     // Determine interval for this row
     const isFidusiaRow = options?.isFidusia || /fidusia/i.test(data.nama_akta || '') || /fidusia/i.test(data.jenis_akta || '');
-    const rowInterval = options?.minIntervalMinutes ?? (isFidusiaRow ? 2 : 10);
+    const rowInterval = options?.minIntervalMinutes ?? (isFidusiaRow ? 2 : 5);
 
     // Validate chronology vs currentLastTimestamp
     const chronoCheck = validateChronology(

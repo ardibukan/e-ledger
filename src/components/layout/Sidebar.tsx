@@ -240,7 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 flex items-center justify-center font-bold text-xs uppercase shrink-0 group-hover:bg-sky-200 dark:group-hover:bg-sky-900 transition-colors">
             {currentUser.avatarUrl ? (
-              <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
+              <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover rounded-md" />
             ) : (
               currentUser.name.substring(0, 2)
             )}
@@ -250,7 +250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {currentUser.name}
             </p>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 capitalize">
-              {activeRole.toLowerCase().replace('_', ' ')}
+              {activeRole.replace('_', ' ')}
             </p>
           </div>
         </NavLink>

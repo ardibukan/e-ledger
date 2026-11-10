@@ -65,12 +65,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-    return PRESET_DEMO_USERS.ADMIN; // Default preset for developer convenience before login
+    return PRESET_DEMO_USERS.STAF_INPUT; // Default preset for developer convenience before login
   });
 
   // actualRole is verified server-side via UUID auth.uid() on user_profiles
-  const [actualRole, setActualRole] = useState<UserRole>(currentUser.role || 'ADMIN');
-  const [activeRole, setActiveRole] = useState<UserRole>(currentUser.role || 'ADMIN');
+  const [actualRole, setActualRole] = useState<UserRole>(currentUser.role || 'STAF_INPUT');
+  const [activeRole, setActiveRole] = useState<UserRole>(currentUser.role || 'STAF_INPUT');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       return !!localStorage.getItem(STORAGE_AUTH_USER_KEY);
@@ -131,24 +131,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data: authListener } = client.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
+
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true);
       }
 
+      if (event === 'USER_UPDATED') {
+        return;
+      }
+
       if (session?.user) {
-        const profile = await fetchUserProfile(session.user.id, session.user.email || '');
-        const realIp = await getClientIp();
-        const profileWithIp: UserProfile = {
-          ...profile,
-          ip_address: realIp,
-          last_sign_in_ip: realIp
-        };
-        setCurrentUser(profileWithIp);
-        setActualRole(profileWithIp.role);
-        setActiveRole(profileWithIp.role);
-        setIsAuthenticated(true);
-        setIsAuthPageOpen(false);
-        localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(profileWithIp));
+        try {
+          const profile = await fetchUserProfile(session.user.id, session.user.email || '');
+          const realIp = await getClientIp();
+          const profileWithIp: UserProfile = {
+            ...profile,
+            ip_address: realIp,
+            last_sign_in_ip: realIp
+          };
+          if (mounted) {
+            setCurrentUser(profileWithIp);
+            setActualRole(profileWithIp.role);
+            setActiveRole(profileWithIp.role);
+            setIsAuthenticated(true);
+            localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(profileWithIp));
+          }
+        } catch (err) {
+          console.warn('Gagal memuat profil pengguna dari database:', err);
+        }
       } else if (event === 'SIGNED_OUT') {
         const fallback = PRESET_DEMO_USERS.STAF_INPUT;
         setCurrentUser(fallback);
@@ -156,6 +166,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setActiveRole(fallback.role);
         setIsAuthenticated(false);
         localStorage.removeItem(STORAGE_AUTH_USER_KEY);
+      }
+
+      if (mounted) {
+        setIsLoadingAuth(false);
       }
     });
 
@@ -231,7 +245,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
 
   const updateProfile = async (params: { fullName?: string; avatarUrl?: string }) => {
-    setIsLoadingAuth(true);
     try {
       const res = await updateUserProfileData(params);
       if (res.success && res.user) {
@@ -254,16 +267,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return res;
     } finally {
-      setIsLoadingAuth(false);
     }
   };
 
   const changePassword = async (currentPass: string, newPass: string) => {
-    setIsLoadingAuth(true);
     try {
       return await changePasswordWithValidation(currentPass, newPass);
     } finally {
-      setIsLoadingAuth(false);
     }
   };
 

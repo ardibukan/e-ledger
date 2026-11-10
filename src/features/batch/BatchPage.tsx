@@ -37,7 +37,8 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Check
+  Check,
+  AlertCircle
 } from 'lucide-react';
 
 
@@ -339,7 +340,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
         undefined,
         {
           isFidusia,
-          minIntervalMinutes: isFidusia ? 2 : 10
+          minIntervalMinutes: isFidusia ? 2 : 5
         }
       );
       setCurrentBatchLog(staging.batchLog);
@@ -378,7 +379,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       undefined,
       {
         isFidusia,
-        minIntervalMinutes: isFidusia ? 2 : 10
+        minIntervalMinutes: isFidusia ? 2 : 5
       }
     );
 
@@ -418,8 +419,8 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   };
 
   const addInlineRow = () => {
-    if (inlineRows.length >= 20) {
-      alert('Batas maksimal batch adalah 20 akta (BR-15).');
+    if (inlineRows.length >= 50) {
+      alert('Batas maksimal batch adalah 50 akta (BR-15).');
       return;
     }
     const lastRow = inlineRows[inlineRows.length - 1];
@@ -481,7 +482,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
               </span>
             ) : (
               <span className="text-sky-600 dark:text-sky-400">
-                Akta Umum (Interval Minimal 10 Menit)
+                Akta Umum (Interval Minimal 5 Menit)
               </span>
             )}
           </h2>
@@ -540,7 +541,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                   }`}
               >
-                Akta Umum (Interval 10 Menit)
+                Akta Umum (Interval 5 Menit)
               </button>
             </div>
           </div>
@@ -553,7 +554,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
           ) : (
             <span className="text-[11px] text-slate-500 flex items-center gap-1">
               <Clock className="w-3 h-3 text-sky-500" />
-              Interval akta umum: minimal 10 menit (BR-05)
+              Interval akta umum: minimal 5 menit (BR-05)
             </span>
           )}
         </div>
@@ -621,7 +622,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
           </span>
         </div>
         <span className="text-[11px] text-slate-500 hidden sm:inline">
-          Batas kuota: {batchFormat === 'fidusia' ? '50 akta (Khusus Fidusia)' : '20 akta per batch (BR-15)'} &middot; Jeda: {batchFormat === 'fidusia' ? '2m' : '10m'}
+          Batas kuota: {batchFormat === 'fidusia' ? '100 akta (Khusus Fidusia)' : '100 akta per batch (BR-15)'} &middot; Jeda: {batchFormat === 'fidusia' ? '2m' : '5m'}
         </span>
       </div>
 
@@ -867,7 +868,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               {batchFormat === 'fidusia'
                 ? 'Sistem membaca 12 kolom fidusia (Pihak 1 & Persetujuan, Pihak 2 & Persetujuan, qq Finance), menyaring teks KAPITAL, menggabungkan gelar, dan membentuk 2 pihak terstruktur otomatis.'
-                : 'Sistem memvalidasi urutan kronologis antar-baris (minimal 10 menit) serta memvalidasi terhadap akta terakhir yang telah committed.'}
+                : 'Sistem memvalidasi urutan kronologis antar-baris (minimal 5 menit) serta memvalidasi terhadap akta terakhir yang telah committed.'}
             </p>
           </div>
 
@@ -1049,20 +1050,20 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                 <AlertBanner
                   type="error"
                   title="Aturan All-or-Nothing Aktif (BR-08)"
-                  message="Terdapat baris yang melanggar aturan kronologis atau kelengkapan data. Tombol commit dinonaktifkan secara ketat untuk mencegah kegagalan parsial (partial commit)."
+                  message="Terdapat baris yang melanggar aturan kronologis atau kelengkapan data. Tombol commit dinonaktifkan untuk mencegah kegagalan parsial (partial commit)."
                 />
               )}
 
               <div className="-mx-4 sm:mx-0 overflow-x-auto border-y sm:border border-slate-200/80 dark:border-slate-800 sm:rounded-xl shadow-2xs bg-white dark:bg-slate-900">
-                <table className="w-full min-w-[940px] text-xs text-left border-collapse">
+                <table className="w-full min-w-[940px] text-xs text-center border-collapse">
                   <thead className="bg-slate-50/90 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold sticky top-0 z-10">
                     <tr>
-                      <th className="p-3.5 w-14 min-w-[56px] text-center">Baris</th>
+                      <th className="p-3.5 w-14 min-w-[56px]">Baris</th>
                       <th className="p-3.5 w-28 min-w-[110px]">Status</th>
                       <th className="p-3.5 w-44 min-w-[160px]">Tanggal &amp; Jam</th>
                       <th className="p-3.5 min-w-[200px]">Nama Akta</th>
                       <th className="p-3.5 min-w-[240px]">Para Pihak</th>
-                      <th className="p-3.5 min-w-[280px] sm:min-w-[320px]">Keterangan Validasi</th>
+                      <th className="p-3.5 min-w-[190px] max-w-[280px]">Keterangan Validasi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1090,24 +1091,34 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                           )}
                         </td>
                         <td className="p-3.5 font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                          {formatDateToId(row.data.tanggal_akta)} {row.data.jam_akta} WIB
+                          <div className="flex flex-col gap-0.5 text-center">
+                            <span>{formatDateToId(row.data.tanggal_akta)}</span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                              {row.data.jam_akta} WIB
+                            </span>
+                          </div>
                         </td>
                         <td className="p-3.5 font-medium text-slate-900 dark:text-slate-100">
                           {row.data.nama_akta}
                         </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 align-top">
+                        <td className="p-3.5 text-slate-700 dark:text-slate-300 align-top text-left">
                           {renderPartiesVertical(row.data.para_pihak)}
                         </td>
-                        <td className="p-3.5 align-middle whitespace-normal">
+                        <td className="p-3.5 align-middle">
                           {row.validation_status === 'VALID' ? (
-                            <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 text-xs font-medium">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/60 text-[11px] font-semibold whitespace-nowrap">
                               <Check className="w-3.5 h-3.5 shrink-0" />
-                              <span>Kronologi &amp; format data tervalidasi</span>
-                            </div>
+                              Tervalidasi
+                            </span>
                           ) : (
-                            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 text-xs leading-relaxed font-medium">
-                              {row.validation_message || 'Terjadi pelanggaran interval atau kronologi akta'}
-                            </div>
+                            <span
+                              title={row.validation_message || 'Terjadi pelanggaran interval atau kronologi akta'}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800/60 text-[11px] font-semibold max-w-full">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">
+                                Tidak Valid
+                              </span>
+                            </span>
                           )}
                         </td>
                       </tr>

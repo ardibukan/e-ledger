@@ -42,7 +42,7 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
       setUrl(saved.url);
       setAnonKey(saved.anonKey);
       setStatus('connecting');
-      testSupabaseConnection(saved.url, saved.anonKey).then((res) => {
+      testSupabaseConnection(saved.url, saved.anonKey, { checkRpc: false }).then((res) => {
         setLastTestResult(res);
         if (res.success) {
           setStatus('connected');
@@ -61,7 +61,7 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
   const saveAndConnect = async (newUrl: string, newKey: string): Promise<boolean> => {
     setStatus('connecting');
     setStatusMessage('Menguji koneksi ke Supabase...');
-    const res = await testSupabaseConnection(newUrl, newKey);
+    const res = await testSupabaseConnection(newUrl, newKey, { checkRpc: false });
     setLastTestResult(res);
 
     if (res.success) {
@@ -88,7 +88,7 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
   };
 
   const testConnection = async (targetUrl: string, targetKey: string): Promise<ConnectionTestResult> => {
-    const res = await testSupabaseConnection(targetUrl, targetKey);
+    const res = await testSupabaseConnection(targetUrl, targetKey, { checkRpc: true });
     setLastTestResult(res);
     return res;
   };
@@ -101,7 +101,7 @@ export function SupabaseConfigProvider({ children }: { children: React.ReactNode
     setUrl(fresh.url);
     setAnonKey(fresh.anonKey);
     if (fresh.url && fresh.anonKey) {
-      const res = await testSupabaseConnection(fresh.url, fresh.anonKey);
+      const res = await testSupabaseConnection(fresh.url, fresh.anonKey, { checkRpc: false });
       setLastTestResult(res);
       setStatus(res.success ? 'connected' : 'error');
       setStatusMessage(res.message);

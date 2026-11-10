@@ -396,7 +396,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         </div>
         <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-800 self-start sm:self-auto">
           <Lock className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-          <span>Interval Waktu: 10 menit Akta Umum &middot; 2 menit khusus Fidusia</span>
+          <span>Interval Waktu: 5 menit Akta Umum &middot; 2 menit khusus Fidusia</span>
         </div>
       </div>
 

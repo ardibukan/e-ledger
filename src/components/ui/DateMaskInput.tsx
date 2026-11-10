@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { formatDateIndoFull, getTodayDateString } from '../../utils/dateFormatter';
+import { formatDateIndoFull, getTodayDateString, parseDateIdToIso } from '../../utils/dateFormatter';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface DatePickerInputProps {
@@ -36,8 +36,10 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const nativeInputRef = useRef<HTMLInputElement>(null);
 
+  const isoValue = parseDateIdToIso(value) || getTodayDateString();
+
   // Parse initial year, month, day from value
-  const initialDate = value ? new Date(value + 'T00:00:00') : new Date();
+  const initialDate = isoValue ? new Date(isoValue + 'T00:00:00') : new Date();
   const [viewYear, setViewYear] = useState<number>(
     isNaN(initialDate.getFullYear()) ? new Date().getFullYear() : initialDate.getFullYear()
   );
@@ -314,8 +316,8 @@ export const DateMaskInput: React.FC<DatePickerInputProps> = ({
                     disabled={dateDisabled}
                     onClick={(e) => handleSelectDay(day, e)}
                     className={`h-8 w-8 mx-auto rounded-lg text-xs font-mono flex items-center justify-center transition-all ${dateDisabled
-                        ? 'text-slate-300 dark:text-slate-700 cursor-not-allowed opacity-50'
-                        : 'cursor-pointer'
+                      ? 'text-slate-300 dark:text-slate-700 cursor-not-allowed opacity-50'
+                      : 'cursor-pointer'
                       } ${selected
                         ? 'bg-sky-600 text-white font-bold shadow-xs'
                         : today

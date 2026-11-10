@@ -51,13 +51,6 @@ export function getSavedSupabaseConfig(): SupabaseConfig {
   const envUrl = (((import.meta as any).env?.VITE_SUPABASE_URL as string) || '').trim();
   const envKey = (((import.meta as any).env?.VITE_SUPABASE_ANON_KEY as string) || '').trim();
 
-  // console.info('[Supabase Deployment Check]', {
-  //   urlExists: Boolean(envUrl),
-  //   urlFormatValid: /^https:\/\/[a-zA-Z0-9-]+\.supabase\.co\/?$/.test(envUrl),
-  //   keyExists: Boolean(envKey),
-  //   keyLength: envKey.length,
-  // });
-
   // Validasi apakah envUrl & envKey valid (bukan placeholder template)
   const isEnvConfigured = Boolean(
     envUrl &&
@@ -73,8 +66,6 @@ export function getSavedSupabaseConfig(): SupabaseConfig {
   // PRIORITAS UTAMA: Jika VITE_SUPABASE_URL dikonfigurasi di environment / .env,
   // maka kredensial environment HARUS diprioritaskan di atas localStorage browser!
   if (isEnvConfigured) {
-    // Jika tersimpan URL lama di localStorage yang berbeda dengan environment baru,
-    // bersihkan cache lokal database lama agar dashboard langsung memakai database baru.
     if (storedUrl && storedUrl !== envUrl) {
       console.info(`[Supabase] Terdeteksi pembaruan host database dari "${storedUrl}" ke "${envUrl}". Membersihkan cache lokal usang...`);
       localStorage.removeItem(STORAGE_KEY_URL);
@@ -87,7 +78,6 @@ export function getSavedSupabaseConfig(): SupabaseConfig {
       localStorage.removeItem('rekapta_batch_logs');
       localStorage.removeItem('rekapta_batch_staging');
 
-      // Hapus token autentikasi Supabase lama (sb-*-auth-token)
       try {
         const toDelete: string[] = [];
         for (let i = 0; i < localStorage.length; i++) {
@@ -108,7 +98,6 @@ export function getSavedSupabaseConfig(): SupabaseConfig {
     };
   }
 
-  // Jika tidak ada di env, gunakan nilai dari localStorage (manual input jika pernah ada)
   return {
     url: storedUrl || envUrl || '',
     anonKey: storedKey || envKey || ''
@@ -166,27 +155,14 @@ export function saveSupabaseConfig(url: string, anonKey: string): void {
       localStorage.removeItem(STORAGE_KEY_KEY);
     }
   }
+
   currentConfig = { url: cleanUrl, anonKey: cleanKey };
-  if (cleanUrl && cleanKey) {
-    try {
-      activeClient = createClient(cleanUrl, cleanKey, {
-        auth: {
-          persistSession: true,
-          autoRefreshToken: true
-        }
-      });
-    } catch {
-      activeClient = null;
-    }
-  } else {
-    activeClient = null;
-  }
+  activeClient = null;
 }
 
 export function getSupabaseClient(): SupabaseClient | null {
   const cfg = getSavedSupabaseConfig();
 
-  // Invalidate and recreate if activeClient is missing OR if the target URL/key has changed!
   if (!activeClient || currentConfig.url !== cfg.url || currentConfig.anonKey !== cfg.anonKey) {
     currentConfig = cfg;
     if (cfg.url && cfg.anonKey) {
@@ -210,13 +186,8 @@ export function getSupabaseClient(): SupabaseClient | null {
 
 /**
  * Uji koneksi LIVE nyata ke Supabase Cloud (PostgreSQL)
- * Memverifikasi:
- * 1. Ping REST API Gateway (Latency)
- * 2. Keberadaan 7 tabel inti (counter_repertorium, counter_akta_bulanan, batch_logs, batch_staging, akta, repertorium, audit_logs)
- * 3. Izin RLS (Row Level Security) untuk akses anon/authenticated
- * 4. Ketersediaan Stored Procedure catat_akta()
  */
-export async function testSupabaseConnection(url: string, anonKey: string): Promise<ConnectionTestResult> {
+export async function testSupabaseConnection(url: string, anonKey: string, options: { checkRpc?: boolean } = {}): Promise<ConnectionTestResult> {
   const cleanUrl = (url || '').trim();
   const cleanKey = (anonKey || '').trim();
 
@@ -227,18 +198,21 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
   const startTime = Date.now();
 
   try {
-    // 1. Dapatkan sesi login aktif pengguna jika ada (JWT Supabase Auth)
-    let sessionToken: string | null = null;
-    if (activeClient) {
-      try {
-        const { data } = await activeClient.auth.getSession();
-        sessionToken = data.session?.access_token || null;
-      } catch {
-        // Abaikan jika belum ada sesi
-      }
+    // 1. Gunakan Singleton Client utama untuk menghindari pemanggilan createClient() ganda
+    const client = getSupabaseClient();
+
+    if (!client) {
+      return { success: false, message: 'Gagal menginisialisasi Supabase Client.' };
     }
 
-    // Jika BELUM LOGIN, lewati kueri tabel RLS untuk mencegah 401 di browser console
+    let sessionToken: string | null = null;
+    try {
+      const { data } = await client.auth.getSession();
+      sessionToken = data.session?.access_token || null;
+    } catch {
+      // Abaikan jika belum ada sesi
+    }
+
     if (!sessionToken) {
       const latencyMs = Date.now() - startTime;
       return {
@@ -247,16 +221,6 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
         message: 'Koneksi ke host Supabase aktif (Sesi anonim / Belum login).'
       };
     }
-
-    const testHeaders: Record<string, string> = {};
-    if (sessionToken) {
-      testHeaders['Authorization'] = `Bearer ${sessionToken}`;
-    }
-
-    const testClient = createClient(cleanUrl, cleanKey, {
-      auth: { persistSession: false },
-      global: { headers: testHeaders }
-    });
 
     const tablesToCheck = [
       'counter_repertorium',
@@ -274,7 +238,8 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
 
     for (const tbl of tablesToCheck) {
       try {
-        const { data, error } = await testClient.from(tbl).select('*').limit(1);
+        // Menggunakan client utama langsung
+        const { data, error } = await client.from(tbl).select('*').limit(1);
         if (error) {
           const isMissingTable =
             error.code === '42P01' ||
@@ -317,52 +282,48 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
       }
     }
 
-    // Check Stored Procedure catat_akta()
     let rpcAvailable = false;
     let rpcErrorMessage = '';
-    try {
-      // Panggil catat_akta dengan parameter dummy untuk verifikasi eksistensi routine
-      // Jika fungsi ada, validasi tanggal/jam atau parameter akan dievaluasi oleh Postgres 
-      const { error: rpcErr } = await testClient.rpc('catat_akta', {
-        p_tanggal: '1970-01-01',
-        p_jam: '00:00:00',
-        // p_nama_akta: '__PROBE_CHECK__', // menyimpan data (Zero Write Probe)
-        p_nama_akta: '', // sengaja dikosongkan agar transaksi langsung dibatalkan Postgres
-        p_jenis_akta: 'PROBE',
-        p_para_pihak: 'PROBE',
-        p_sifat_akta: 'PROBE',
-        p_bentuk_dokumen: 'Minuta',
-        p_actor_name: 'System Probe',
-        p_actor_role: 'ADMIN'
-      });
+    if (options.checkRpc) {
+      try {
+        const { error: rpcErr } = await client.rpc('catat_akta', {
+          p_tanggal: '1970-01-01',
+          p_jam: '00:00:00',
+          p_nama_akta: '',
+          p_jenis_akta: 'PROBE',
+          p_para_pihak: 'PROBE',
+          p_sifat_akta: 'PROBE',
+          p_bentuk_dokumen: 'Minuta',
+          p_actor_name: 'System Probe',
+          p_actor_role: 'ADMIN'
+        });
 
-      if (!rpcErr) {
-        rpcAvailable = true;
-      } else {
-        // Jika errornya adalah E-KRONO (kronologis ditolak) atau parameter, berarti fungsi SUDAH TERDAFTAR dan dieksekusi oleh Postgres!
-        if (
-          rpcErr.message?.includes('E-KRONO') ||
-          rpcErr.message?.includes('violates') ||
-          rpcErr.code === 'P0001'
-        ) {
+        if (!rpcErr) {
           rpcAvailable = true;
-        } else if (
-          rpcErr.code === '42883' ||
-          rpcErr.message?.toLowerCase().includes('could not find the function') ||
-          rpcErr.message?.toLowerCase().includes('does not exist')
-        ) {
-          rpcAvailable = false;
-          rpcErrorMessage = 'Stored procedure catat_akta() belum terpasang di database Supabase.';
-        } else if (rpcErr.code === '42501') {
-          rpcAvailable = false;
-          rpcErrorMessage = 'Izin eksekusi catat_akta() belum diberikan ke anon/authenticated (GRANT EXECUTE).';
         } else {
-          // Fungsi ada tetapi mengembalikan pesan lain
-          rpcAvailable = true;
+          if (
+            rpcErr.message?.includes('E-KRONO') ||
+            rpcErr.message?.includes('violates') ||
+            rpcErr.code === 'P0001'
+          ) {
+            rpcAvailable = true;
+          } else if (
+            rpcErr.code === '42883' ||
+            rpcErr.message?.toLowerCase().includes('could not find the function') ||
+            rpcErr.message?.toLowerCase().includes('does not exist')
+          ) {
+            rpcAvailable = false;
+            rpcErrorMessage = 'Stored procedure catat_akta() belum terpasang di database Supabase.';
+          } else if (rpcErr.code === '42501') {
+            rpcAvailable = false;
+            rpcErrorMessage = 'Izin eksekusi catat_akta() belum diberikan ke anon/authenticated (GRANT EXECUTE).';
+          } else {
+            rpcAvailable = true;
+          }
         }
+      } catch (e: any) {
+        rpcErrorMessage = e?.message || 'Gagal menguji stored procedure catat_akta';
       }
-    } catch (e: any) {
-      rpcErrorMessage = e?.message || 'Gagal menguji stored procedure catat_akta';
     }
 
     const latencyMs = Date.now() - startTime;

@@ -9,6 +9,7 @@ import { fetchPaginatedDeeds, cancelAkta, correctAkta, deleteAkta } from '../../
 import { Akta, BentukDokumen } from '../../types';
 import { formatDateIndo } from '../../utils/dateFormatter';
 import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
+import { ShowNotification } from '../../components/ui/Notification';
 import {
   Search,
   XCircle,
@@ -77,8 +78,6 @@ export const RepertoriumPage: React.FC = () => {
   const [selectedAktaForCancel, setSelectedAktaForCancel] = useState<Akta | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
-  const [cancelError, setCancelError] = useState<string | null>(null);
-  const [cancelSuccess, setCancelSuccess] = useState<string | null>(null);
 
   // Modals - Edit
   const [selectedAktaForEdit, setSelectedAktaForEdit] = useState<Akta | null>(null);
@@ -88,15 +87,11 @@ export const RepertoriumPage: React.FC = () => {
   const [editSifatAkta, setEditSifatAkta] = useState('');
   const [editBentukDokumen, setEditBentukDokumen] = useState<BentukDokumen>('Minuta');
   const [isEditing, setIsEditing] = useState(false);
-  const [editError, setEditError] = useState<string | null>(null);
-  const [editSuccess, setEditSuccess] = useState<string | null>(null);
 
   // Modals - Delete
   const [selectedAktaForDelete, setSelectedAktaForDelete] = useState<Akta | null>(null);
   const [deleteReason, setDeleteReason] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleteSuccess, setDeleteSuccess] = useState<string | null>(null);
 
   const [detailAkta, setDetailAkta] = useState<Akta | null>(null);
 
@@ -152,8 +147,6 @@ export const RepertoriumPage: React.FC = () => {
   const openCancelModal = (akta: Akta) => {
     setSelectedAktaForCancel(akta);
     setCancelReason('');
-    setCancelError(null);
-    setCancelSuccess(null);
   };
 
   const openEditModal = (akta: Akta) => {
@@ -165,74 +158,53 @@ export const RepertoriumPage: React.FC = () => {
     setEditParaPihak(akta.para_pihak);
     setEditSifatAkta(akta.sifat_akta || akta.nama_akta);
     setEditBentukDokumen(akta.bentuk_dokumen);
-    setEditError(null);
-    setEditSuccess(null);
   };
 
   const openDeleteModal = (akta: Akta) => {
     setSelectedAktaForDelete(akta);
     setDeleteReason('');
-    setDeleteError(null);
-    setDeleteSuccess(null);
   };
 
   // Handle Cancel Deed (Notaris only - FR-10)
   const handleExecuteCancel = async () => {
     if (!selectedAktaForCancel) return;
+
+    // Validasi input awal
     if (!cancelReason.trim()) {
-      setCancelError('Alasan pembatalan wajib diisi secara lengkap (FR-10).');
-      setCancelSuccess(null);
+      ShowNotification.error('Alasan pembatalan wajib diisi secara lengkap (FR-10).');
       return;
     }
 
     setIsCancelling(true);
-    setCancelError(null);
-    setCancelSuccess(null);
     const res = await cancelAkta(selectedAktaForCancel.id, cancelReason, currentUser.name, activeRole);
     setIsCancelling(false);
 
     if (res.success) {
       const deed = selectedAktaForCancel;
-      const successMessage = `Status Akta No. ${deed.nomor_akta} (R-${deed.nomor_repertorium}) "${deed.nama_akta}" berhasil diubah menjadi BATAL. Perubahan tercatat pada Audit Trail.`;
+      const successMessage = `Status Akta No. ${deed.nomor_akta} (R-${deed.nomor_repertorium}) "${deed.nama_akta}" berhasil diubah menjadi BATAL.`;
 
-      // Notifikasi sukses di dalam dialog
-      setCancelSuccess(successMessage);
-      setCancelError(null);
+      ShowNotification.success(successMessage, 'Pembatalan Berhasil');
 
-      // Notifikasi banner halaman
-      setFeedback({
-        type: 'success',
-        message: successMessage
-      });
+      // Langsung tutup modal dan muat ulang data
+      setSelectedAktaForCancel(null);
+      setCancelReason('');
       loadDeeds();
-
-      // Tutup otomatis dialog setelah 1.5 detik
-      setTimeout(() => {
-        setSelectedAktaForCancel(null);
-        setCancelSuccess(null);
-        setCancelReason('');
-      }, 1500);
     } else {
-      setCancelSuccess(null);
-      setCancelError(res.error || 'Gagal membatalkan akta.');
-      setFeedback({
-        type: 'error',
-        message: res.error || 'Gagal membatalkan akta.'
-      });
+      ShowNotification.error(res.error || 'Gagal membatalkan akta.', 'Gagal Membatalkan');
     }
   };
 
+  // Handle Edit / Koreksi Data Akta
   const handleExecuteEdit = async () => {
     if (!selectedAktaForEdit) return;
+
+    // Validasi input awal
     if (!editNamaAkta.trim()) {
-      setEditError('Nama / Judul Akta tidak boleh kosong.');
-      setEditSuccess(null);
+      ShowNotification.error('Nama / Judul Akta tidak boleh kosong.');
       return;
     }
 
     setIsEditing(true);
-    setEditError(null);
-    setEditSuccess(null);
 
     const res = await correctAkta(
       selectedAktaForEdit.id,
@@ -252,44 +224,32 @@ export const RepertoriumPage: React.FC = () => {
       const deedName = editNamaAkta.trim();
       const repNum = selectedAktaForEdit.nomor_repertorium;
       const aktaNum = selectedAktaForEdit.nomor_akta;
-      const successMessage = `Berhasil memperbarui data Akta No. ${aktaNum} (R-${repNum}) "${deedName}". Data tersimpan dan dicatat pada Audit Trail.`;
+      const successMessage = `Berhasil memperbarui data Akta No. ${aktaNum} (R-${repNum}) "${deedName}".`;
 
-      // Notifikasi sukses di dalam dialog
-      setEditSuccess(successMessage);
-      setEditError(null);
+      ShowNotification.success(successMessage, 'Perubahan Tersimpan');
 
-      // Notifikasi banner halaman
-      setFeedback({
-        type: 'success',
-        message: successMessage
-      });
+      // Langsung tutup modal dan muat ulang data
+      setSelectedAktaForEdit(null);
       loadDeeds();
-
-      // Tutup otomatis dialog setelah 1.5 detik
-      setTimeout(() => {
-        setSelectedAktaForEdit(null);
-        setEditSuccess(null);
-      }, 1500);
     } else {
-      setEditSuccess(null);
-      setEditError(res.error || 'Gagal mengoreksi data akta.');
-      setFeedback({
-        type: 'error',
-        message: res.error || 'Gagal menyimpan perubahan data akta.'
-      });
+      ShowNotification.error(res.error || 'Gagal menyimpan perubahan data akta.', 'Gagal Menyimpan');
     }
   };
 
+  // Handle Hapus Akta (Admin & Notaris)
   const handleExecuteDelete = async () => {
     if (!selectedAktaForDelete) return;
 
+    // Validasi input awal
+    if (!deleteReason.trim()) {
+      ShowNotification.error('Alasan penghapusan wajib diisi untuk keperluan Audit Trail.');
+      return;
+    }
+
     setIsDeleting(true);
-    setDeleteError(null);
-    setDeleteSuccess(null);
 
     const res = await deleteAkta(
       selectedAktaForDelete.id,
-      currentUser.name,
       activeRole,
       deleteReason.trim()
     );
@@ -301,35 +261,19 @@ export const RepertoriumPage: React.FC = () => {
       const aktaNum = selectedAktaForDelete.nomor_akta;
       const successMessage = res.message || `Akta No. ${aktaNum} (R-${repNum}) "${deedName}" berhasil dihapus dari Buku Repertorium.`;
 
-      // Notifikasi sukses di dalam dialog
-      setDeleteSuccess(successMessage);
-      setDeleteError(null);
+      ShowNotification.success(successMessage, 'Penghapusan Berhasil');
 
-      // Notifikasi banner halaman
-      setFeedback({
-        type: 'success',
-        message: successMessage
-      });
+      // Langsung tutup modal dan muat ulang data
+      setSelectedAktaForDelete(null);
+      setDeleteReason('');
 
       if (deeds.length === 1 && page > 1) {
         setPage(p => p - 1);
       } else {
         loadDeeds();
       }
-
-      // Tutup otomatis dialog setelah 1.5 detik
-      setTimeout(() => {
-        setSelectedAktaForDelete(null);
-        setDeleteSuccess(null);
-        setDeleteReason('');
-      }, 1500);
     } else {
-      setDeleteSuccess(null);
-      setDeleteError(res.error || 'Gagal menghapus akta.');
-      setFeedback({
-        type: 'error',
-        message: res.error || 'Gagal menghapus akta.'
-      });
+      ShowNotification.error(res.error || 'Gagal menghapus akta.', 'Gagal Menghapus');
     }
   };
 
@@ -609,7 +553,7 @@ export const RepertoriumPage: React.FC = () => {
                             <button
                               onClick={() => openCancelModal(akta)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors cursor-pointer"
-                              title="Batalkan Akta Resmi (Wajib Alasan - UUJN)"
+                              title="Batalkan Akta (Wajib Alasan Pembatalan)"
                             >
                               <XCircle className="w-4 h-4" />
                             </button>
@@ -753,58 +697,36 @@ export const RepertoriumPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Modal Pembatalan Akta Resmi (FR-10, Notaris / Admin) */}
+      {/* Modal Pembatalan Akta (FR-10, Notaris / Admin) */}
       {selectedAktaForCancel && (
         <Modal
           isOpen={Boolean(selectedAktaForCancel)}
           onClose={() => {
             setSelectedAktaForCancel(null);
-            setCancelError(null);
-            setCancelSuccess(null);
             setCancelReason('');
           }}
-          title="Pembatalan Resmi Akta Notaris"
+          title="Pembatalan Akta"
           description={`Anda akan menandai status Akta No. ${selectedAktaForCancel.nomor_akta} / R-${selectedAktaForCancel.nomor_repertorium} sebagai BATAL.`}
           maxWidth="md"
         >
           <div className="space-y-4">
-            {/* Banner Sukses di dalam Dialog */}
-            {cancelSuccess && (
-              <AlertBanner
-                type="success"
-                title="Pembatalan Berhasil"
-                message={cancelSuccess}
-              />
-            )}
-
-            {/* Banner Error di dalam Dialog */}
-            {cancelError && (
-              <AlertBanner
-                type="error"
-                title="Gagal Membatalkan Akta"
-                message={cancelError}
-                onClose={() => setCancelError(null)}
-              />
-            )}
-
             <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-950 dark:text-amber-200">
-              <p className="font-bold mb-1">Ketentuan Hukum UUJN & Aturan Bisnis BR-11:</p>
+              <p className="font-bold mb-1">Ketentuan Hukum & Aturan Bisnis BR-11:</p>
               <p className="leading-relaxed">
-                Nomor Akta dan Nomor Repertorium tetap melekat pada buku ledger agar urutan tidak terputus (gapless).
+                Nomor Akta dan Nomor Repertorium tetap melekat pada e-ledger agar urutan tidak terputus (gapless).
                 Alasan pembatalan wajib dicatat pada log audit imutabel.
               </p>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Alasan Pembatalan Resmi <span className="text-rose-500">*</span>
+                Alasan Pembatalan <span className="text-rose-500">*</span>
               </label>
               <textarea
                 rows={3}
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
                 placeholder="Contoh: Para penghadap membatalkan kesepakatan sebelum pembacaan minuta akta selesai..."
-                disabled={Boolean(cancelSuccess)}
                 className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:ring-3 focus:ring-rose-500/20 focus:border-rose-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                 required
               />
@@ -816,21 +738,18 @@ export const RepertoriumPage: React.FC = () => {
                 variant="outline"
                 onClick={() => {
                   setSelectedAktaForCancel(null);
-                  setCancelError(null);
-                  setCancelSuccess(null);
                   setCancelReason('');
                 }}
               >
-                {cancelSuccess ? 'Tutup' : 'Batal'}
+                Batal
               </Button>
               <Button
                 size="sm"
-                variant={cancelSuccess ? 'outline' : 'danger'}
+                variant="danger"
                 onClick={handleExecuteCancel}
                 isLoading={isCancelling}
-                disabled={Boolean(cancelSuccess)}
               >
-                {cancelSuccess ? 'Status Telah BATAL' : 'Tetapkan Status BATAL'}
+                Batalkan Akta
               </Button>
             </div>
           </div>
@@ -843,33 +762,12 @@ export const RepertoriumPage: React.FC = () => {
           isOpen={Boolean(selectedAktaForEdit)}
           onClose={() => {
             setSelectedAktaForEdit(null);
-            setEditError(null);
-            setEditSuccess(null);
           }}
           title={`Edit & Koreksi Data Akta: No. ${selectedAktaForEdit.nomor_akta} / R-${selectedAktaForEdit.nomor_repertorium}`}
           description="Sesuai BR-15: Nomor Akta, Nomor Repertorium, Tanggal, dan Jam Akta merupakan kunci register yang terkunci."
           maxWidth="lg"
         >
           <div className="space-y-4">
-            {/* Banner Sukses di dalam Dialog */}
-            {editSuccess && (
-              <AlertBanner
-                type="success"
-                title="Perubahan Berhasil Disimpan"
-                message={editSuccess}
-              />
-            )}
-
-            {/* Banner Error di dalam Dialog */}
-            {editError && (
-              <AlertBanner
-                type="error"
-                title="Gagal Menyimpan Perubahan"
-                message={editError}
-                onClose={() => setEditError(null)}
-              />
-            )}
-
             <div className="p-3 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 text-xs grid grid-cols-2 gap-2">
               <div>
                 <span className="text-slate-500">Nomor Repertorium:</span>
@@ -888,7 +786,6 @@ export const RepertoriumPage: React.FC = () => {
               value={editNamaAkta}
               onChange={(e) => setEditNamaAkta(e.target.value)}
               placeholder="Contoh: Perjanjian Sewa Menyewa, Kuasa Menjual..."
-              disabled={Boolean(editSuccess)}
               required
             />
 
@@ -897,14 +794,12 @@ export const RepertoriumPage: React.FC = () => {
                 label="Kategori / Jenis Akta"
                 value={editJenisAkta}
                 onChange={(e) => setEditJenisAkta(e.target.value)}
-                disabled={Boolean(editSuccess)}
                 options={DEFAULT_DEED_CATEGORIES.map(c => ({ value: c.name, label: c.name }))}
               />
               <Select
                 label="Bentuk Dokumen"
                 value={editBentukDokumen}
                 onChange={(e) => setEditBentukDokumen(e.target.value as BentukDokumen)}
-                disabled={Boolean(editSuccess)}
                 options={[
                   { value: 'Minuta', label: 'Minuta' },
                   { value: 'Grosse', label: 'Grosse' },
@@ -931,7 +826,6 @@ export const RepertoriumPage: React.FC = () => {
               value={editSifatAkta}
               onChange={(e) => setEditSifatAkta(e.target.value)}
               placeholder="Sifat atau ringkasan isi akta"
-              disabled={Boolean(editSuccess)}
             />
 
             <div>
@@ -943,7 +837,6 @@ export const RepertoriumPage: React.FC = () => {
                 value={editParaPihak}
                 onChange={(e) => setEditParaPihak(e.target.value)}
                 placeholder="Contoh: 1. Tuan Budi Santoso (Pihak Pertama)&#10;2. Nyonya Siti Aminah (Pihak Kedua)"
-                disabled={Boolean(editSuccess)}
                 className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:ring-3 focus:ring-sky-500/20 focus:border-sky-500 focus:outline-none font-mono disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
@@ -954,20 +847,17 @@ export const RepertoriumPage: React.FC = () => {
                 variant="outline"
                 onClick={() => {
                   setSelectedAktaForEdit(null);
-                  setEditError(null);
-                  setEditSuccess(null);
                 }}
               >
-                {editSuccess ? 'Tutup' : 'Batal'}
+                Batal
               </Button>
               <Button
                 size="sm"
                 variant="gradient"
                 onClick={handleExecuteEdit}
                 isLoading={isEditing}
-                disabled={Boolean(editSuccess)}
               >
-                {editSuccess ? 'Perubahan Tersimpan!' : 'Simpan Perubahan'}
+                Simpan Perubahan
               </Button>
             </div>
           </div>
@@ -980,8 +870,6 @@ export const RepertoriumPage: React.FC = () => {
           isOpen={Boolean(selectedAktaForDelete)}
           onClose={() => {
             setSelectedAktaForDelete(null);
-            setDeleteError(null);
-            setDeleteSuccess(null);
             setDeleteReason('');
           }}
           title={`Hapus Akta: No. ${selectedAktaForDelete.nomor_akta} / R-${selectedAktaForDelete.nomor_repertorium}`}
@@ -989,25 +877,6 @@ export const RepertoriumPage: React.FC = () => {
           maxWidth="md"
         >
           <div className="space-y-4">
-            {/* Banner Sukses di dalam Dialog */}
-            {deleteSuccess && (
-              <AlertBanner
-                type="success"
-                title="Penghapusan Berhasil"
-                message={deleteSuccess}
-              />
-            )}
-
-            {/* Banner Error di dalam Dialog */}
-            {deleteError && (
-              <AlertBanner
-                type="error"
-                title="Gagal Menghapus Akta"
-                message={deleteError}
-                onClose={() => setDeleteError(null)}
-              />
-            )}
-
             <div className="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl text-xs text-rose-950 dark:text-rose-200 flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -1042,16 +911,19 @@ export const RepertoriumPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Alasan Penghapusan (Opsional/Catatan Audit)
+                Alasan Penghapusan <span className="text-rose-500">* (Wajib)</span>
               </label>
               <textarea
                 rows={3}
                 value={deleteReason}
                 onChange={(e) => setDeleteReason(e.target.value)}
                 placeholder="Contoh: Kesalahan input entri oleh staf, pembatalan berkas permohonan sebelum legalisasi..."
-                disabled={Boolean(deleteSuccess)}
+                maxLength={1000}
                 className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:ring-3 focus:ring-rose-500/20 focus:border-rose-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
               />
+              <p className="mt-1 text-[10px] text-slate-500 text-right">
+                {deleteReason.length}/1000 karakter
+              </p>
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -1060,21 +932,18 @@ export const RepertoriumPage: React.FC = () => {
                 variant="outline"
                 onClick={() => {
                   setSelectedAktaForDelete(null);
-                  setDeleteError(null);
-                  setDeleteSuccess(null);
                   setDeleteReason('');
                 }}
               >
-                {deleteSuccess ? 'Tutup' : 'Batal'}
+                Batal
               </Button>
               <Button
                 size="sm"
-                variant={deleteSuccess ? 'outline' : 'danger'}
+                variant="danger"
                 onClick={handleExecuteDelete}
                 isLoading={isDeleting}
-                disabled={Boolean(deleteSuccess)}
               >
-                {deleteSuccess ? 'Akta Berhasil Dihapus' : 'Hapus Akta'}
+                Hapus Akta
               </Button>
             </div>
           </div>
@@ -1127,9 +996,20 @@ export const RepertoriumPage: React.FC = () => {
               <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-line font-mono">{detailAkta.para_pihak}</p>
             </div>
 
+            <div>
+              <span className="text-[10px] text-slate-500 uppercase font-bold">
+                Dicatat oleh:
+              </span>
+              <div className="mt-1">
+                <span className="inline-flex rounded-full bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-600 dark:text-sky-400">
+                  {detailAkta.created_by_name || 'Sistem'}
+                </span>
+              </div>
+            </div>
+
             {detailAkta.alasan_pembatalan && (
               <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl space-y-1 text-rose-950 dark:text-rose-200">
-                <span className="font-bold">Alasan Pembatalan Resmi:</span>
+                <span className="font-bold">Alasan Pembatalan:</span>
                 <p className="leading-relaxed">{detailAkta.alasan_pembatalan}</p>
                 <p className="text-[10px] text-rose-700 dark:text-rose-400 mt-1">
                   Dibatalkan oleh: {detailAkta.cancelled_by_name || 'Notaris'}
