@@ -462,7 +462,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                       <tr>
                         <th className="py-2 px-3">No. Rep</th>
                         <th className="py-2 px-3">No. Akta</th>
-                        <th className="py-2 px-3">Tanggal & Jam</th>
+                        <th className="py-2 px-3">Tanggal dan Jam</th>
                         <th className="py-2 px-3">Nama Akta</th>
                         <th className="py-2 px-3">Para Pihak</th>
                         <th className="py-2 px-3">Status</th>

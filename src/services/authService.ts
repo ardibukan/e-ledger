@@ -240,7 +240,7 @@ export async function registerUser(params: {
       }
 
       // 2. Pemanggilan Supabase Auth signUp
-      const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+      const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/auth?verified=true`: undefined;
       const { data: authData, error: authErr } = await client.auth.signUp({
         email: cleanEmail,
         password,
@@ -537,7 +537,7 @@ export async function registerUser(params: {
     }
 
     try {
-      const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+      const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/auth` : undefined;
       const { error } = await client.auth.resetPasswordForEmail(cleanEmail, {
         redirectTo: redirectUrl
       });

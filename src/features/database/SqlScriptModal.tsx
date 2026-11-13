@@ -1334,7 +1334,7 @@ export const SqlScriptModal: React.FC<SqlScriptModalProps> = ({ isOpen, onClose 
                 : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
-            1. Setup Skema Lengkap (7 Tabel, Core SP &amp; RLS)
+            1. Setup Skema Lengkap (7 Tabel, Core SP dan RLS)
           </button>
           <button
             onClick={() => setActiveTab('RESET_ZERO')}

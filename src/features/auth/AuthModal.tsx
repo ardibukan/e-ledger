@@ -279,7 +279,7 @@ export const AuthModal: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Nama Lengkap &amp; Gelar
+                Nama Lengkap dan Gelar
               </label>
               <input
                 type="text"

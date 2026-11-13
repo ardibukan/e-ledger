@@ -425,7 +425,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             <thead className="bg-slate-50/70 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-medium text-[11px] uppercase tracking-wider">
               <tr>
                 <th className="py-3 px-4 min-w-24">No. Akta</th>
-                <th className="py-3 px-4">Tanggal & Jam</th>
+                <th className="py-3 px-4">Tanggal dan Jam</th>
                 <th className="py-3 px-4 min-w-[240px]">Nama / Judul Akta</th>
                 <th className="py-3 px-4 min-w-[240px]">Para Pihak</th>
                 <th className="py-3 px-4 min-w-[120px]">Status</th>

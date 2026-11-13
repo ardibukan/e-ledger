@@ -24,7 +24,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   const { isConfigModalOpen, closeConfigModal } = useSupabaseConfig();
 
   const navTitles: Record<NavItemKey, string> = {
-    dashboard: 'Dashboard & Ringkasan',
+    dashboard: 'Dashboard dan Ringkasan',
     pencatatan: 'Pencatatan Akta Satuan',
     khusus: 'Pencatatan Akta Khusus',
     batch: 'Pencatatan Massal',
@@ -32,8 +32,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     laporan: 'Rekapitulasi Laporan Bulanan',
     audit: 'Immutable Audit Trail',
     migrasi: 'Migrasi Periode Akta',
-    analitik: 'Analitik & Visualisasi Data',
-    profile: 'Profil Saya & Pengaturan Akun'
+    analitik: 'Analitik dan Visualisasi Data',
+    profile: 'Profil Saya dan Pengaturan Akun'
   };
 
   return (
@@ -50,7 +50,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
       <div className="flex-1 flex flex-col min-w-0">
         <Topbar
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
-          pageTitle={navTitles[currentNav] || 'Profil Saya & Pengaturan Akun'}
+          pageTitle={navTitles[currentNav] || 'Profil Saya dan Pengaturan Akun'}
           onOpenTestModal={() => setIsTestModalOpen(true)}
           onOpenSqlModal={() => setIsSqlModalOpen(true)}
           onNavigateToProfile={() => onSelectNav('profile')}
@@ -74,13 +74,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
         onClose={() => setIsSqlModalOpen(false)}
       />
 
-      {/* Automated Concurrency & Integrity Test Runner Modal */}
+      {/* Automated Concurrency dan Integrity Test Runner Modal */}
       <ConcurrencyTestModal
         isOpen={isTestModalOpen}
         onClose={() => setIsTestModalOpen(false)}
       />
 
-      {/* Supabase Auth Login & Register Modal */}
+      {/* Supabase Auth Login dan Register Modal */}
       <AuthModal />
     </div>
   );

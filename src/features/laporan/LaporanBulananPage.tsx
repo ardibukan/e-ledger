@@ -679,7 +679,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
                       Nihil / Belum Ada Akta Tercatat pada Bulan {metadata.periodeBulanTahun}
                     </p>
                     <p className="text-xs text-slate-400 max-w-md mx-auto mt-1 leading-relaxed">
-                      Sesuai ketentuan UUJN &amp; aturan sistem notaris (BR-01), saat akta pertama pada periode ini dicatat, sistem akan otomatis menetapkan <strong>Nomor Akta Bulanan mulai dari No. 1</strong>, sedangkan Nomor Repertorium akan terus melanjutkan urutan kumulatif tanpa terputus.
+                      Sesuai ketentuan UUJN dan aturan sistem notaris (BR-01), saat akta pertama pada periode ini dicatat, sistem akan otomatis menetapkan <strong>Nomor Akta Bulanan mulai dari No. 1</strong>, sedangkan Nomor Repertorium akan terus melanjutkan urutan kumulatif tanpa terputus.
                     </p>
                   </td>
                 </tr>

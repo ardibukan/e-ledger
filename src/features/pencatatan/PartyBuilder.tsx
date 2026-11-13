@@ -238,7 +238,7 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
           />
 
           <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-            <span>Siap disimpan: Anda dapat langsung klik tombol <strong>Alokasikan &amp; Simpan</strong> di bawah.</span>
+            <span>Siap disimpan: Anda dapat langsung klik tombol <strong>Alokasikan dan Simpan</strong> di bawah.</span>
             {compiledText && (
               <button
                 type="button"
@@ -436,7 +436,7 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
             <Users className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-            <span>Hasil Format Akta &amp; Repertorium:</span>
+            <span>Hasil Format Akta dan Repertorium:</span>
           </span>
           {compiledText && (
             <button

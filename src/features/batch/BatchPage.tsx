@@ -470,9 +470,9 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       {/* Title & Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100">
-            Batch Upload &amp; Pencatatan Massal
-          </h2>
+          {/* <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100">
+            Batch Upload dan Pencatatan Massal
+          </h2> */}
 
           {/* Subtitle adaptif sesuai tab/format batch yang aktif */}
           <h2 className="text-2xl font-medium mb-3 transition-colors flex items-center gap-1.5">
@@ -589,7 +589,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
             </span>
             <div>
               <p className="font-bold text-xs">Tahap 2: Validasi Pratinjau</p>
-              <p className="text-[11px] text-slate-500">Urutkan kronologis &amp; periksa baris</p>
+              <p className="text-[11px] text-slate-500">Urutkan kronologis dan periksa baris</p>
             </div>
           </div>
         </div>
@@ -1060,7 +1060,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                     <tr>
                       <th className="p-3.5 w-14 min-w-[56px]">Baris</th>
                       <th className="p-3.5 w-28 min-w-[110px]">Status</th>
-                      <th className="p-3.5 w-44 min-w-[160px]">Tanggal &amp; Jam</th>
+                      <th className="p-3.5 w-44 min-w-[160px]">Tanggal dan Jam</th>
                       <th className="p-3.5 min-w-[200px]">Nama Akta</th>
                       <th className="p-3.5 min-w-[240px]">Para Pihak</th>
                       <th className="p-3.5 min-w-[190px] max-w-[280px]">Keterangan Validasi</th>

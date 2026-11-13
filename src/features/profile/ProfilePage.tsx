@@ -565,7 +565,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
           >
-            Sandi &amp; Keamanan
+            Sandi dan Keamanan
           </button>
         </div>
       </div>
@@ -772,7 +772,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <User className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  <span>Informasi Akun &amp; Avatar</span>
+                  <span>Informasi Akun dan Avatar</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   Perbarui nama lengkap dan avatar identitas resmi yang tampil pada nota akta, log audit trail, dan topbar.

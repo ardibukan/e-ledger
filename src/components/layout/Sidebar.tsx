@@ -213,7 +213,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </span>
             </div>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[155px]">
-              Notaris & PPAT Lia Amalia
+              Notaris dan PPAT
+            </p>
+            <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate max-w-[155px]">
+              Lia Amalia, S.H.
             </p>
           </div>
         </div>
@@ -221,7 +224,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Navigation Section */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-4">
           {renderNavGroup(coreNavItems, 'Modul Utama')}
-          {renderNavGroup(secondaryNavItems, 'Sistem & Regulasi')}
+          {renderNavGroup(secondaryNavItems, 'Sistem Dan Regulasi')}
         </div>
       </div>
 

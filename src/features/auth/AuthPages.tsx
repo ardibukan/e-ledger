@@ -22,11 +22,12 @@ import {
   Copy,
   RefreshCw
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { UserRole } from '../../types';
 import { isSupabaseConfigured } from '../../core/supabase/client';
+import { toast } from 'sonner';
 
 interface AuthPagesProps {
   onAuthSuccess?: () => void;
@@ -84,7 +85,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   onAuthSuccess,
   onBackToApp,
   canBackToApp = false
-  
+
 }) => {
   const navigate = useNavigate();
   const authContext = useAuth();
@@ -122,6 +123,55 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   const [pendingEmail, setPendingEmail] = useState('');
   const [isResending, setIsResending] = useState(false);
   const [resendNotice, setResendNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const hash = window.location.hash;
+    const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+
+    const errorCode = hashParams.get('error_code') || searchParams.get('error_code');
+    const errorDesc = hashParams.get('error_description') || searchParams.get('error_description');
+    const errorType = hashParams.get('error') || searchParams.get('error');
+
+    // 1. Tangani jika tautan expired / tidak valid terlebih dahulu
+    if (errorCode || errorType) {
+      let readableError = 'Tautan verifikasi atau pemulihan tidak valid atau sudah kedaluwarsa.';
+
+      if (errorCode === 'otp_expired') {
+        readableError = 'Tautan sudah kedaluwarsa atau telah digunakan sebelumnya. Silakan kirim ulang email verifikasi atau ajukan reset kata sandi baru.';
+      } else if (errorDesc) {
+        readableError = decodeURIComponent(errorDesc.replace(/\+/g, ' '));
+      }
+
+      setErrorMessage(readableError);
+      toast.error(readableError);
+
+      // Pastikan tidak masuk ke mode recovery atau sukses palsu
+      setIsPasswordRecovery(false);
+      setSuccessMessage(null);
+
+      // Bersihkan URL agar error tidak muncul lagi saat halaman di-refresh
+      if (window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+      return;
+    }
+
+    // 2. Jika tidak ada error, lanjutkan pengecekan sukses verifikasi email
+    const isVerifiedParam = searchParams.get('verified') === 'true';
+    const isSignupCallback = hash.includes('type=signup') || hash.includes('access_token=');
+
+    if (isVerifiedParam || isSignupCallback) {
+      toast.success('Email berhasil diverifikasi! Akun Anda kini telah aktif.');
+      setSuccessMessage('Email berhasil diverifikasi! Mengalihkan ke sistem...');
+
+      searchParams.delete('verified');
+      setSearchParams(searchParams, { replace: true });
+      if (hash && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+  }, [searchParams, setSearchParams, setIsPasswordRecovery]);
 
   // Forgot Password View State
   const [isForgotPasswordView, setIsForgotPasswordView] = useState(false);
@@ -499,7 +549,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                   E-Ledger <span className="font-light text-sky-300">Rekapta</span>
                 </span>
                 <p className="text-[11px] text-slate-300 font-medium tracking-wide">
-                  Kantor Notaris &amp; PPAT Lia Amalia, S.H. · Kota Cirebon
+                  Kantor Notaris dan PPAT Lia Amalia, S.H. · Kota Cirebon
                 </p>
               </div>
             </div>
@@ -562,7 +612,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                 Rekapta.
               </span>
               <span className="text-[10px] text-slate-400 font-medium">
-                Kantor Notaris &amp; PPAT Lia Amalia, S.H.
+                Kantor Notaris dan PPAT Lia Amalia, S.H.
               </span>
             </div>
           </div>
@@ -616,7 +666,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                     Rekapta.
                   </span>
                   <span className="text-[10px] text-slate-400 font-medium">
-                    Kantor Notaris &amp; PPAT Lia Amalia, S.H.
+                    Kantor Notaris dan PPAT Lia Amalia, S.H.
                   </span>
                 </div>
               </div> */}
@@ -710,7 +760,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                       className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl text-xs sm:text-sm transition-all shadow-md shadow-blue-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 mt-4"
                     >
                       {isSavingRecovery ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-                      <span>Tetapkan Kata Sandi Baru &amp; Masuk</span>
+                      <span>Tetapkan Kata Sandi Baru dan Masuk</span>
                     </button>
                   </form>
                 </div>
@@ -910,11 +960,26 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                     </div>
                   )}
 
-                  {/* Notifikasi Pesan */}
+                  Notifikasi Pesan
                   {errorMessage && (
                     <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300 shadow-xs animate-in fade-in">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                      <span className="leading-relaxed">{errorMessage}</span>
+                      <div className="space-y-1.5">
+                        <span className="leading-relaxed block">{errorMessage}</span>
+                        {(errorMessage.includes('belum dikonfirmasi') || errorMessage.includes('kedaluwarsa')) && identifier.includes('@') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPendingEmail(identifier.trim());
+                              setIsVerificationPending(true);
+                              setErrorMessage(null);
+                            }}
+                            className="text-[11px] font-semibold underline text-rose-800 dark:text-rose-200 hover:opacity-80 cursor-pointer"
+                          >
+                            Kirim ulang tautan verifikasi ke {identifier.trim()} →
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                   {successMessage && (
@@ -1138,7 +1203,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
           {/* 3. Footer (shrink-0 menempel alami di paling bawah tanpa floating) */}
           <div className="shrink-0 relative z-30 w-full px-6 py-3.5 bg-slate-50/50 dark:bg-[#0A0A0A] border-t border-slate-200/60 dark:border-slate-800/60">
             <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 text-center max-w-sm mx-auto leading-relaxed font-normal">
-              Dengan masuk, Anda tunduk pada Kebijakan Privasi dan Protokol Keamanan E-Ledger Rekapta. Enkripsi TLS 1.3 &amp; RLS PostgreSQL aktif.
+              Dengan masuk, Anda tunduk pada Kebijakan Privasi dan Protokol Keamanan E-Ledger Rekapta. Enkripsi TLS 1.3 dan RLS PostgreSQL aktif.
             </p>
           </div>
 

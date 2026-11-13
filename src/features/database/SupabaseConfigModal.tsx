@@ -132,7 +132,7 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
             <span>Konfigurasi Aman (Sesuai Best Practice Keamanan Data)</span>
           </div>
           <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed">
-            Kredensial URL &amp; Public Anon Key Supabase dikelola secara aman melalui environment variable (
+            Kredensial URL dan Public Anon Key Supabase dikelola secara aman melalui environment variable (
             <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 font-mono text-[10px]">.env / .env.example</code>
             ). Tidak ada inputan teks token/kredensial pada antarmuka peramban untuk mencegah kebocoran data.
           </p>
@@ -187,7 +187,7 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
             {testResult.tables && testResult.tables.length > 0 && (
               <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
                 <span className="font-semibold text-[11px] block uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                  Pemeriksaan Tabel Database &amp; Skema:
+                  Pemeriksaan Tabel Database dan Skema:
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {testResult.tables.map((t) => (
@@ -248,7 +248,7 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
             className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1.5 cursor-pointer"
           >
             <FileCode2 className="w-3.5 h-3.5" />
-            <span>Lihat Skrip SQL Migrasi (7 Tabel &amp; RLS)</span>
+            <span>Lihat Skrip SQL Migrasi (7 Tabel dan RLS)</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -261,7 +261,7 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
               icon={<RotateCcw className={`w-3.5 h-3.5 ${isPurging ? 'animate-spin' : ''}`} />}
               title="Bersihkan cache lokal dan muat ulang kredensial environment (.env / secrets)"
             >
-              Sinkronkan &amp; Bersihkan Cache
+              Sinkronkan dan Bersihkan Cache
             </Button>
             <Button
               type="button"

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Routes,
   Route,
@@ -50,7 +50,8 @@ const pathToNav: Record<string, NavItemKey> = Object.fromEntries(
 
 // Komponen Pelindung Rute (Clean Pattern)
 function ProtectedLayout() {
-  const { isAuthenticated, isLoadingAuth } = useAuth();
+  // const { isAuthenticated, isLoadingAuth } = useAuth();
+  const { isAuthenticated } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -60,16 +61,16 @@ function ProtectedLayout() {
     navigate(navPaths[key]);
   };
 
-  if (isLoadingAuth) {
-    return (
-      <div className="flex h-screen w-full items-center justify-center bg-slate-900 text-white">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-500 border-t-transparent mx-auto mb-4"></div>
-          <p className="text-sm text-slate-400">Memverifikasi sesi pengguna...</p>
-        </div>
-      </div>
-    );
-  }
+  // if (isLoadingAuth) {
+  //   return (
+  //     <div className="flex h-screen w-full items-center justify-center bg-slate-900 text-white">
+  //       <div className="text-center">
+  //         <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-500 border-t-transparent mx-auto mb-4"></div>
+  //         <p className="text-sm text-slate-400">Memverifikasi sesi pengguna...</p>
+  //       </div>
+  //     </div>
+  //   );
+  // }
 
   if (!isAuthenticated) {
     // Simpan lokasi awal agar setelah login bisa kembali ke URL asal
@@ -85,7 +86,7 @@ function ProtectedLayout() {
 
 function AppContent() {
   const navigate = useNavigate();
-  const { isAuthenticated, isLoadingAuth } = useAuth();
+  const { isAuthenticated, isLoadingAuth, isPasswordRecovery } = useAuth();
   const location = useLocation();
 
   // Keyboard navigation shortcuts
@@ -144,13 +145,13 @@ function AppContent() {
       <Route
         path="/auth"
         element={
-          isAuthenticated ? (
+          isAuthenticated && !isPasswordRecovery ? (
             <Navigate to={from} replace />
           ) : (
             <AuthPages
               onAuthSuccess={() => navigate(from, { replace: true })}
               onBackToApp={() => navigate(from, { replace: true })}
-              canBackToApp={isAuthenticated}
+              canBackToApp={isAuthenticated && !isPasswordRecovery}
             />
           )
         }
@@ -207,13 +208,28 @@ function AppContent() {
 }
 
 export default function App() {
+  const [isMobile, setIsMobile] = useState<boolean>(false);
+
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth < 640); // 640px adalah breakpoint sm di Tailwind CSS
+    };
+
+    // Jalankan saat pertama kali mount
+    checkMobile();
+
+    // Dengarkan perubahan ukuran layar (resize)
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
+
   return (
     <ThemeProvider>
       <AuthProvider>
         <SupabaseConfigProvider>
           <AppContent />
           <Toaster
-            position="bottom-right"
+            position={isMobile ? 'top-center' : 'bottom-left'}
             richColors
             closeButton
             toastOptions={{

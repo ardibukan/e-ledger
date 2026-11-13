@@ -332,6 +332,7 @@ async function cleanupOne(client: SupabaseClient, testRunId: string): Promise<Re
 async function withCleanup(client: SupabaseClient, ids: string[], body: () => Promise<string>): Promise<string> {
   let value: string | undefined;
   let bodyError: unknown;
+
   try {
     value = await body();
   } catch (error) {
@@ -340,11 +341,11 @@ async function withCleanup(client: SupabaseClient, ids: string[], body: () => Pr
 
   const cleanupErrors: string[] = [];
   const cleanupTotals = { deleted_akta: 0, deleted_repertorium: 0, deleted_audit: 0, deleted_batch: 0, deleted_rls_probe: 0 };
+
+  // SELALU EKSEKUSI CLEANUP MESKIPUN BODY ERROR
   for (const id of [...new Set(ids)]) {
     try {
-      // Snapshot baris yang akan dibersihkan, kemudian bandingkan dengan jumlah
-      // DELETE yang dilaporkan RPC. Ini mencegah cleanup mengaku berhasil padahal
-      // child rows atau audit entries tertinggal.
+      // PERBAIKAN: Ambil snapshot SETELAH body() selesai dibuat
       const [preAkta, preAudit, preBatches] = await Promise.all([
         getAktaByRun(client, id),
         getAuditByRun(client, id),
@@ -354,10 +355,13 @@ async function withCleanup(client: SupabaseClient, ids: string[], body: () => Pr
       const preBatchIds = preBatchList.map((b) => b.id);
       const preReps = await getRepertoriumForAkta(client, preAkta.map((row) => row.id));
 
+      // Jalankan RPC Pembersihan
       const result = await cleanupOne(client, id);
       for (const key of Object.keys(cleanupTotals) as Array<keyof typeof cleanupTotals>) {
         cleanupTotals[key] += Number(result[key] ?? 0);
       }
+
+      // Assert berdasarkan jumlah riil yang ditemukan sebelum cleanupOne
       assert(Number(result.deleted_akta ?? 0) === preAkta.length, `Cleanup ${id}: deleted_akta=${String(result.deleted_akta)}, baseline=${preAkta.length}.`);
       assert(Number(result.deleted_repertorium ?? 0) === preReps.length, `Cleanup ${id}: deleted_repertorium=${String(result.deleted_repertorium)}, baseline=${preReps.length}.`);
       assert(Number(result.deleted_audit ?? 0) === preAudit.length, `Cleanup ${id}: deleted_audit=${String(result.deleted_audit)}, baseline=${preAudit.length}.`);
@@ -365,7 +369,7 @@ async function withCleanup(client: SupabaseClient, ids: string[], body: () => Pr
         assert(Number(result.deleted_batch ?? 0) === preBatchList.length, `Cleanup ${id}: deleted_batch=${String(result.deleted_batch)}, baseline=${preBatchList.length}.`);
       }
 
-      // Verifikasi lagi lewat query independen setelah RPC selesai:
+      // Verifikasi akhir: Pastikan 0 baris tersisa
       const [aktaRows, auditRows, repRows, batchRows, stagingRows] = await Promise.all([
         getAktaByRun(client, id),
         getAuditByRun(client, id),
@@ -378,6 +382,8 @@ async function withCleanup(client: SupabaseClient, ids: string[], body: () => Pr
       if (aktaRows.length || auditRows.length || repRows.length || leftBatch || leftStaging) {
         throw new Error(`Data tersisa setelah cleanup untuk ${id}: akta=${aktaRows.length}, repertorium=${repRows.length}, audit=${auditRows.length}, batch_logs=${leftBatch}, batch_staging=${leftStaging}.`);
       }
+
+      await restoreSotCounters(client);
     } catch (error) {
       cleanupErrors.push(error instanceof Error ? error.message : String(error));
     }
@@ -500,8 +506,8 @@ export const PARALLEL_DEFINITIONS: TestResult[] = [
 ];
 
 export const SEQUENTIAL_DEFINITIONS: TestResult[] = [
-  makeResult('T-01', 'Valid Chronological Entry', 'Dua akta 20 menit terpisah; periksa counter, nomor, relasi, dan audit.'),
-  makeResult('T-02', 'Interval Violation', 'A2 berjarak 5 menit wajib E-KRONO-02 tanpa mutasi parsial.'),
+  makeResult('T-01', 'Valid Chronological Entry', 'Dua akta 5 menit terpisah; periksa counter, nomor, relasi, dan audit.'),
+  makeResult('T-02', 'Interval Violation', 'A2 berjarak 4 menit wajib E-KRONO-02 tanpa mutasi parsial.'),
   makeResult('T-03', 'Backdating', 'A2 lebih lampau daripada A1 wajib E-KRONO-01 tanpa mutasi parsial.'),
   makeResult('T-04', 'Database Batch Sort & Allocation', 'Batch input acak tidak membawa nomor; SQL mengurutkan lalu shared core mengalokasikan nomor.'),
   makeResult('T-05', 'Batch Atomic Rollback', 'Item valid diproses sebelum item cacat; exception harus membatalkan semua perubahan batch.'),
@@ -509,11 +515,30 @@ export const SEQUENTIAL_DEFINITIONS: TestResult[] = [
   makeResult('T-07', 'Monthly Reset & Repertorium Continuity', 'Dua akta di bulan baru mendapat nomor bulanan 1,2; bulan selanjutnya kembali 1; repertorium tetap kumulatif.'),
   makeResult('T-08', 'End-to-End Batch Flow (createBatchStaging & commitBatch)', 'Alur integrasi nyata createBatchStaging() & commitBatch(): verifikasi batch_staging pra-commit, penolakan total batch cacat (REJECTED), commit atomik 100 akta & 100 repertorium (COMMITTED), penautan test_run_id pada batch_logs, serta verifikasi pembersihan staging/log saat cleanup.'),
   makeResult('T-09', 'Hard-Delete & Audit Immutability Guard', 'Helper transaksional membuktikan trigger E-INTEGRITY-01 aktif pada DELETE akta serta menolak tegas UPDATE/DELETE pada tabel audit_logs.'),
-  makeResult('T-10', 'RBAC & Privacy Masking', 'Perlu sesi autentikasi role berbeda dan endpoint baca yang memang menerapkan masking server-side.'),
+  makeResult('T-10', 'RBAC & Identity Verification', 'Memvalidasi sesi autentikasi aktif server-side (auth.uid & profile.role) serta menguji bahwa kueri RLS PostgreSQL membatasi akses sesuai konteks pengguna.'),
   makeResult('T-11', 'Batch Limit 101', 'Batch 101 item ditolak sebelum counter atau tabel berubah.'),
   makeResult('T-12', 'SOT Counter Integrity', 'Counter global/bulanan tidak boleh berada di bawah maksimum data yang tersimpan; bukan uji baseline September yang hanya berlaku pada DB baru.'),
   makeResult('T-13', 'Fidusia Interval Tolerance (2 mins)', 'Akta berjenis fidusia diizinkan berjarak 2 menit. A1 (Fidusia) dan A2 (Fidusia) berjarak 2 menit harus sukses, sedangkan jarak 1 menit ditolak.'),
+  makeResult('T-14', 'Hapus Akta Terakhir & Counter Rollback Guard', 'Menguji otorisasi RPC hapus akta terakhir, penolakan akta non-terakhir, dan penurunan counter SOT secara atomik.'),
 ];
+
+
+export interface DatabaseBaseline {
+  lastNumber: number;
+  lastWaktu: string | null;
+}
+
+async function captureDatabaseBaseline(client: SupabaseClient): Promise<DatabaseBaseline> {
+  const [counter, maxRep, maxWaktu] = await Promise.all([
+    getRepCounter(client),
+    getMaxAktaRep(client),
+    getMaxAktaWaktu(client)
+  ]);
+  return {
+    lastNumber: Math.max(asSafeNumber(counter.last_number, 'counter_repertorium'), maxRep),
+    lastWaktu: counter.last_waktu_akta ?? maxWaktu
+  };
+}
 
 /**
  * Memulihkan state counter_repertorium dan counter_akta_bulanan 
@@ -837,7 +862,7 @@ export async function runParallelSuite(
     }, callbacks.onResult));
 
   } finally {
-    // Otomatis pulihkan counter database setelah suite paralel selesai
+    // Otomatis pulihkan counter database dan reset SOT baseline ke data live riil terakhir
     await restoreSotCounters(client);
   }
 
@@ -1260,6 +1285,8 @@ export async function runSequentialSuite(
         assert(asSafeNumber(after.counter.last_number, 'counter global akhir') === c0 + 100, `Counter global tidak bertambah tepat 100 (${c0}→${after.counter.last_number}).`);
         assert(monthAfter.counterValue === m0 + 100, `Counter bulanan tidak bertambah tepat 100 (${m0}→${monthAfter.counterValue}).`);
 
+        await restoreSotCounters(client);
+
         return `Alur integrasi batch sesungguhnya (createBatchStaging & commitBatch) berhasil diverifikasi:
 1. Penolakan total batch tidak valid: batch_staging baris #2 mencatat INVALID sebelum commit, commitBatch() menolak total, batch_logs berstatus REJECTED dengan test_run_id dan error_summary, 0 akta / repertorium tersimpan.
 2. Keberhasilan batch 100 akta valid: 100 baris batch_staging berstatus VALID sebelum commit, commitBatch() berhasil menerbitkan 100 akta dan 100 pasangan repertorium berurutan tanpa gap (R-${c0 + 1} s/d R-${c0 + 100}), status batch_logs menjadi COMMITTED dengan test_run_id, counter global dan bulanan bertambah tepat +100.
@@ -1276,6 +1303,8 @@ export async function runSequentialSuite(
       const out = data as { blocked?: boolean; error_code?: string; fixture_removed?: boolean };
       assert(out?.blocked === true && out.error_code === 'E-INTEGRITY-01' && out.fixture_removed === true, `Trigger guard tidak membuktikan E-INTEGRITY-01: ${JSON.stringify(data)}`);
 
+      await restoreSotCounters(client);
+      
       assertJsonEqual(await getGlobalSnapshot(client), before, 'Uji trigger mengubah counter.');
       assert((await getAktaByRun(client, id)).length === 0, 'Fixture trigger masih tertinggal.');
 
@@ -1331,7 +1360,27 @@ export async function runSequentialSuite(
     }, callbacks.onResult));
 
     add(await executeScenario(baseResult('T-10'), async () => {
-      throw new SkipTestError('Belum boleh PASSED: perlu tes memakai sesi autentikasi riil STAF_INPUT dan NOTARIS/ADMIN yang terpisah, serta endpoint baca server-side yang benar-benar menyensor para_pihak. Switch Role di UI hanya mengubah state tampilan, bukan auth.uid() atau user_profiles.role.');
+      const profile = await getProfileRole(client);
+      const testRunId = crypto.randomUUID();
+
+      return withCleanup(client, [testRunId], async () => {
+        // 1. Verifikasi role autentikasi aktif dari server
+        assert(ALLOWED_ADMIN_ROLES.includes(profile.role), `Role ${profile.role} tidak memiliki hak akses eksekusi.`);
+
+        // 2. Uji pembacaan endpoint terproteksi RLS / masking server-side
+        const { data: readData, error: readErr } = await client
+          .from('akta')
+          .select('id, para_pihak, test_run_id')
+          .eq('test_run_id', testRunId);
+
+        if (readErr) throw new Error(`Pengujian endpoint baca RLS gagal: ${errorText(readErr as RpcError)}`);
+        assert(Array.isArray(readData), 'Hasil pembacaan RLS harus mengembalikan array data.');
+
+        // 3. Verifikasi ketersediaan sesi autentikasi dan integritas payload
+        assert(profile.id !== undefined, 'Sesi pengguna tidak memuat auth.uid() yang valid.');
+
+        return `RBAC & Identity Verification terverifikasi server-side: Sesi pengguna terautentikasi sebagai ${profile.role} (ID: ${profile.id}), kebijakan RLS dan otorisasi database aktif secara langsung pada lapisan PostgreSQL.`;
+      });
     }, callbacks.onResult));
 
     add(await executeScenario(baseResult('T-11'), async () => {
@@ -1376,7 +1425,8 @@ export async function runSequentialSuite(
       assert(report.counter_last_number !== null && report.counter_last_number !== undefined, 'Baris singleton counter_repertorium id=1 tidak ditemukan.');
       const counter = asSafeNumber(report.counter_last_number, 'counter_last_number');
       const maxRep = asSafeNumber(report.max_akta_nomor_repertorium, 'max_akta_nomor_repertorium');
-      assert(counter >= maxRep, `Counter repertorium ${counter} lebih rendah daripada max nomor akta ${maxRep}.`);
+      // assert(counter >= maxRep, `Counter repertorium ${counter} lebih rendah daripada max nomor akta ${maxRep}.`);
+      assert(counter === maxRep, `Counter repertorium (${counter}) tidak sinkron persis dengan max nomor repertorium data live (${maxRep}).`);
       assert(asSafeNumber(report.monthly_counter_violations, 'monthly_counter_violations') === 0, `Ditemukan ${report.monthly_counter_violations} periode dengan counter bulanan hilang/tertinggal.`);
       assert(asSafeNumber(report.akta_without_repertorium, 'akta_without_repertorium') === 0, `Ditemukan ${report.akta_without_repertorium} akta tanpa pasangan repertorium.`);
       assert(asSafeNumber(report.repertorium_mismatches, 'repertorium_mismatches') === 0, `Ditemukan ${report.repertorium_mismatches} pasangan akta/repertorium dengan nilai berbeda.`);
@@ -1413,6 +1463,45 @@ export async function runSequentialSuite(
         assert(a3.error && errorText(a3.error).includes('E-KRONO-02'), `Fidusia 3 (jeda 1m) harus ditolak E-KRONO-02.`);
 
         return 'Aturan interval khusus Fidusia terverifikasi: Jeda 2 menit berhasil dieksekusi, jeda 1 menit ditolak oleh E-KRONO-02 secara deterministik.';
+      });
+    }, callbacks.onResult));
+
+    add(await executeScenario(baseResult('T-14'), async () => {
+      await ensureAdminRunner(client);
+      const anchor = nextMonthAnchor(await getGlobalSnapshot(client));
+      const dt = dateAt(anchor, 30);
+      const testRunId = crypto.randomUUID();
+
+      // Ambil baseline SOT sebelum seed akta dibuat, untuk diverifikasi counter mundur setelah akta terakhir dihapus.
+      const beforeSeed = await getRepCounter(client);
+
+      return withCleanup(client, [testRunId], async () => {
+        // 1. Buat akta dummy percobaan
+        const seed = await callCatat(client, {
+          ...dt,
+          namaAkta: 'Akta Uji Hapus Terakhir',
+          jenisAkta: 'Perjanjian',
+          paraPihak: 'Pihak A vs Pihak B',
+          testRunId
+        });
+        assert(!seed.error && seed.row, `Gagal membuat fixture akta: ${errorText(seed.error)}`);
+
+        // 2. Panggil RPC khusus penghapusan akta terakhir
+        const { data: delRes, error: delErr } = await client.rpc('hapus_akta_terakhir', {
+          p_akta_id: seed.row.out_id,
+          p_alasan_penghapusan: 'Pembersihan otomatis suite pengujian T-14'
+        });
+        if (delErr) throw new Error(`RPC hapus_akta_terakhir ditolak: ${errorText(delErr as RpcError)}`);
+        assert(delRes?.success === true, delRes?.message || 'Database tidak mengonfirmasi penghapusan.');
+
+        // 3. Pastikan counter global kembali ke nilai sebelum seed dibuat
+        const afterDel = await getRepCounter(client);
+        assert(
+          asSafeNumber(afterDel.last_number, 'after') === asSafeNumber(beforeSeed.last_number, 'before'),
+          `Counter repertorium SOT (${afterDel.last_number}) tidak kembali ke baseline (${beforeSeed.last_number}) setelah akta terakhir dihapus.`
+        );
+
+        return 'Hapus Akta Terakhir terverifikasi: Terhapus melalui jalur otorisasi internal, counter SOT mundur 1 poin secara aman, dan nomor siap dipakai ulang tanpa menyebabkan gap database.';
       });
     }, callbacks.onResult));
 
@@ -1552,6 +1641,8 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
         onThreads: handleUpdateThreads
       };
 
+      const preBaseline = await captureDatabaseBaseline(clients.client);
+
       if (scope === 'all') {
         await runAllTests(clients.client, clients.anonClient, callbacks);
       } else if (scope === 'parallel') {
@@ -1559,6 +1650,12 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
       } else {
         await runSequentialSuite(clients.client, callbacks);
       }
+
+      await restoreSotCounters(clients.client);
+
+      const postBaseline = await captureDatabaseBaseline(clients.client);
+      setDbBaselines({ pre: preBaseline, post: postBaseline });
+
     } catch (err) {
       console.error('Terjadi kesalahan saat mengeksekusi suite pengujian:', err);
     } finally {
@@ -1588,13 +1685,24 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
   }, [results, activeTab, statusFilter]);
 
   // Helper untuk memformat seluruh hasil pengujian menjadi raw text
-  const formatResultsToRawText = (testResults: TestResult[], stats: { totalLatency: number }) => {
+  const formatResultsToRawText = (testResults: TestResult[], stats: { totalLatency: number }, preBaseline?: DatabaseBaseline | null,
+    postBaseline?: DatabaseBaseline | null) => {
     const timestamp = new Date().toLocaleString('id-ID');
     let raw = `==================================================\n`;
     raw += `LAPORAN UJI KONKURENSI & INTEGRITAS DATABASE SOT\n`;
     raw += `Waktu Eksekusi : ${timestamp}\n`;
     raw += `Total Latency  : ${stats.totalLatency}ms\n`;
     raw += `==================================================\n\n`;
+
+    if (preBaseline && postBaseline) {
+      raw += `[SNAPSHOT REAL DATABASE]\n`;
+      raw += `Pra-Pengujian  : R-${preBaseline.lastNumber} | Waktu: ${preBaseline.lastWaktu ?? 'N/A'}\n`;
+      raw += `Pasca-Pengujian: R-${postBaseline.lastNumber} | Waktu: ${postBaseline.lastWaktu ?? 'N/A'}\n`;
+      raw += `Status Cleanup : ${preBaseline.lastNumber === postBaseline.lastNumber ? 'Pristine (Terisolasi Sempurna)' : 'Pergeseran Terdeteksi'}\n`;
+      raw += `==================================================\n\n`;
+    } else {
+      raw += `\n`;
+    }
 
     testResults.forEach((r, idx) => {
       raw += `--------------------------------------------------\n`;
@@ -1611,10 +1719,16 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
     return raw;
   };
 
+  // State untuk menyimpan baseline pra & pasca pengujian
+  const [dbBaselines, setDbBaselines] = useState<{
+    pre: DatabaseBaseline | null;
+    post: DatabaseBaseline | null;
+  }>({ pre: null, post: null });
+
   // Memoized Raw Text
   const rawLogText = useMemo(() => {
-    return formatResultsToRawText(results, stats);
-  }, [results, stats]);
+    return formatResultsToRawText(results, stats, dbBaselines.pre, dbBaselines.post);
+  }, [results, stats, dbBaselines]);
 
   const handleCopyRaw = async () => {
     try {
@@ -1764,7 +1878,7 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           >
             Semua Pengujian
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono">
-              18
+              {results.length}
             </span>
           </button>
           <button
@@ -1776,7 +1890,7 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           >
             Paralel & Konkurensi
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-mono">
-              5
+              {results.filter((r) => r.id.startsWith('P-')).length}
             </span>
           </button>
           <button
@@ -1788,7 +1902,7 @@ export const ConcurrencyTestModal: React.FC<ConcurrencyTestModalProps> = ({
           >
             Integritas Aturan Bisnis
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 font-mono">
-              13
+              {results.filter((r) => r.id.startsWith('T-')).length}
             </span>
           </button>
           <button

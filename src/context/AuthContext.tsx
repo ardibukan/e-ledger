@@ -77,12 +77,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     return false;
   });
-  const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(false);
+  // const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(false);
+  const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(() => !!getSupabaseClient());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isAuthPageOpen, setIsAuthPageOpen] = useState<boolean>(false);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      return window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery');
+      const hash = window.location.hash;
+      const search = window.location.search;
+      const hasError = hash.includes('error=') || search.includes('error=');
+      if (hasError) return false;
+      return hash.includes('type=recovery') || search.includes('type=recovery');
     }
     return false;
   });
@@ -124,6 +129,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err) {
         console.warn('Error checking Supabase session:', err);
+      } finally {
+        if (mounted) {
+          setIsLoadingAuth(false);
+        }
       }
     }
 
@@ -199,22 +208,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const login = async (identifier: string, password: string): Promise<AuthResponse> => {
-    setIsLoadingAuth(true);
-    try {
-      const res = await loginUser(identifier, password);
-      if (res.success && res.user) {
-        setCurrentUser(res.user);
-        setActualRole(res.user.role);
-        setActiveRole(res.user.role);
-        setIsAuthenticated(true);
-        setIsAuthModalOpen(false);
-        setIsAuthPageOpen(false);
-        localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(res.user));
-      }
-      return res;
-    } finally {
-      setIsLoadingAuth(false);
+    // setIsLoadingAuth(true);
+    const res = await loginUser(identifier, password);
+    if (res.success && res.user) {
+      setCurrentUser(res.user);
+      setActualRole(res.user.role);
+      setActiveRole(res.user.role);
+      setIsAuthenticated(true);
+      setIsAuthModalOpen(false);
+      setIsAuthPageOpen(false);
+      localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(res.user));
     }
+    return res;
   };
 
   const register = async (params: {
@@ -224,23 +229,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     password: string;
     role?: UserRole;
   }): Promise<AuthResponse> => {
-    setIsLoadingAuth(true);
-    try {
-      const res = await registerUser(params);
-      // Hanya langsung login jika email TIDAK membutuhkan konfirmasi dan mengembalikan session aktif
-      if (res.success && !res.requiresEmailConfirmation && res.user) {
-        setCurrentUser(res.user);
-        setActualRole(res.user.role);
-        setActiveRole(res.user.role);
-        setIsAuthenticated(true);
-        setIsAuthModalOpen(false);
-        setIsAuthPageOpen(false);
-        localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(res.user));
-      }
-      return res;
-    } finally {
-      setIsLoadingAuth(false);
+    // setIsLoadingAuth(true);
+
+    const res = await registerUser(params);
+    // Hanya langsung login jika email TIDAK membutuhkan konfirmasi dan mengembalikan session aktif
+    if (res.success && !res.requiresEmailConfirmation && res.user) {
+      setCurrentUser(res.user);
+      setActualRole(res.user.role);
+      setActiveRole(res.user.role);
+      setIsAuthenticated(true);
+      setIsAuthModalOpen(false);
+      setIsAuthPageOpen(false);
+      localStorage.setItem(STORAGE_AUTH_USER_KEY, JSON.stringify(res.user));
     }
+    return res;
   };
 
 
@@ -278,25 +280,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const requestPasswordReset = async (email: string) => {
-    setIsLoadingAuth(true);
     try {
       return await requestPasswordResetEmail(email);
     } finally {
-      setIsLoadingAuth(false);
+      // setIsLoadingAuth(false);
     }
   };
 
   const resendConfirmEmail = async (email: string) => {
-    setIsLoadingAuth(true);
+    // setIsLoadingAuth(true);
     try {
       return await resendConfirmationEmail(email);
     } finally {
-      setIsLoadingAuth(false);
+      // setIsLoadingAuth(false);
     }
   };
 
   const completePasswordRecovery = async (newPass: string) => {
-    setIsLoadingAuth(true);
+    // setIsLoadingAuth(true);
     try {
       const res = await updatePasswordDirectly(newPass);
       if (res.success) {
@@ -308,7 +309,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return res;
     } finally {
-      setIsLoadingAuth(false);
+      // setIsLoadingAuth(false);
     }
   };
 

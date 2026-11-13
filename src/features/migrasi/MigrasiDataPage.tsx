@@ -895,7 +895,7 @@ export const MigrasiDataPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
-            <span>Migrasi Akta Fisik &amp; Counter Baseline</span>
+            <span>Migrasi Akta Fisik dan Counter Baseline</span>
             <Database className="w-5 h-5 text-sky-600 dark:text-sky-400" />
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1055,7 +1055,7 @@ export const MigrasiDataPage: React.FC = () => {
                   disabled={parseResult.validCount === 0}
                   className="text-xs gap-1.5"
                 >
-                  <span>Commit &amp; Terapkan Migrasi ({parseResult.validCount} Akta)</span>
+                  <span>Commit dan Terapkan Migrasi ({parseResult.validCount} Akta)</span>
                 </Button>
               </div>
             </div>
@@ -1145,7 +1145,7 @@ export const MigrasiDataPage: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-normal font-medium text-slate-900 dark:text-slate-100">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Status Counter SOT &amp; Titik Awal Ledger Database</span>
+            <span>Status Counter SOT dan Titik Awal Ledger Database</span>
           </div>
           <span className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60">
             SOT Database Supabase
@@ -1215,7 +1215,7 @@ export const MigrasiDataPage: React.FC = () => {
           {/* KOLOM KIRI: INFORMASI */}
           <div className="md:col-span-6">
             <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 mb-2.5">
-              Aksi Kontrol Titik Awal &amp; Reset Basis Data
+              Aksi Kontrol Titik Awal dan Reset Basis Data
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed max-w-md">
               Disediakan opsi untuk mereset sistem bersih dari 0, atau menyelaraskan counter fisik akhir Agustus 2026 (R-95073, Akta 537) sebagai persiapan migrasi berkas fisik September 2026.

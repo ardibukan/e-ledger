@@ -466,7 +466,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
             {/* Header Form */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Data Waktu &amp; Isi Akta Notaris
+                Data Waktu dan Isi Akta Notaris
               </span>
               <span className="text-[11px] text-slate-400 font-mono">
                 Tab / Enter untuk navigasi
@@ -572,7 +572,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   icon={<ShieldCheck className="w-4 h-4" />}
                   className="w-full sm:w-auto justify-center"
                 >
-                  Alokasikan &amp; Simpan
+                  Alokasikan dan Simpan
                 </Button>
               </div>
             </div>
