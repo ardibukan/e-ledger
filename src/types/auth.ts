@@ -23,6 +23,7 @@ export interface RolePermission {
   canViewAuditTrail: boolean; // Notaris (full) & Admin (masked)
   canExportReports: boolean; // Staf Input & Notaris
   canImportMigration: boolean; // Only Admin (write-only, cannot view parties)
+  canManageBackups: boolean;
 }
 
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
@@ -36,6 +37,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
     canViewAuditTrail: false,
     canExportReports: false,
     canImportMigration: false,
+    canManageBackups: false,
   },
   NOTARIS: {
     canRecordSingle: true,
@@ -47,6 +49,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
     canViewAuditTrail: true,
     canExportReports: true,
     canImportMigration: false,
+    canManageBackups: false,
   },
   ADMIN: {
     canRecordSingle: false,
@@ -58,5 +61,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
     canViewAuditTrail: true, // masked
     canExportReports: false,
     canImportMigration: true,
+    canManageBackups: true,
   },
 };

@@ -17,7 +17,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useSupabaseConfig } from '../../context/SupabaseConfigContext';
-import { UserRole } from '../../types';
+// import { UserRole } from '../../types';
 
 interface TopbarProps {
   onOpenMobileMenu: () => void;
@@ -39,7 +39,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     actualRole,
     activeRole,
     isAdmin,
-    switchRole,
+    // switchRole,
     logout,
     openAuthPage,
     isAuthenticated
@@ -83,11 +83,11 @@ export const Topbar: React.FC<TopbarProps> = ({
     minute: '2-digit'
   });
 
-  const roleLabels: Record<UserRole, { label: string; badge: string; desc: string }> = {
-    STAF_INPUT: { label: 'Staf Input', badge: 'Entri', desc: 'Entri presisi & koreksi akta miliknya' },
-    NOTARIS: { label: 'Notaris', badge: 'Pengawas', desc: 'Pengawasan penuh & pembatalan resmi' },
-    ADMIN: { label: 'Admin', badge: 'Sistem', desc: 'Konfigurasi teknis & pengujian sistem' }
-  };
+  // const roleLabels: Record<UserRole, { label: string; badge: string; desc: string }> = {
+  //   STAF_INPUT: { label: 'Staf Input', badge: 'Entri', desc: 'Entri presisi & koreksi akta miliknya' },
+  //   NOTARIS: { label: 'Notaris', badge: 'Pengawas', desc: 'Pengawasan penuh & pembatalan resmi' },
+  //   ADMIN: { label: 'Admin', badge: 'Sistem', desc: 'Konfigurasi teknis & pengujian sistem' }
+  // };
 
   return (
     <header className="h-16 px-4 md:px-6 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-3 sticky top-0 z-30 transition-colors">
@@ -119,7 +119,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           className="md:hidden p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
           aria-label="Buka navigasi mobile"
         >
-          <Menu className="w-5 h-5" />
+          <Menu className="w-5 h-5 cursor-pointer" />
         </button>
 
         <div className="min-w-0">
@@ -135,7 +135,7 @@ export const Topbar: React.FC<TopbarProps> = ({
         {isAuthenticated && isAdmin && (
           <>
             {/* Segmented Role Switcher */}
-            <div className="hidden lg:flex items-center bg-slate-100/90 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/60 shadow-2xs text-xs">
+            {/* <div className="hidden lg:flex items-center bg-slate-100/90 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/60 shadow-2xs text-xs">
               {(['STAF_INPUT', 'NOTARIS', 'ADMIN'] as UserRole[]).map(role => {
                 const isSelected = activeRole === role;
                 return (
@@ -160,13 +160,13 @@ export const Topbar: React.FC<TopbarProps> = ({
                   </button>
                 );
               })}
-            </div>
+            </div> */}
 
             {/* Supabase Connection Status Pill */}
             <button
               onClick={openConfigModal}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all duration-150 cursor-pointer shadow-2xs ${status === 'connected'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200/90 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/80 hover:bg-emerald-100/70'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200/90 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/80 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50'
                 : 'bg-slate-50/90 text-slate-700 border-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700 hover:bg-slate-100'
                 }`}
               title="Uji Koneksi Supabase (Hanya untuk Admin)"
@@ -266,7 +266,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                   {/* Detail UUID Supabase Auth */}
                   <div className="py-2.5 space-y-1 text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center justify-between">
-                      <span>UUID Auth:</span>
+                      <span>UUID:</span>
                       <span className="font-mono text-[10px] text-slate-700 dark:text-slate-300 truncate max-w-32" title={currentUser.id}>
                         {currentUser.id && currentUser.id.length > 16
                           ? `${currentUser.id.slice(0, 8)}...${currentUser.id.slice(-6)}`

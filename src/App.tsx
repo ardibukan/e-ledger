@@ -22,6 +22,7 @@ import { RepertoriumPage } from './features/repertorium/RepertoriumPage';
 import { LaporanBulananPage } from './features/laporan/LaporanBulananPage';
 import { AuditTrailPage } from './features/audit/AuditTrailPage';
 import { MigrasiDataPage } from './features/migrasi/MigrasiDataPage';
+import { BackupRecoveryPage } from './features/migrasi/BackupRecoveryPage';
 import { AnalitikPage } from './features/analitik/AnalitikPage';
 import { FormAktaKhusus } from './features/khusus/formAktaKhusus';
 import { ProfilePage } from './features/profile/ProfilePage';
@@ -40,6 +41,7 @@ const navPaths: Record<NavItemKey, string> = {
   laporan: '/laporan',
   audit: '/audit-trail',
   migrasi: '/migrasi',
+  backup: '/backup',
   analitik: '/analitik',
   profile: '/profil',
 };
@@ -110,6 +112,7 @@ function AppContent() {
         l: 'laporan',
         a: 'audit',
         m: 'migrasi',
+        k: 'backup',
         y: 'analitik',
         p: 'profile',
       };
@@ -131,7 +134,7 @@ function AppContent() {
       <div className="flex h-screen w-full items-center justify-center bg-slate-900 text-white">
         <div className="text-center">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-500 border-t-transparent mx-auto mb-4"></div>
-          <p className="text-lg font-light font-sans text-slate-400">Memverifikasi sesi pengguna...</p>
+          <p className="text-sm font-light font-sans text-slate-400">Memverifikasi sesi pengguna...</p>
         </div>
       </div>
     );
@@ -195,6 +198,11 @@ function AppContent() {
         <Route path="/migrasi" element={
           <RequireAccess permission="canImportMigration">
             <MigrasiDataPage />
+          </RequireAccess>
+        } />
+        <Route path="/backup" element={
+          <RequireAccess permission="canManageBackups">
+            <BackupRecoveryPage />
           </RequireAccess>
         } />
         <Route path="/analitik" element={<AnalitikPage />} />

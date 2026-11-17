@@ -12,14 +12,30 @@ import {
   RefreshCw,
   TrendingUp,
   TrendingDown,
+  Search,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  ShieldAlert,
+  Eye,
+  Calendar,
+  Loader2,
 } from 'lucide-react';
 import { fetchLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
-import { fetchAllDeeds } from '../../services/aktaService';
+import { fetchAllDeeds, fetchPaginatedDeeds } from '../../services/aktaService';
 import { Akta } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateIndo, formatDateTimeWIB } from '../../utils/dateFormatter';
 import { Button } from '../../components/ui/Button';
 import { formatParaPihakMultilist } from '../../utils/spellNumber';
+import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
+import { DateRangeFilterInput } from '../../components/ui/DateRangeFilter';
+import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
+import { Modal } from '../../components/ui/Modal';
+import { DeedTrendChart } from './DeedTrendChart';
 
 interface DashboardPageProps {
   onNavigate: (nav: any) => void;
@@ -34,6 +50,112 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   const [allDeeds, setAllDeeds] = useState<Akta[]>([]);
+
+  // Quick Search State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const [searchResults, setSearchResults] = useState<Akta[]>([]);
+  const [searchTotalCount, setSearchTotalCount] = useState(0);
+  const [searchPage, setSearchPage] = useState(1);
+  const [searchPageSize, setSearchPageSize] = useState(10);
+  const [searchTotalPages, setSearchTotalPages] = useState(1);
+  const [isSearching, setIsSearching] = useState(false);
+  const [detailAkta, setDetailAkta] = useState<Akta | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setSearchPage(1);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const hasActiveFilter =
+    debouncedSearch.trim() !== '' ||
+    categoryFilter !== 'ALL' ||
+    Boolean(startDate) ||
+    Boolean(endDate);
+
+  const loadQuickSearchResults = useCallback(async () => {
+    if (!hasActiveFilter) {
+      setSearchResults([]);
+      setSearchTotalCount(0);
+      setSearchTotalPages(1);
+      setIsSearching(false);
+      return;
+    }
+
+    setIsSearching(true);
+
+    try {
+      const result = await fetchPaginatedDeeds({
+        page: searchPage,
+        pageSize: searchPageSize,
+        searchQuery: debouncedSearch,
+        jenisAkta: categoryFilter,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        userRole: activeRole
+      });
+
+      setSearchResults(result.data);
+      setSearchTotalCount(result.totalCount);
+      setSearchTotalPages(result.totalPages);
+    } catch (error) {
+      console.error('Gagal mencari data akta:', error);
+      setSearchResults([]);
+      setSearchTotalCount(0);
+      setSearchTotalPages(1);
+    } finally {
+      setIsSearching(false);
+    }
+  }, [
+    hasActiveFilter,
+    searchPage,
+    searchPageSize,
+    debouncedSearch,
+    categoryFilter,
+    startDate,
+    endDate,
+    activeRole
+  ]);
+
+  useEffect(() => {
+    loadQuickSearchResults();
+  }, [loadQuickSearchResults]);
+
+  const displayedDeeds = hasActiveFilter
+    ? searchResults
+    : recentDeeds;
+
+  const getSearchPageNumbers = () => {
+    const pages: (number | string)[] = [];
+    const delta = 1;
+    pages.push(1);
+    const start = Math.max(2, searchPage - delta);
+    const end = Math.min(searchTotalPages - 1, searchPage + delta);
+    if (start > 2) pages.push('...');
+    for (let i = start; i <= end; i++) {
+      pages.push(i);
+    }
+    if (end < searchTotalPages - 1) pages.push('...');
+    if (searchTotalPages > 1) pages.push(searchTotalPages);
+    return pages;
+  };
+
+  const resetQuickFilters = () => {
+    setSearchQuery('');
+    setDebouncedSearch('');
+    setCategoryFilter('ALL');
+    setStartDate('');
+    setEndDate('');
+    setSearchPage(1);
+  };
 
   // Fungsi pemuat data tersinkronisasi
   const loadData = useCallback(async (showRefreshingSpinner = false) => {
@@ -400,98 +522,421 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         </div>
       </div>
 
-      {/* Recent Ledger Entries Table */}
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
-        <div className="p-5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-medium text-slate-900 dark:text-white flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-              Pencatatan Akta Terkini
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Menampilkan {recentDeeds.length} akta terakhir yang berhasil dialokasikan dalam buku repertorium
-            </p>
+      {/* Diagram Garis Tren Pembuatan Akta */}
+      <DeedTrendChart deeds={allDeeds} isLoading={isLoading} />
+
+      {/* Pencarian Cepat & Recent Deeds Section */}
+      <div className="space-y-4">
+        {/* Filter Toolbar (Sama seperti RepertoriumPage, tanpa Status Filter) */}
+        <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2 pb-1">
+            <div className="flex items-center gap-2">
+              <Search className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <h2 className="text-xl font-medium text-slate-900 dark:text-white flex items-center gap-2">
+                Pencarian Cepat Buku Repertorium
+              </h2>
+            </div>
+
+            {activeRole === 'ADMIN' && (
+              <span className="text-[11px] text-amber-700 dark:text-amber-300 font-medium flex items-center gap-1">
+                <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                Para Pihak Disamarkan (BR-16)
+              </span>
+            )}
           </div>
-          <button
-            onClick={() => onNavigate('repertorium')}
-            className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-700 flex items-center gap-1 cursor-pointer transition-colors"
-          >
-            Lihat Seluruh Daftar ({totalAllDeeds} Akta) <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+            <div className="lg:col-span-8">
+              <Input
+                placeholder="Cari nomor akta, repertorium, judul, atau para pihak..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                leftIcon={<Search className="w-4 h-4" />}
+                rightElement={
+                  searchQuery ? (
+                    <button
+                      onClick={() => setSearchQuery('')}
+                      className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      title="Hapus pencarian"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  ) : undefined
+                }
+              />
+            </div>
+
+            <div className="lg:col-span-4">
+              <Select
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setSearchPage(1);
+                }}
+                options={[
+                  { value: 'ALL', label: 'Semua Kategori Akta' },
+                  ...DEFAULT_DEED_CATEGORIES.map((c) => ({
+                    value: c.name,
+                    label: c.name
+                  }))
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs">
+            <span className="text-slate-500 font-medium flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5" />
+              Rentang Tanggal:
+            </span>
+
+            <div className="w-72 max-w-full">
+              <DateRangeFilterInput
+                startDate={startDate}
+                endDate={endDate}
+                placeholder="Pilih Rentang Tanggal Filter"
+                onChange={({ startDate: newStart, endDate: newEnd }) => {
+                  setStartDate(newStart);
+                  setEndDate(newEnd);
+                  setSearchPage(1);
+                }}
+              />
+            </div>
+
+            {(searchQuery || categoryFilter !== 'ALL' || startDate || endDate) && (
+              <button
+                onClick={resetQuickFilters}
+                className="text-xs text-rose-600 hover:text-rose-700 font-medium ml-auto cursor-pointer"
+              >
+                Reset Seluruh Filter
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-center text-xs">
-            <thead className="bg-slate-50/70 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-medium text-[11px] uppercase tracking-wider">
-              <tr>
-                <th className="py-3 px-4 min-w-24">No. Akta</th>
-                <th className="py-3 px-4">Tanggal dan Jam</th>
-                <th className="py-3 px-4 min-w-[240px]">Nama / Judul Akta</th>
-                <th className="py-3 px-4 min-w-[240px]">Para Pihak</th>
-                <th className="py-3 px-4 min-w-[120px]">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
-                    Memuat data akta...
-                  </td>
-                </tr>
-              ) : recentDeeds.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
-                    Belum ada data akta tersimpan.
-                  </td>
-                </tr>
-              ) : (
-                recentDeeds.map(d => (
-                  <tr
-                    key={d.id}
-                    className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors cursor-default"
+        {/* Recent Ledger Entries Table */}
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
+          {isSearching && displayedDeeds.length > 0 && (
+            <div className="h-0.5 w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div className="h-full bg-sky-600 animate-pulse w-full" />
+            </div>
+          )}
+          <div className="p-5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-medium text-slate-900 dark:text-white flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                {hasActiveFilter ? 'Hasil Pencarian Cepat' : 'Pencatatan Akta Terkini'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {hasActiveFilter
+                  ? `Ditemukan ${searchTotalCount} akta sesuai kriteria pencarian`
+                  : `Menampilkan ${recentDeeds.length} akta terakhir yang berhasil dialokasikan dalam buku repertorium`}
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigate('repertorium')}
+              className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-700 flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              Lihat Seluruh Daftar ({totalAllDeeds} Akta) <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            {(isLoading && !hasActiveFilter) ||
+              (isSearching && displayedDeeds.length === 0) ? (
+              <div className="p-12 text-center text-slate-500 dark:text-slate-400 text-sm">
+                <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" />
+                {hasActiveFilter
+                  ? 'Mencari akta pada buku repertorium...'
+                  : 'Memuat data akta terkini...'}
+              </div>
+            ) : displayedDeeds.length === 0 ? (
+              <div className="p-12 text-center">
+                <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto mb-3 text-slate-400">
+                  <Search className="w-6 h-6" />
+                </div>
+
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {hasActiveFilter
+                    ? 'Tidak ada akta yang cocok'
+                    : 'Belum ada akta yang dicatat'}
+                </h3>
+
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
+                  {hasActiveFilter
+                    ? 'Tidak ada akta yang sesuai dengan kata kunci, kategori, atau rentang tanggal yang dipilih.'
+                    : 'Belum terdapat data akta dalam buku repertorium.'}
+                </p>
+
+                {hasActiveFilter && (
+                  <button
+                    onClick={resetQuickFilters}
+                    className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
-                    <td className="py-3.5 px-4 tabular-nums text-center">
-                      <div className="font-mono font-bold text-slate-900 dark:text-slate-100 text-sm">
-                        {d.nomor_akta}
-                      </div>
-                      <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400 mt-0.5 flex items-center justify-center gap-1 font-medium">
-                        <span className="font-semibold">R-{d.nomor_repertorium}</span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono tabular-nums whitespace-nowrap">
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">
-                        {formatDateIndo(d.tanggal_akta)}
-                      </div>
-                      <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
-                        {d.jam_akta} WIB
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">
-                      {d.nama_akta}
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-xs whitespace-pre-line text-left">
-                      {formatParaPihakMultilist(d.para_pihak)}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      {d.status === 'AKTIF' ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          AKTIF
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/80">
-                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                          BATAL
-                        </span>
-                      )}
-                    </td>
+                    Reset Seluruh Filter
+                  </button>
+                )}
+              </div>
+            ) : (
+              <table className="w-full text-center text-xs">
+                <thead className="bg-slate-50/70 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-medium text-[11px] uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4 min-w-24">No. Akta</th>
+                    <th className="py-3 px-4">Tanggal dan Jam</th>
+                    <th className="py-3 px-4 min-w-[240px]">Nama / Judul Akta</th>
+                    <th className="py-3 px-4 min-w-[240px]">Para Pihak</th>
+                    <th className="py-3 px-4 min-w-[120px]">Status</th>
+                    <th className="py-3 px-4 text-center">Detail</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {displayedDeeds.map(d => (
+                    <tr
+                      key={d.id}
+                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors cursor-default"
+                    >
+                      <td className="py-3.5 px-4 tabular-nums text-center">
+                        <div className="font-mono font-bold text-slate-900 dark:text-slate-100 text-sm">
+                          {d.nomor_akta}
+                        </div>
+                        <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400 mt-0.5">
+                          R-{d.nomor_repertorium}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 font-mono tabular-nums whitespace-nowrap">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200">
+                          {formatDateIndo(d.tanggal_akta)}
+                        </div>
+                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                          {d.jam_akta || '09:00'} WIB
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">
+                        {d.nama_akta}
+                      </td>
+
+                      <td className="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-xs whitespace-pre-line text-left">
+                        {formatParaPihakMultilist(d.para_pihak)}
+                      </td>
+
+                      <td className="py-3 px-4 text-center">
+                        {d.status === 'AKTIF' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            AKTIF
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/80">
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                            BATAL
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <button
+                          onClick={() => setDetailAkta(d)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                          title="Lihat Detail Lengkap"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            {hasActiveFilter && (
+              <div className="px-4 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+                {/* Left: Record Range & Per Page */}
+                <div className="flex flex-wrap items-center gap-3 text-slate-600 dark:text-slate-400">
+                  <span>
+                    {searchTotalCount === 0 ? (
+                      'Tidak ada akta ditemukan'
+                    ) : (
+                      <>
+                        Menampilkan{' '}
+                        <strong className="text-slate-900 dark:text-slate-100">
+                          {(searchPage - 1) * searchPageSize + 1}
+                        </strong>
+                        {' - '}
+                        <strong className="text-slate-900 dark:text-slate-100">
+                          {Math.min(searchPage * searchPageSize, searchTotalCount)}
+                        </strong>
+                        {' dari '}
+                        <strong className="text-slate-900 dark:text-slate-100">
+                          {searchTotalCount}
+                        </strong>
+                        {' akta'}
+                      </>
+                    )}
+                  </span>
+
+                  <div className="flex items-center gap-1.5 pl-2 sm:border-l sm:border-slate-200 dark:sm:border-slate-800">
+                    <span className="text-slate-500">Per halaman:</span>
+                    <select
+                      value={searchPageSize}
+                      onChange={(e) => {
+                        setSearchPageSize(Number(e.target.value));
+                        setSearchPage(1);
+                      }}
+                      className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 font-medium focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
+                    >
+                      <option value={10}>10</option>
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Right: Page Navigation */}
+                {searchTotalPages > 1 && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => setSearchPage(1)}
+                      disabled={searchPage === 1 || isSearching}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      title="Halaman Pertama"
+                    >
+                      <ChevronsLeft className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      onClick={() => setSearchPage(p => Math.max(1, p - 1))}
+                      disabled={searchPage === 1 || isSearching}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      title="Halaman Sebelumnya"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+
+                    <div className="flex items-center gap-1 mx-1">
+                      {getSearchPageNumbers().map((pNum, idx) => {
+                        if (pNum === '...') {
+                          return (
+                            <span
+                              key={`dots-${idx}`}
+                              className="px-1.5 text-slate-400 dark:text-slate-500 font-mono"
+                            >
+                              ...
+                            </span>
+                          );
+                        }
+
+                        const isCurrent = pNum === searchPage;
+
+                        return (
+                          <button
+                            key={`page-${pNum}`}
+                            onClick={() => setSearchPage(Number(pNum))}
+                            disabled={isSearching}
+                            className={`min-w-7 h-7 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${isCurrent
+                              ? 'bg-sky-600 text-white shadow-xs'
+                              : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              }`}
+                          >
+                            {pNum}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      onClick={() => setSearchPage(p => Math.min(searchTotalPages, p + 1))}
+                      disabled={searchPage === searchTotalPages || isSearching}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      title="Halaman Selanjutnya"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      onClick={() => setSearchPage(searchTotalPages)}
+                      disabled={searchPage === searchTotalPages || isSearching}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      title="Halaman Terakhir"
+                    >
+                      <ChevronsRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+
+      {/* Detail Akta Modal */}
+      {
+        detailAkta && (
+          <Modal
+            isOpen={Boolean(detailAkta)}
+            onClose={() => setDetailAkta(null)}
+            title={`Detail Akta No. ${detailAkta.nomor_akta} / R-${detailAkta.nomor_repertorium}`}
+            maxWidth="lg"
+          >
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Nomor Repertorium:</span>
+                  <p className="font-mono font-extrabold text-emerald-600 text-base mt-0.5">R-{detailAkta.nomor_repertorium}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Nomor Akta Bulanan:</span>
+                  <p className="font-mono font-extrabold text-slate-900 dark:text-slate-100 text-base mt-0.5">No. {detailAkta.nomor_akta}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Tanggal Akta:</span>
+                  <p className="font-mono font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{formatDateIndo(detailAkta.tanggal_akta)}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Jam Akta (WIB):</span>
+                  <p className="font-mono font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{detailAkta.jam_akta} WIB</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Status Record:</span>
+                  <p className="font-bold mt-0.5">{detailAkta.status}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Bentuk Dokumen:</span>
+                  <p className="font-semibold mt-0.5">{detailAkta.bentuk_dokumen}</p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-slate-500 font-semibold">Nama / Judul Akta:</span>
+                <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 font-semibold text-slate-900 dark:text-slate-100">{detailAkta.nama_akta}</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-slate-500 font-semibold">Para Pihak:</span>
+                <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-line font-mono">{detailAkta.para_pihak}</p>
+              </div>
+
+              {detailAkta.alasan_pembatalan && (
+                <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl space-y-1 text-rose-950 dark:text-rose-200">
+                  <span className="font-bold">Alasan Pembatalan Resmi:</span>
+                  <p className="leading-relaxed">{detailAkta.alasan_pembatalan}</p>
+                  <p className="text-[10px] text-rose-700 dark:text-rose-400 mt-1">
+                    Dibatalkan oleh: {detailAkta.cancelled_by_name || 'Notaris'}
+                  </p>
+                </div>
+              )}
+
+              <div className="pt-2 flex justify-end gap-2">
+                <Button size="sm" variant="outline" onClick={() => setDetailAkta(null)}>
+                  Tutup
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        )
+      }
+    </div >
   );
 };

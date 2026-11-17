@@ -32,6 +32,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     laporan: 'Rekapitulasi Laporan Bulanan',
     audit: 'Immutable Audit Trail',
     migrasi: 'Migrasi Periode Akta',
+    backup: 'Pencadangan dan Pemulihan Data',
     analitik: 'Analitik dan Visualisasi Data',
     profile: 'Profil Saya dan Pengaturan Akun'
   };

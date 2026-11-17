@@ -960,7 +960,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                     </div>
                   )}
 
-                  Notifikasi Pesan
                   {errorMessage && (
                     <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300 shadow-xs animate-in fade-in">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />

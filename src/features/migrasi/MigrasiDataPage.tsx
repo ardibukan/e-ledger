@@ -38,8 +38,6 @@ import {
   Check,
   Trash2
 } from 'lucide-react';
-import { BackupRecoveryModal } from './BackupRecoveryModal';
-import { BackupRecoverySection } from './BackupRecoverySection';
 import { Modal } from '../../components/ui/Modal';
 
 type PendingAction = 'reset' | 'baseline' | 'mock';
@@ -50,9 +48,6 @@ export const MigrasiDataPage: React.FC = () => {
   const [repCounter, setRepCounter] = useState(getStoredCounterRepertorium());
   const [monthlyCounters, setMonthlyCounters] = useState(getStoredMonthlyCounters());
   const [deedsCount, setDeedsCount] = useState(0);
-
-  // Modal States
-  const [isBackupRecoveryOpen, setIsBackupRecoveryOpen] = useState(false);
 
   // File upload & parsing state
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -73,6 +68,9 @@ export const MigrasiDataPage: React.FC = () => {
 
   const [pendingAction, setPendingAction] =
     useState<PendingAction | null>(null);
+
+  const [resetConfirmation, setResetConfirmation] = useState('');
+  const RESET_CONFIRMATION_PHRASE = 'Konfirmasi Reset';
 
   const requestActionConfirmation = (action: PendingAction) => {
     const role = String(activeRole ?? '').trim().toUpperCase();
@@ -120,6 +118,11 @@ export const MigrasiDataPage: React.FC = () => {
 
     // Tutup diagnostik lama, lalu tampilkan modal konfirmasi baru.
     setResetDebug(null);
+
+    if (action === 'reset') {
+      setResetConfirmation('');
+    }
+
     setPendingAction(action);
   };
 
@@ -793,15 +796,26 @@ export const MigrasiDataPage: React.FC = () => {
       detail: message
     });
 
+    setResetConfirmation('');
+
     setPendingAction(null);
   };
 
   const confirmPendingAction = async () => {
     const action = pendingAction;
+
     if (!action) return;
+
+    if (
+      action === 'reset' &&
+      resetConfirmation !== RESET_CONFIRMATION_PHRASE
+    ) {
+      return;
+    }
 
     // Tutup modal sebelum memulai proses.
     setPendingAction(null);
+    setResetConfirmation('');
 
     if (action === 'reset') {
       await handleResetToZero();
@@ -843,6 +857,28 @@ export const MigrasiDataPage: React.FC = () => {
                 : 'Operasi ini akan mencoba memasukkan tiga data uji September 2026 (R-95074 s/d R-95076) ke Supabase.'}
           </p>
 
+          {pendingAction === 'reset' && (
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-rose-600 dark:text-rose-400">
+                Ketik "Konfirmasi Reset" untuk melanjutkan
+              </label>
+
+              <input
+                type="text"
+                value={resetConfirmation}
+                onChange={(e) => setResetConfirmation(e.target.value)}
+                placeholder="Konfirmasi Reset"
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full px-3 py-2.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
+              />
+
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Frasa harus sama persis, termasuk huruf kecil dan spasi.
+              </p>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2.5 pt-2">
             <Button variant="outline" size="sm" onClick={cancelPendingAction}>
               Batal
@@ -851,10 +887,15 @@ export const MigrasiDataPage: React.FC = () => {
               variant={pendingAction === 'reset' ? 'danger' : 'primary'}
               size="sm"
               isLoading={isSeeding}
+              disabled={
+                isSeeding ||
+                (pendingAction === 'reset' &&
+                  resetConfirmation !== RESET_CONFIRMATION_PHRASE)
+              }
               onClick={() => void confirmPendingAction()}
             >
               {pendingAction === 'reset'
-                ? 'Ya, reset database'
+                ? 'Ya, Reset Database'
                 : pendingAction === 'baseline'
                   ? 'Ya, set baseline'
                   : 'Ya, muat data uji'}
@@ -1148,7 +1189,7 @@ export const MigrasiDataPage: React.FC = () => {
             <span>Status Counter SOT dan Titik Awal Ledger Database</span>
           </div>
           <span className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60">
-            SOT Database Supabase
+            Database: {supabaseStatus === 'connected' ? 'Terhubung' : 'Tidak Terhubung'}
           </span>
         </div>
 
@@ -1264,19 +1305,6 @@ export const MigrasiDataPage: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* SECTION 4: PENCADANGAN & PEMULIHAN SISTEM (BACKUP & DISASTER RECOVERY) */}
-      <BackupRecoverySection onRestoreSuccess={refreshCounters} />
-
-      {/* Backup Recovery Modal (Akses Cepat) */}
-      <BackupRecoveryModal
-        isOpen={isBackupRecoveryOpen}
-        onClose={() => setIsBackupRecoveryOpen(false)}
-        onRestoreSuccess={() => {
-          setIsBackupRecoveryOpen(false);
-          refreshCounters();
-        }}
-      />
 
     </div>
   );

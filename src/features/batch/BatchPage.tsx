@@ -38,7 +38,8 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Check,
-  AlertCircle
+  AlertCircle,
+  ChevronDown,
 } from 'lucide-react';
 
 
@@ -252,6 +253,16 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   const { currentUser, activeRole } = useAuth();
   const [activeTab, setActiveTab] = useState<'upload' | 'inline'>('upload');
   const [batchFormat, setBatchFormat] = useState<'standard' | 'fidusia'>('fidusia');
+
+  const [expandedErrorRows, setExpandedErrorRows] = useState<Set<string>>(new Set());
+
+  const toggleErrorRow = (rowId: string) => {
+    setExpandedErrorRows(prev => {
+      const next = new Set(prev);
+      next.has(rowId) ? next.delete(rowId) : next.add(rowId);
+      return next;
+    });
+  };
 
   // Staging state
   const [currentBatchLog, setCurrentBatchLog] = useState<BatchLog | null>(null);
@@ -467,18 +478,60 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       ? 'bg-emerald-50/40 dark:bg-emerald-950/10 border border-emerald-100/80 dark:border-emerald-900/30'
       : 'bg-sky-50/40 dark:bg-sky-950/10 border border-sky-100/80 dark:border-sky-900/30'
       }`}>
+
+      {/* Format Selector: Akta Standar vs Khusus Jaminan Fidusia */}
+      {!currentBatchLog && (
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex w-fit items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setBatchFormat('fidusia')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${batchFormat === 'fidusia'
+                  ? 'bg-emerald-600 text-white shadow-2xs font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+              >
+                <span>Jaminan Fidusia</span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${batchFormat === 'fidusia' ? 'bg-emerald-500 text-white' : 'bg-emerald-100 text-emerald-800'}`}>
+                  Baru
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBatchFormat('standard')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${batchFormat === 'standard'
+                  ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-2xs font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+              >
+                Akta Umum
+              </button>
+            </div>
+          </div>
+
+          {batchFormat === 'fidusia' ? (
+            <span className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-lg border border-emerald-200/70 dark:border-emerald-800/60 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              Format khusus fidusia &middot; Struktur para pihak terbatas
+            </span>
+          ) : (
+            <span className="text-[11px] text-slate-500 flex items-center gap-1 bg-sky-50 dark:bg-sky-950/40 px-2.5 py-1 rounded-lg border border-sky-200/70 dark:border-sky-800/60">
+              <Clock className="w-3 h-3 text-sky-500" />
+              Interval akta umum: minimal 5 menit (BR-05)
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Title & Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          {/* <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100">
-            Batch Upload dan Pencatatan Massal
-          </h2> */}
-
           {/* Subtitle adaptif sesuai tab/format batch yang aktif */}
           <h2 className="text-2xl font-medium mb-3 transition-colors flex items-center gap-1.5">
             {batchFormat === 'fidusia' ? (
               <span className="text-emerald-600 dark:text-emerald-400">
-                Jaminan Fidusia
+                Jaminan Fidusia (Interval 2 Menit)
               </span>
             ) : (
               <span className="text-sky-600 dark:text-sky-400">
@@ -513,52 +566,6 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
           )}
         </div>
       </div>
-
-      {/* Format Selector: Akta Standar vs Khusus Jaminan Fidusia */}
-      {!currentBatchLog && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Format Batch:</span>
-            <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => setBatchFormat('fidusia')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${batchFormat === 'fidusia'
-                  ? 'bg-emerald-600 text-white shadow-2xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-              >
-                <span>Khusus Jaminan Fidusia (Interval 2 Menit)</span>
-                <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${batchFormat === 'fidusia' ? 'bg-emerald-500 text-white' : 'bg-emerald-100 text-emerald-800'}`}>
-                  Baru
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setBatchFormat('standard')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${batchFormat === 'standard'
-                  ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-2xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-              >
-                Akta Umum (Interval 5 Menit)
-              </button>
-            </div>
-          </div>
-
-          {batchFormat === 'fidusia' ? (
-            <span className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-lg border border-emerald-200/70 dark:border-emerald-800/60 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              Format khusus fidusia &middot; Struktur para pihak terbatas
-            </span>
-          ) : (
-            <span className="text-[11px] text-slate-500 flex items-center gap-1">
-              <Clock className="w-3 h-3 text-sky-500" />
-              Interval akta umum: minimal 5 menit (BR-05)
-            </span>
-          )}
-        </div>
-      )}
 
       {/* Process Stepper Header */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -1092,7 +1099,8 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                         </td>
                         <td className="p-3.5 font-mono tabular-nums text-slate-700 dark:text-slate-300">
                           <div className="flex flex-col gap-0.5 text-center">
-                            <span>{formatDateToId(row.data.tanggal_akta)}</span>
+                            {/* <span>{formatDateToId(row.data.tanggal_akta)}</span> */}
+                            <span>{formatDateIndoFull(row.data.tanggal_akta)}</span>
                             <span className="text-xs text-slate-500 dark:text-slate-400">
                               {row.data.jam_akta} WIB
                             </span>
@@ -1111,14 +1119,36 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                               Tervalidasi
                             </span>
                           ) : (
-                            <span
-                              title={row.validation_message || 'Terjadi pelanggaran interval atau kronologi akta'}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800/60 text-[11px] font-semibold max-w-full">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">
+                            <div className="min-w-[130px] max-w-[260px]">
+                              <button
+                                type="button"
+                                onClick={() => toggleErrorRow(String(row.id))}
+                                aria-expanded={expandedErrorRows.has(String(row.id))}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800/60 text-[11px] font-semibold hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                                 Tidak Valid
-                              </span>
-                            </span>
+                                <ChevronDown
+                                  className={`w-3 h-3 transition-transform duration-200 ${expandedErrorRows.has(String(row.id)) ? 'rotate-180' : ''
+                                    }`}
+                                />
+                              </button>
+
+                              <div
+                                className={`grid transition-all duration-300 ease-in-out ${expandedErrorRows.has(String(row.id))
+                                    ? 'grid-rows-[1fr] opacity-100 mt-2'
+                                    : 'grid-rows-[0fr] opacity-0'
+                                  }`}
+                              >
+                                <div className="overflow-hidden">
+                                  <div className="rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 p-2.5">
+                                    <p className="text-[11px] leading-relaxed text-rose-700 dark:text-rose-300 break-words">
+                                      {row.validation_message || 'Terjadi pelanggaran interval atau kronologi akta.'}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
                           )}
                         </td>
                       </tr>

@@ -305,8 +305,10 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               <Database className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Pencadangan & Pemulihan Sistem (Backup & Disaster Recovery)
+              <h2 className="text-xl font-medium text-slate-900 dark:text-slate-100">
+                {activeTab === 'backup'
+                  ? 'Pencadangan'
+                  : 'Pemulihan'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Pengelolaan snapshot database transaksional (format Excel .xlsx 7 sheet & JSON .rekapta-backup)
@@ -319,22 +321,20 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
         <div className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg border border-slate-200/80 dark:border-slate-700/60 self-start md:self-auto">
           <button
             onClick={() => { setActiveTab('backup'); setRestoreFeedback(null); }}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'backup'
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap ${activeTab === 'backup'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
+              }`}
           >
             <Download className="w-3.5 h-3.5" />
             Pencadangan
           </button>
           <button
             onClick={() => { setActiveTab('restore'); setExportFeedback(null); }}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'restore'
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap ${activeTab === 'restore'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
+              }`}
           >
             <Upload className="w-3.5 h-3.5" />
             Pemulihan
@@ -350,7 +350,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                Kondisi Database Live yang Akan Dicadangkan
+                Realtime Database Snapshot Terkini
               </span>
               <button
                 onClick={fetchLiveDatabaseStats}
@@ -362,7 +362,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-center">
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Akta Reguler</span>
                 <span className="text-xl font-bold font-mono text-slate-900 dark:text-white tabular-nums">
@@ -424,31 +424,28 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => setSelectedBackupPreviewTab('akta')}
-                    className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${
-                      selectedBackupPreviewTab === 'akta'
+                    className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${selectedBackupPreviewTab === 'akta'
                         ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 font-semibold shadow-xs'
                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
+                      }`}
                   >
                     Akta ({liveSnapshot.tables.akta.length})
                   </button>
                   <button
                     onClick={() => setSelectedBackupPreviewTab('khusus')}
-                    className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${
-                      selectedBackupPreviewTab === 'khusus'
+                    className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${selectedBackupPreviewTab === 'khusus'
                         ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 font-semibold shadow-xs'
                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
+                      }`}
                   >
                     Akta Khusus ({liveSnapshot.tables.akta_khusus.length})
                   </button>
                   <button
                     onClick={() => setSelectedBackupPreviewTab('audit')}
-                    className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${
-                      selectedBackupPreviewTab === 'audit'
+                    className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${selectedBackupPreviewTab === 'audit'
                         ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 font-semibold shadow-xs'
                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
+                      }`}
                   >
                     Audit ({liveSnapshot.tables.audit_logs.length})
                   </button>
@@ -460,7 +457,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-100/60 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400">
                       <tr>
-                        <th className="py-2 px-3">No. Rep</th>
+                        <th className="py-2 px-3 min-w-[100px]">No. Rep</th>
                         <th className="py-2 px-3">No. Akta</th>
                         <th className="py-2 px-3">Tanggal dan Jam</th>
                         <th className="py-2 px-3">Nama Akta</th>
@@ -472,14 +469,13 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                       {liveSnapshot.tables.akta.slice(0, 5).map((row, idx) => (
                         <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                           <td className="py-2 px-3 font-mono font-bold text-amber-600 dark:text-amber-400">R-{row.nomor_repertorium}</td>
-                          <td className="py-2 px-3 font-mono">No. {row.nomor_akta}</td>
+                          <td className="py-2 px-3 font-mono">{row.nomor_akta}</td>
                           <td className="py-2 px-3 whitespace-nowrap">{row.tanggal_akta} {row.jam_akta}</td>
                           <td className="py-2 px-3 truncate max-w-xs">{row.nama_akta}</td>
                           <td className="py-2 px-3 truncate max-w-xs text-slate-500">{row.para_pihak}</td>
                           <td className="py-2 px-3">
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                              row.status === 'BATAL' ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
-                            }`}>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${row.status === 'BATAL' ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                              }`}>
                               {row.status || 'AKTIF'}
                             </span>
                           </td>
@@ -560,11 +556,10 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               {/* Option 1: Excel Multi-Sheet */}
               <div
                 onClick={() => setBackupFormat('excel')}
-                className={`p-4 rounded-xl border-2 transition-all cursor-pointer ${
-                  backupFormat === 'excel'
+                className={`p-4 rounded-xl border-2 transition-all cursor-pointer ${backupFormat === 'excel'
                     ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/30'
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300'
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
@@ -584,11 +579,10 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               {/* Option 2: JSON .rekapta-backup */}
               <div
                 onClick={() => setBackupFormat('json')}
-                className={`p-4 rounded-xl border-2 transition-all cursor-pointer ${
-                  backupFormat === 'json'
+                className={`p-4 rounded-xl border-2 transition-all cursor-pointer ${backupFormat === 'json'
                     ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/30'
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300'
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-lg bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400">
@@ -642,11 +636,10 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
             {/* Feedback Message */}
             {exportFeedback && (
               <div
-                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
-                  exportFeedback.type === 'success'
+                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${exportFeedback.type === 'success'
                     ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                     : 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                }`}
+                  }`}
               >
                 {exportFeedback.type === 'success' ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -804,25 +797,22 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => setSelectedRestorePreviewTab('akta')}
-                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                        selectedRestorePreviewTab === 'akta' ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-xs' : 'text-slate-500'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${selectedRestorePreviewTab === 'akta' ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-xs' : 'text-slate-500'
+                        }`}
                     >
                       Akta ({previewSnapshot.tables.akta.length})
                     </button>
                     <button
                       onClick={() => setSelectedRestorePreviewTab('khusus')}
-                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                        selectedRestorePreviewTab === 'khusus' ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-xs' : 'text-slate-500'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${selectedRestorePreviewTab === 'khusus' ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-xs' : 'text-slate-500'
+                        }`}
                     >
                       Akta Khusus ({previewSnapshot.tables.akta_khusus.length})
                     </button>
                     <button
                       onClick={() => setSelectedRestorePreviewTab('audit')}
-                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                        selectedRestorePreviewTab === 'audit' ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-xs' : 'text-slate-500'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${selectedRestorePreviewTab === 'audit' ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-xs' : 'text-slate-500'
+                        }`}
                     >
                       Audit ({previewSnapshot.tables.audit_logs.length})
                     </button>
@@ -953,11 +943,10 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
           {/* Feedback Message */}
           {restoreFeedback && (
             <div
-              className={`p-4 rounded-xl text-xs flex items-start gap-3 ${
-                restoreFeedback.type === 'success'
+              className={`p-4 rounded-xl text-xs flex items-start gap-3 ${restoreFeedback.type === 'success'
                   ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
                   : 'bg-rose-50 dark:bg-rose-950/50 text-rose-900 dark:text-rose-200 border border-rose-200 dark:border-rose-800'
-              }`}
+                }`}
             >
               {restoreFeedback.type === 'success' ? (
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />

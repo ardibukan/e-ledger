@@ -110,11 +110,10 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
                 Status Penyimpanan Aktif:
               </span>
               <span
-                className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                  status === 'connected'
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                }`}
+                className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${status === 'connected'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                  }`}
               >
                 {status === 'connected' ? 'SUPABASE CLOUD TERHUBUNG' : 'MODE ENGINE LOKAL (ACID)'}
               </span>
@@ -157,11 +156,10 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
         {/* Live Test Diagnostic Results */}
         {testResult && (
           <div
-            className={`p-3.5 rounded-xl border text-xs space-y-2.5 ${
-              testResult.success
-                ? 'bg-emerald-50/70 border-emerald-300 dark:bg-emerald-950/30 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100'
-                : 'bg-rose-50/70 border-rose-300 dark:bg-rose-950/30 dark:border-rose-800 text-rose-950 dark:text-rose-100'
-            }`}
+            className={`p-3.5 rounded-xl border text-xs space-y-2.5 ${testResult.success
+              ? 'bg-emerald-50/70 border-emerald-300 dark:bg-emerald-950/30 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100'
+              : 'bg-rose-50/70 border-rose-300 dark:bg-rose-950/30 dark:border-rose-800 text-rose-950 dark:text-rose-100'
+              }`}
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2 font-bold text-xs">
@@ -221,11 +219,10 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
                 Stored Procedure <code className="font-mono">catat_akta()</code>:
               </span>
               <span
-                className={`font-semibold ${
-                  testResult.rpcAvailable
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-rose-600 dark:text-rose-400'
-                }`}
+                className={`font-semibold ${testResult.rpcAvailable
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+                  }`}
               >
                 {testResult.rpcAvailable ? '✓ Terpasang & Siap Eksekusi' : '✗ Belum Terpasang'}
               </span>
@@ -238,51 +235,52 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
         )}
 
         {/* Modal Actions */}
-        <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+
+          {/* SQL Script */}
           <button
             type="button"
             onClick={() => {
               onClose();
               onOpenSqlModal();
             }}
-            className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1.5 cursor-pointer"
+            className="inline-flex items-center gap-2 text-xs font-medium text-sky-600 dark:text-sky-400 cursor-pointer hover:underline"
           >
-            <FileCode2 className="w-3.5 h-3.5" />
-            <span>Lihat Skrip SQL Migrasi (7 Tabel dan RLS)</span>
+            <FileCode2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Lihat Skrip SQL Migrasi</span>
           </button>
 
-          <div className="flex items-center gap-2">
+          {/* Action Buttons */}
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 [&>button]:w-full sm:[&>button]:w-auto sm:[&>button]:flex-1">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={handlePurgeAndRefresh}
               isLoading={isPurging}
-              icon={<RotateCcw className={`w-3.5 h-3.5 ${isPurging ? 'animate-spin' : ''}`} />}
-              title="Bersihkan cache lokal dan muat ulang kredensial environment (.env / secrets)"
+              icon={
+                <RotateCcw className={`w-3.5 h-3.5 ${isPurging ? 'animate-spin' : ''}`} />
+              }
+              title="Bersihkan cache lokal dan muat ulang kredensial environment"
             >
               Sinkronkan dan Bersihkan Cache
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onClose}
-            >
-              Tutup
-            </Button>
+
             <Button
               type="button"
               variant="primary"
               size="sm"
               onClick={handleRunConnectionTest}
               isLoading={isLoading}
-              icon={<RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
+              icon={
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              }
             >
-              Uji Koneksi Supabase Sekarang
+              Uji Koneksi Sekarang
             </Button>
           </div>
         </div>
+
       </div>
     </Modal>
   );
