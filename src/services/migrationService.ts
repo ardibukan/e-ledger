@@ -11,6 +11,9 @@ import {
 } from '../utils/dateFormatter';
 import { generateUUID } from '../utils/uuid';
 import * as XLSX from 'xlsx';
+import { classifyNotaryDeed, ClassificationStatus } from '../utils/classifier';
+import { ensureDictionarySynced } from './dictionaryService';
+import { DashboardGroup } from '../types/deedCat';
 
 export const STORAGE_KEY_AKTA = 'rekapta_deeds';
 export const STORAGE_KEY_COUNTER_REP = 'rekapta_counter_repertorium';
@@ -23,6 +26,10 @@ export interface PhysicalDeedMigrationRow {
   tanggal_akta: string; // YYYY-MM-DD
   jam_akta: string; // HH:mm
   nama_akta: string;
+  jenis_akta: string;
+  classificationStatus?: ClassificationStatus;
+  dashboardGroup?: DashboardGroup | 'OTHER';
+  matchedCategoryId?: string | null;
   para_pihak: string;
   sifat_akta: string;
   status: 'AKTIF' | 'BATAL';
@@ -299,6 +306,8 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
 
   const seenIdentities = new Set<string>();
 
+  const activeDictionary = await ensureDictionarySynced();
+
   for (let i = 0; i < rawData.length; i++) {
     const r = rawData[i];
     const rowNo = i + 1;
@@ -362,9 +371,28 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
       .replace(/\r\n/g, '\n')
       .trim();
 
+    // Pisahkan sifat_akta (dari Excel) dan jenis_akta (hasil klasifikasi otomatis)
     const rawSifat = String(
-      extractCellValue(r, 'sifat_akta', 'sifat', 'jenis_akta', 'jenis') ?? ''
-    ).trim() || '';
+      extractCellValue(r, 'sifat_akta', 'sifat') ?? ''
+    ).trim() || rawNama;
+
+    const rawExcelJenis = String(
+      extractCellValue(r, 'jenis_akta', 'jenis', 'kategori') ?? ''
+    ).trim();
+
+    // Jalankan klasifikasi otomatis dari judul akta
+    const classResult = classifyNotaryDeed(rawNama, activeDictionary);
+
+    const matchedFromExcel = rawExcelJenis
+      ? activeDictionary.find((c) => c.name.toLowerCase() === rawExcelJenis.toLowerCase())
+      : undefined;
+
+    const resolvedCategory = matchedFromExcel ?? classResult.category;
+    const resolvedJenisAkta = resolvedCategory ? resolvedCategory.name : 'Lainnya / Umum';
+    const resolvedStatus: ClassificationStatus = matchedFromExcel ? 'AUTO' : classResult.status;
+    const resolvedGroup: DashboardGroup | 'OTHER' = resolvedCategory
+      ? resolvedCategory.dashboardGroup
+      : 'OTHER';
 
     const rawStatus = String(
       extractCellValue(r, 'status', 'keadaan') ?? ''
@@ -428,6 +456,10 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
       tanggal_akta: validIsoDate,
       jam_akta: timeParsed.formatted,
       nama_akta: rawNama,
+      jenis_akta: resolvedJenisAkta,
+      classificationStatus: resolvedStatus,
+      dashboardGroup: resolvedGroup,
+      matchedCategoryId: resolvedCategory?.id ?? null,
       para_pihak: rawPihak,
       sifat_akta: rawSifat,
       status: rawStatus,
@@ -530,8 +562,16 @@ export async function commitPhysicalDeedMigration(
       const sanitizedRowsForRpc = validRows.map((r) => {
         const cleanJam = String(r.jam_akta || '10:00').replace(/\./g, ':');
         return {
-          ...r,
-          jam_akta: cleanJam
+          rowNo: r.rowNo,
+          nomor_repertorium: r.nomor_repertorium,
+          nomor_akta: r.nomor_akta,
+          tanggal_akta: r.tanggal_akta,
+          jam_akta: cleanJam,
+          nama_akta: r.nama_akta,
+          jenis_akta: r.jenis_akta || 'Lainnya / Umum',
+          para_pihak: r.para_pihak,
+          sifat_akta: r.sifat_akta || r.nama_akta,
+          status: r.status,
         };
       });
 
@@ -556,7 +596,7 @@ export async function commitPhysicalDeedMigration(
             jam_akta: fullJam,
             waktu_akta: `${r.tanggal_akta} ${fullJam}`,
             nama_akta: r.nama_akta,
-            jenis_akta: 'Migrasi Akta Fisik',
+            jenis_akta: r.jenis_akta || 'Lainnya / Umum',
             para_pihak: r.para_pihak,
             sifat_akta: r.sifat_akta,
             bentuk_dokumen: 'Minuta',
@@ -659,7 +699,7 @@ export async function commitPhysicalDeedMigration(
         jam_akta: r.jam_akta,
         waktu_akta: `${r.tanggal_akta}T${r.jam_akta}:00`,
         nama_akta: r.nama_akta,
-        jenis_akta: 'Migrasi Akta Fisik',
+        jenis_akta: r.jenis_akta || 'Lainnya / Umum',
         para_pihak: r.para_pihak,
         sifat_akta: r.sifat_akta,
         bentuk_dokumen: 'Minuta',

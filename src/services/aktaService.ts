@@ -17,6 +17,7 @@ export interface LedgerFilterOptions {
   searchQuery?: string;
   status?: 'ALL' | 'AKTIF' | 'BATAL';
   jenisAkta?: string;
+  jenisAktaList?: string[];
   startDate?: string;
   endDate?: string;
   periodeMonth?: string; // 'YYYY-MM'
@@ -47,6 +48,7 @@ export async function fetchPaginatedDeeds(
     searchQuery = '',
     status = 'ALL',
     jenisAkta = 'ALL',
+    jenisAktaList = [],
     startDate,
     endDate,
     periodeMonth,
@@ -74,6 +76,11 @@ export async function fetchPaginatedDeeds(
         query = query.eq('status', status);
       }
       if (jenisAkta && jenisAkta !== 'ALL') {
+        query = query.eq('jenis_akta', jenisAkta);
+      }
+      if (jenisAktaList && jenisAktaList.length > 0) {
+        query = query.in('jenis_akta', jenisAktaList);
+      } else if (jenisAkta && jenisAkta !== 'ALL') {
         query = query.eq('jenis_akta', jenisAkta);
       }
       if (startDate) {
@@ -162,6 +169,12 @@ export async function fetchPaginatedDeeds(
   }
 
   if (jenisAkta && jenisAkta !== 'ALL') {
+    allDeeds = allDeeds.filter(d => d.jenis_akta === jenisAkta);
+  }
+
+  if (jenisAktaList && jenisAktaList.length > 0) {
+    allDeeds = allDeeds.filter(d => jenisAktaList.includes(d.jenis_akta));
+  } else if (jenisAkta && jenisAkta !== 'ALL') {
     allDeeds = allDeeds.filter(d => d.jenis_akta === jenisAkta);
   }
 

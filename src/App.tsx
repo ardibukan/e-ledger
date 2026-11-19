@@ -237,7 +237,7 @@ export default function App() {
         <SupabaseConfigProvider>
           <AppContent />
           <Toaster
-            position={isMobile ? 'top-center' : 'bottom-left'}
+            position={isMobile ? 'top-center' : 'bottom-right'}
             richColors
             closeButton
             toastOptions={{

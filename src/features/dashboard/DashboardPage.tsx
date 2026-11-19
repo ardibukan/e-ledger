@@ -507,13 +507,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               <span className="font-medium text-sm text-slate-900 dark:text-slate-100">
                 Akta terakhir dicatat
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300 font-semibold">
+              {/* <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300 font-semibold">
                 BR-06
-              </span>
+              </span> */}
             </div>
-            <p className="font-mono text-xs text-slate-600 dark:text-slate-300 mt-0.5 tabular-nums">
+            <div className="font-mono text-[14px] text-slate-600 dark:text-slate-300 mt-0.5 tabular-nums">
               {metrics?.waktuAktaTerakhir ? formatDateTimeWIB(metrics.waktuAktaTerakhir) : 'Belum ada data akta committed (Kosong)'}
-            </p>
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-800 self-start sm:self-auto">
@@ -567,7 +567,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             </div>
 
             <div className="lg:col-span-4">
-              <Select
+              <Select className="text-xs"
                 value={categoryFilter}
                 onChange={(e) => {
                   setCategoryFilter(e.target.value);

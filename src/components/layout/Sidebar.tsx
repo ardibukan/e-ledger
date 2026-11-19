@@ -71,11 +71,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         label: 'Catat Akta Satuan',
         icon: <FilePlus2 className="w-4 h-4" />,
         visible: permissions.canRecordSingle,
-        badge: 'FR-01'
+        // badge: 'FR-01'
       },
       {
         key: 'khusus',
-        label: 'Akta Khusus',
+        label: 'Catat Akta Khusus',
         icon: <Scale className="w-4 h-4" />,
         visible: activeRole === 'NOTARIS',
         badge: 'Notaris'
@@ -133,7 +133,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {
         key: 'analitik',
-        label: 'Ringkasan Analitik',
+        label: 'Ringkasan Statistik',
         icon: <BarChart3 className="w-4 h-4" />,
         visible: true
       },
@@ -156,7 +156,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const renderNavGroup = (items: typeof coreNavItems, groupTitle: string) => (
     <div className="space-y-1">
-      <p className="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+      <p className="px-3.5 py-1 text-[11px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">
         {groupTitle}
       </p>
       {items
@@ -187,7 +187,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                   {item.badge ? (
                     <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium ${isActive
+                      className={`text-[9px] px-2 py-0.5 rounded-full font-mono font-medium ${isActive
                         ? 'bg-sky-200/80 text-sky-900 dark:bg-sky-900/80 dark:text-sky-200'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                         }`}
@@ -216,20 +216,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <img src="/rekapta-logo.svg" alt="Logo" className="w-8 h-8 object-cover" />
           </div>
           <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 tracking-tight font-display">
-                E-LEDGER
+            <div className="flex flex-col text-[18px] leading-none tracking-[-0.02em] select-none">
+              <span className="font-display font-bold uppercase text-[20px] leading-[1.2] tracking-[-0.04em] bg-[linear-gradient(315deg,#259b67_20%,#4a5fd9_100%)] dark:bg-[linear-gradient(315deg,#42d392_25%,#647eff_100%)] bg-clip-text text-transparent"
+              >
+                E-Ledger
               </span>
-              <span className="text-[10px] font-black tracking-wide px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                REKAPTA
+              <span className="font-display tracking-[0.4em] text-[15px] text-slate-500 dark:text-slate-400">
+                Rekapta
               </span>
             </div>
-            <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate max-w-[155px]">
-              Notaris dan PPAT
-            </p>
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[155px] uppercase">
-              Lia Amalia, S.H.
-            </p>
           </div>
         </div>
 

@@ -17,13 +17,24 @@ import {
   Flame,
   RefreshCw,
   ChevronDown,
-  ChevronRight
+  ChevronRight,
+  AlertTriangle,
+  HelpCircle
 } from 'lucide-react';
 import { Input } from '../../components/ui/Input';
 import { fetchMergedDeedsForReport, UnifiedDeed } from '../../services/aktaKhususService';
 import { fetchLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
-import { DEFAULT_DEED_CATEGORIES, NOTARY_OFFICE_CONFIG, INITIAL_MIGRATION_BASELINE } from '../../core/config/constants';
+import { NOTARY_OFFICE_CONFIG, INITIAL_MIGRATION_BASELINE } from '../../core/config/constants';
+import {
+  DASHBOARD_GROUP_LABELS,
+  ensureDictionarySynced,
+  getActiveDictionarySync,
+  resolveDashboardGroupFromJenisAkta,
+} from '../../services/dictionaryService';
+import { classifyNotaryDeed } from '../../utils/classifier';
+import { DashboardGroup } from '../../types/deedCat';
 import { formatDateIndo } from '../../utils/dateFormatter';
+import { Button } from '../../components/ui/Button';
 
 type ActiveTab = 'overview' | 'heatmap' | 'growth' | 'portfolio' | 'classifier';
 
@@ -42,6 +53,16 @@ export const AnalitikPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedPeriod, setSelectedPeriod] = useState<string>('ALL'); // 'ALL' or 'YYYY-MM'
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+
+  // Dictionary & Classification State
+  const [dictionary, setDictionary] = useState(() => getActiveDictionarySync());
+  const [selectedGroup, setSelectedGroup] = useState<DashboardGroup | 'OTHER' | 'ALL'>('ALL');
+  const [dictSearch, setDictSearch] = useState<string>('');
+  const [dictGroupFilter, setDictGroupFilter] = useState<DashboardGroup | 'ALL'>('ALL');
+
+  useEffect(() => {
+    ensureDictionarySynced().then(setDictionary);
+  }, []);
 
   // Interactive Classifier Simulator state
   const [testTitle, setTestTitle] = useState('Perjanjian Pengikatan Jual Beli');
@@ -127,60 +148,107 @@ export const AnalitikPage: React.FC = () => {
   }, [filteredDeeds]);
 
   // 2. Category Breakdown & Portfolio Analytics
-  const categoryAnalytics = useMemo(() => {
-    const map: Record<string, { count: number; active: number; batal: number; minuta: number; partiesTotal: number }> = {};
-    DEFAULT_DEED_CATEGORIES.forEach(c => {
-      map[c.name] = { count: 0, active: 0, batal: 0, minuta: 0, partiesTotal: 0 };
+  // 2. Category Breakdown & Portfolio Analytics
+  const PALETTE_LIST = [
+    { hex: '#10b981', bg: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-400' },
+    { hex: '#3b82f6', bg: 'bg-blue-500', text: 'text-blue-700 dark:text-blue-400' },
+    { hex: '#f59e0b', bg: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-400' },
+    { hex: '#8b5cf6', bg: 'bg-purple-500', text: 'text-purple-700 dark:text-purple-400' },
+    { hex: '#ec4899', bg: 'bg-pink-500', text: 'text-pink-700 dark:text-pink-400' },
+    { hex: '#f43f5e', bg: 'bg-rose-500', text: 'text-rose-700 dark:text-rose-400' },
+    { hex: '#06b6d4', bg: 'bg-cyan-500', text: 'text-cyan-700 dark:text-cyan-400' },
+  ];
+  const OTHER_COLOR = { hex: '#64748b', bg: 'bg-slate-500', text: 'text-slate-700 dark:text-slate-400' };
+
+  const groupColorMap = useMemo(() => {
+    const keys = Object.keys(DASHBOARD_GROUP_LABELS) as DashboardGroup[];
+    const map: Record<string, { hex: string; bg: string; text: string }> = { OTHER: OTHER_COLOR };
+    keys.forEach((k, idx) => {
+      map[k] = PALETTE_LIST[idx % PALETTE_LIST.length];
     });
-    map['Lainnya'] = { count: 0, active: 0, batal: 0, minuta: 0, partiesTotal: 0 };
+    return map;
+  }, []);
 
-    filteredDeeds.forEach(d => {
-      const cat = d.jenis_akta || 'Lainnya';
-      if (!map[cat]) {
-        map[cat] = { count: 0, active: 0, batal: 0, minuta: 0, partiesTotal: 0 };
+  const { categoryAnalytics, subCategoryAnalytics } = useMemo(() => {
+    const dynamicGroupKeys = Object.keys(DASHBOARD_GROUP_LABELS) as DashboardGroup[];
+    const groupKeys: (DashboardGroup | 'OTHER')[] = [...dynamicGroupKeys, 'OTHER'];
+
+    const groupMap: Record<string, { count: number; active: number; batal: number; minuta: number; partiesTotal: number }> = {};
+    groupKeys.forEach((g) => {
+      groupMap[g] = { count: 0, active: 0, batal: 0, minuta: 0, partiesTotal: 0 };
+    });
+
+    const subMap: Record<string, {
+      name: string;
+      group: DashboardGroup | 'OTHER';
+      count: number;
+      active: number;
+      batal: number;
+      minuta: number;
+      partiesTotal: number;
+    }> = {};
+
+    filteredDeeds.forEach((d) => {
+      const subName = (d.jenis_akta || 'Lainnya / Umum').trim();
+      const group = resolveDashboardGroupFromJenisAkta(subName);
+      const isAktif = d.status === 'AKTIF';
+      const isMinuta = (d.bentuk_dokumen || 'Minuta').toLowerCase().includes('minuta');
+      const parties = (d.para_pihak || '').split(/(?:dan|serta|;|,|\/)/i).filter((s) => s.trim().length > 2);
+      const partyCount = Math.max(parties.length, 2);
+
+      // Pastikan key tersedia jika ada grup baru
+      if (!groupMap[group]) {
+        groupMap[group] = { count: 0, active: 0, batal: 0, minuta: 0, partiesTotal: 0 };
       }
-      map[cat].count += 1;
-      if (d.status === 'AKTIF') map[cat].active += 1;
-      else map[cat].batal += 1;
 
-      if ((d.bentuk_dokumen || 'Minuta').toLowerCase().includes('minuta')) {
-        map[cat].minuta += 1;
+      groupMap[group].count += 1;
+      if (isAktif) groupMap[group].active += 1;
+      else groupMap[group].batal += 1;
+      if (isMinuta) groupMap[group].minuta += 1;
+      groupMap[group].partiesTotal += partyCount;
+
+      if (!subMap[subName]) {
+        subMap[subName] = { name: subName, group, count: 0, active: 0, batal: 0, minuta: 0, partiesTotal: 0 };
       }
-
-      // Estimate parties involved
-      const parties = (d.para_pihak || '').split(/(?:dan|serta|;|,|\/)/i).filter(s => s.trim().length > 2);
-      map[cat].partiesTotal += Math.max(parties.length, 2);
+      subMap[subName].count += 1;
+      if (isAktif) subMap[subName].active += 1;
+      else subMap[subName].batal += 1;
+      if (isMinuta) subMap[subName].minuta += 1;
+      subMap[subName].partiesTotal += partyCount;
     });
 
     const total = filteredDeeds.length || 1;
-    const categoryColors: Record<string, { hex: string; bg: string; text: string }> = {
-      'Peralihan Hak/Pertanahan': { hex: '#10b981', bg: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-400' },
-      'Badan Usaha/Organisasi': { hex: '#3b82f6', bg: 'bg-blue-500', text: 'text-blue-700 dark:text-blue-400' },
-      'Jaminan/Perbankan': { hex: '#f59e0b', bg: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-400' },
-      'Perjanjian & Kuasa': { hex: '#8b5cf6', bg: 'bg-purple-500', text: 'text-purple-700 dark:text-purple-400' },
-      'Keluarga & Lainnya': { hex: '#ec4899', bg: 'bg-pink-500', text: 'text-pink-700 dark:text-pink-400' },
-      'Lainnya': { hex: '#64748b', bg: 'bg-slate-500', text: 'text-slate-700 dark:text-slate-400' }
-    };
 
-    const list = Object.entries(map).map(([name, data]) => {
-      const percentage = (data.count / total) * 100;
-      const color = categoryColors[name] || { hex: '#64748b', bg: 'bg-slate-500', text: 'text-slate-600' };
-      const avgParties = data.count > 0 ? (data.partiesTotal / data.count).toFixed(1) : '2.0';
+    const groups = groupKeys
+      .map((code) => {
+        const data = groupMap[code];
+        const label = code === 'OTHER' ? 'Lainnya / Umum' : DASHBOARD_GROUP_LABELS[code];
+        return {
+          code,
+          name: label,
+          count: data.count,
+          active: data.active,
+          batal: data.batal,
+          minuta: data.minuta,
+          percentage: (data.count / total) * 100,
+          avgParties: data.count > 0 ? (data.partiesTotal / data.count).toFixed(1) : '2.0',
+          color: groupColorMap[code] || OTHER_COLOR,
+        };
+      })
+      .filter((g) => g.code !== 'OTHER' || g.count > 0)
+      .sort((a, b) => b.count - a.count);
 
-      return {
-        name,
-        count: data.count,
-        active: data.active,
-        batal: data.batal,
-        minuta: data.minuta,
-        percentage,
-        avgParties,
-        color
-      };
-    }).sort((a, b) => b.count - a.count);
+    const subs = Object.values(subMap)
+      .map((s) => ({
+        ...s,
+        percentage: (s.count / total) * 100,
+        avgParties: s.count > 0 ? (s.partiesTotal / s.count).toFixed(1) : '2.0',
+        color: groupColorMap[s.group] || OTHER_COLOR,
+      }))
+      .sort((a, b) => b.count - a.count);
 
-    return list;
-  }, [filteredDeeds]);
+    return { categoryAnalytics: groups, subCategoryAnalytics: subs };
+  }, [filteredDeeds, groupColorMap]);
 
   // 3. Workload Heatmap Matrix (Day of Week × Time Slots)
   const heatmapData = useMemo<{
@@ -368,30 +436,18 @@ export const AnalitikPage: React.FC = () => {
 
   // 6. Intelligent Pattern Classifier logic (FR-15 – FR-17)
   const classificationResult = useMemo(() => {
-    const lower = testTitle.toLowerCase();
-    let matchedCategory = 'Perjanjian & Kuasa';
-    let matchedKeywords: string[] = [];
-    let confidence = 65;
-    let matchedRuleDesc = 'Fallback kamus umum notariat';
-
-    for (const cat of DEFAULT_DEED_CATEGORIES) {
-      const found = cat.keywords.filter(k => lower.includes(k.toLowerCase()));
-      if (found.length > 0) {
-        matchedCategory = cat.name;
-        matchedKeywords = found;
-        confidence = Math.min(99, 82 + found.length * 8);
-        matchedRuleDesc = `Kamus Notariat Pasal Terkait: Cocok dengan ${found.length} kata kunci (${found.join(', ')})`;
-        break;
-      }
-    }
+    const res = classifyNotaryDeed(testTitle, dictionary);
+    const groupCode = res.category?.dashboardGroup ?? 'OTHER';
+    const groupLabel = groupCode !== 'OTHER' ? DASHBOARD_GROUP_LABELS[groupCode] : 'Lainnya / Umum';
 
     return {
-      category: matchedCategory,
-      keywords: matchedKeywords,
-      confidence,
-      ruleDescription: matchedRuleDesc
+      status: res.status,
+      category: res.category ? res.category.name : 'Lainnya / Umum',
+      groupLabel,
+      keywords: res.matchedKeywords,
+      score: res.score
     };
-  }, [testTitle]);
+  }, [testTitle, dictionary]);
 
   // Copy Executive Summary
   const handleCopySummary = () => {
@@ -425,15 +481,15 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
   };
 
   return (
-    <div className="space-y-6 max-w-7xl pb-10">
+    <div className="space-y-6 max-w-7xl">
       {/* 1. Header & Time Horizon Selector */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
         <div>
           <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 mt-1">
-            Analitik & Integritas E-Ledger
+            Ringkasan Statistik Akta Notaris
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-3xl leading-relaxed">
-            Pemantauan holistik kepatuhan hukum buku daftar akta, kontinuitas nomor repertorium atomik, sebaran jam penandatanganan minuta, serta visualisasi portofolio akta.
+            Pantau kelengkapan buku daftar akta, urutan nomor repertorium, waktu penandatanganan minuta, hingga komposisi jenis akta secara menyeluruh.
           </p>
         </div>
 
@@ -467,47 +523,49 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
           </button>
 
           {/* Copy Executive Summary */}
-          <button
+          <Button
             onClick={handleCopySummary}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition-colors cursor-pointer"
-          >
-            {copiedSummary ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600" />
-                <span>Tersalin!</span>
-              </>
-            ) : (
-              <>
+            variant="gradient"
+            size="sm"
+            icon={
+              copiedSummary ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
                 <Copy className="w-3.5 h-3.5" />
-                <span>Salin Ringkasan</span>
-              </>
-            )}
-          </button>
+              )
+            }
+          >
+            <span className="inline-block min-w-[95px] text-center">
+              {copiedSummary ? "Tersalin!" : "Salin Ringkasan"}
+            </span>
+          </Button>
         </div>
       </div>
 
       {/* 2. Top Executive KPI Scorecards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {/* KPI 1: Volume & Active Ratio */}
-        <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span className="font-medium">Total Akta Terdaftar</span>
-            <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {stats.totalCount}
-            </span>
-            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-              {stats.activeRate}% Aktif
-            </span>
-          </div>
-          <div className="mt-3 flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-            <span>{stats.activeCount} aktif</span>
-            <span aria-hidden="true">·</span>
-            <span>{stats.cancelledCount} batal</span>
-            <span aria-hidden="true">·</span>
-            <span>{stats.anomalyCount} akta sisipan</span>
+        <div className="min-w-0 p-3 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all hover:border-slate-300 dark:hover:border-slate-700 flex flex-col justify-between">
+          <div>
+            <div className="flex items-start justify-between gap-1.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-medium leading-snug line-clamp-2">Total Akta Terdaftar</span>
+              <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
+            </div>
+            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span className="text-xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                {stats.totalCount}
+              </span>
+              <span className="text-[11px] sm:text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                {stats.activeRate}% Aktif
+              </span>
+            </div>
+            <div className="mt-2 sm:mt-3 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
+              <span>{stats.activeCount} aktif</span>
+              <span aria-hidden="true">·</span>
+              <span>{stats.cancelledCount} batal</span>
+              <span aria-hidden="true">·</span>
+              <span>{stats.anomalyCount} khusus</span>
+            </div>
           </div>
           {/* Status proportion bar */}
           <div className="mt-2.5 w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
@@ -525,133 +583,139 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
         </div>
 
         {/* KPI 2: Sequence & Gap Integrity */}
-        <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span className="font-medium">Integritas Urutan Repertorium</span>
-            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+        <div className="min-w-0 p-3 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all hover:border-slate-300 dark:hover:border-slate-700 flex flex-col justify-between">
+          <div>
+            <div className="flex items-start justify-between gap-1.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-medium leading-snug line-clamp-2">Integritas Urutan Repertorium</span>
+              <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span className="text-xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                {sequenceAudit.isHealthy ? '100%' : 'Audit'}
+              </span>
+              <span className="text-[11px] sm:text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                {sequenceAudit.isHealthy ? 'Sempurna' : 'Perhatian'}
+              </span>
+            </div>
+            <div className="mt-2 sm:mt-3 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
+              <span>{sequenceAudit.detectedGaps} terlewat</span>
+              <span aria-hidden="true">·</span>
+              <span>{sequenceAudit.detectedDuplicates} duplikasi</span>
+            </div>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {sequenceAudit.isHealthy ? '100%' : 'Audit'}
-            </span>
-            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-              {sequenceAudit.isHealthy ? 'Sempurna' : 'Perhatian'}
-            </span>
-          </div>
-          <div className="mt-3 flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-            <span>{sequenceAudit.detectedGaps} nomor terlewat</span>
-            <span aria-hidden="true">·</span>
-            <span>{sequenceAudit.detectedDuplicates} duplikasi</span>
-          </div>
-          <div className="mt-2.5 text-[11px] text-slate-600 dark:text-slate-400">
-            Kontinuitas repertorium terverifikasi otomatis.
+          <div className="mt-2 text-[10px] sm:text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+            Keruntutan nomor akta terverifikasi otomatis.
           </div>
         </div>
 
         {/* KPI 3: Document Form Distribution */}
-        <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span className="font-medium">Bentuk Warkat Protokol</span>
-            <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+        <div className="min-w-0 p-3 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all hover:border-slate-300 dark:hover:border-slate-700 flex flex-col justify-between">
+          <div>
+            <div className="flex items-start justify-between gap-1.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-medium leading-snug line-clamp-2">Bentuk Akta</span>
+              <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 mt-0.5 text-indigo-600 dark:text-indigo-400" />
+            </div>
+            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span className="text-xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                {stats.minutaCount}
+              </span>
+              <span className="text-[11px] sm:text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                Minuta Tersimpan
+              </span>
+            </div>
+            <div className="mt-2 sm:mt-3 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
+              <span>{stats.salinanCount} salinan</span>
+              <span aria-hidden="true">·</span>
+              <span>{stats.grosseCount} grosse</span>
+            </div>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {stats.minutaCount}
-            </span>
-            <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
-              Minuta Tersimpan
-            </span>
-          </div>
-          <div className="mt-3 flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-            <span>{stats.salinanCount} salinan</span>
-            <span aria-hidden="true">·</span>
-            <span>{stats.grosseCount} grosse</span>
-          </div>
-          <div className="mt-2.5 text-[11px] text-slate-600 dark:text-slate-400">
+          <div className="mt-2 text-[10px] sm:text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
             Minuta tersimpan rapi dalam warkat kantor.
           </div>
         </div>
 
         {/* KPI 4: Dominant Legal Domain */}
-        <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span className="font-medium">Kategori Portofolio Dominan</span>
-            <TrendingUp className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div className="mt-2">
-            <span className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 line-clamp-1">
-              {categoryAnalytics[0]?.name || '-'}
-            </span>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                {categoryAnalytics[0]?.percentage.toFixed(0) || 0}%
+        <div className="min-w-0 p-3 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all hover:border-slate-300 dark:hover:border-slate-700 flex flex-col justify-between">
+          <div>
+            <div className="flex items-start justify-between gap-1.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-medium leading-snug line-clamp-2">Dominasi Kategori</span>
+              <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            </div>
+            <div className="mt-1.5 sm:mt-2">
+              <span className="block text-sm sm:text-lg font-bold leading-snug text-slate-900 dark:text-slate-100 line-clamp-2">
+                {categoryAnalytics[0]?.name || '-'}
               </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                ({categoryAnalytics[0]?.count || 0} dari {stats.totalCount} akta)
-              </span>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <span className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                  {categoryAnalytics[0]?.percentage.toFixed(0) || 0}%
+                </span>
+                <span className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400">
+                  ({categoryAnalytics[0]?.count || 0}/{stats.totalCount} akta)
+                </span>
+              </div>
             </div>
           </div>
-          <div className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
-            Rata-rata {categoryAnalytics[0]?.avgParties || '2.0'} pihak per akta.
+          <div className="mt-2 text-[10px] sm:text-[11px] leading-snug text-slate-500 dark:text-slate-400 line-clamp-2">
+            Rata-rata {categoryAnalytics[0]?.avgParties || '2.0'} pihak/akta.
           </div>
         </div>
       </div>
 
       {/* 3. Navigation View Modes (Interactive Segmented Tabs) */}
-      <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-700/60 overflow-x-auto">
+      <div className="flex justify-around items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-700/60 overflow-x-auto">
         <button
           onClick={() => setActiveTab('overview')}
           className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'overview'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
         >
           <BarChart3 className="w-3.5 h-3.5 text-sky-600" />
-          <span>Ikhtisar Komprehensif</span>
+          <span>Semua Ringkasan</span>
         </button>
 
         <button
           onClick={() => setActiveTab('heatmap')}
           className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'heatmap'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
         >
           <Flame className="w-3.5 h-3.5 text-amber-500" />
-          <span>Matriks Beban Kerja (Heatmap)</span>
+          <span>Frekuensi Penandatanganan</span>
         </button>
 
         <button
           onClick={() => setActiveTab('growth')}
           className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'growth'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
         >
           <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
-          <span>Tren & Trajektori Kumulatif</span>
+          <span>Tren dan Akumulasi Akta</span>
         </button>
 
         <button
           onClick={() => setActiveTab('portfolio')}
           className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'portfolio'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
         >
           <Layers className="w-3.5 h-3.5 text-purple-500" />
-          <span>Portofolio & Donut Kategori</span>
+          <span>Distribusi Kategori</span>
         </button>
 
         <button
           onClick={() => setActiveTab('classifier')}
           className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${activeTab === 'classifier'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
         >
           <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-          <span>Kamus & Klasifikasi Cerdas</span>
+          <span>Kamus dan Klasifikasi</span>
         </button>
       </div>
 
@@ -660,13 +724,13 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
         <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div>
-              <div className="flex items-center gap-2">
-                <Flame className="w-5 h-5 text-amber-500" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
-                  Matriks Intensitas Penandatanganan Minuta (Workload Heatmap)
+              <div className="flex items-center gap-2 flex-wrap mb-2">
+                <Flame className="w-5 h-5 text-amber-500 flex-shrink-0 " />
+                <h3 className="text-xl font-medium text-slate-900 dark:text-slate-100 break-words">
+                  Matriks Intensitas Penandatanganan Minuta
                 </h3>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-2">
                 Pemetaan frekuensi pencatatan dan penandatanganan akta berdasarkan hari kerja (Senin–Sabtu) dan jam kerja kantor.
               </p>
             </div>
@@ -787,14 +851,14 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
         <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div>
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-5 h-5 text-emerald-500" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
-                  Pertumbuhan Volume & Kurva Kumulatif Buku Repertorium
+              <div className="flex items-center gap-2 flex-wrap mb-2">
+                <TrendingUp className="w-5 h-5 text-emerald-500 flex-shrink-0" />
+                <h3 className="text-xl font-medium text-slate-900 dark:text-slate-100 break-words">
+                  Tren Pertumbuhan dan Akumulasi Volume Akta
                 </h3>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Visualisasi dinamika produktivitas bulanan (batang) dan trajektori kenaikan nomor repertorium kumulatif (garis area).
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-2">
+                Grafik batang untuk produktivitas bulanan dan grafik area untuk kenaikan kumulatif.
               </p>
             </div>
 
@@ -942,18 +1006,18 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
           </div>
 
           {/* Monthly Trajectory Insights Card */}
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs">
-            <div className="space-y-1">
-              <span className="font-bold text-slate-800 dark:text-slate-200">
-                Catatan Kontinuitas Repertorium Tahunan:
-              </span>
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 flex flex-col items-center md:flex-row md:items-center md:justify-between gap-4 text-xs">
+            <div className="space-y-1 text-center sm:text-left">
+              <div className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                Catatan dan Integritas Nomor Akta
+              </div>
               <p className="text-slate-600 dark:text-slate-400">
-                Pencatatan dimulai dari baseline migrasi Agustus 2026 (Rep. #{INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus}) dan berkembang secara transaksional seketika. Tidak ditemukan nomor repertorium loncat atau berulang.
+                Pencatatan dimulai dari baseline migrasi Agustus 2026 (R- #{INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus}) dan berkembang secara transaksional.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <span className="font-mono font-bold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
-                Kumulatif Terkini: #{metrics?.nomorRepertoriumTerakhir || INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus}
+              <span className="font-medium text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                No Urut Terkini: #{metrics?.nomorRepertoriumTerakhir || INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus}
               </span>
             </div>
           </div>
@@ -966,7 +1030,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
           {/* Donut Chart (5 Columns) */}
           <div className="lg:col-span-5 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
             <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display flex items-center gap-2">
+              <h3 className="text-xl font-medium text-slate-900 dark:text-slate-100 font-display flex items-center gap-2">
                 <Layers className="w-5 h-5 text-purple-600 dark:text-purple-400" />
                 <span>Proporsi Klasifikasi Akta</span>
               </h3>
@@ -1013,6 +1077,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                         fill="none"
                         onMouseEnter={() => setHoveredCategory(cat.name)}
                         onMouseLeave={() => setHoveredCategory(null)}
+                        onClick={() => setSelectedGroup((prev) => (prev === cat.code ? 'ALL' : cat.code))}
                         className="transition-all duration-300 cursor-pointer"
                       />
                     );
@@ -1029,6 +1094,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                     </span>
                     <span className="text-xl font-bold font-mono text-slate-900 dark:text-slate-100 tabular-nums">
                       {categoryAnalytics.find(c => c.name === hoveredCategory)?.count || 0}
+                      <span className="text-[11px] font-display text-slate-500"> Akta</span>
                     </span>
                     <span className="text-[11px] font-mono text-slate-500">
                       {categoryAnalytics.find(c => c.name === hoveredCategory)?.percentage.toFixed(1)}%
@@ -1037,7 +1103,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                 ) : (
                   <>
                     <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-                      Total Ledger
+                      Total
                     </span>
                     <span className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 tabular-nums">
                       {stats.totalCount}
@@ -1049,99 +1115,194 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
             </div>
 
             {/* Quick mini-legend below */}
-            <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
-              {categoryAnalytics.map(cat => (
-                <div
-                  key={cat.name}
-                  onMouseEnter={() => setHoveredCategory(cat.name)}
-                  onMouseLeave={() => setHoveredCategory(null)}
-                  className={`p-2 rounded-xl border transition-all cursor-pointer ${hoveredCategory === cat.name
-                      ? 'border-slate-400 dark:border-slate-600 bg-slate-50 dark:bg-slate-800'
-                      : 'border-slate-100 dark:border-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                    }`}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cat.color.hex }} />
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate text-[11px]">
-                      {cat.name}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-baseline justify-between pl-4">
-                    <span className="font-mono text-xs font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                      {cat.count}
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-400 tabular-nums">
-                      {cat.percentage.toFixed(1)}%
-                    </span>
-                  </div>
-                </div>
-              ))}
+            <div className="flex flex-col gap-1.5 pt-1">
+              {categoryAnalytics.map((cat) => {
+                const isSelected = selectedGroup === cat.code;
+                const isHovered = hoveredCategory === cat.name;
+
+                return (
+                  <button
+                    type="button"
+                    key={cat.name}
+                    onClick={() => setSelectedGroup((prev) => (prev === cat.code ? 'ALL' : cat.code))}
+                    onMouseEnter={() => setHoveredCategory(cat.name)}
+                    onMouseLeave={() => setHoveredCategory(null)}
+                    className={`relative flex items-center justify-between gap-3 w-full px-3 py-2 rounded-lg border text-left transition-colors duration-150 cursor-pointer overflow-hidden ${isSelected
+                      ? 'border-slate-800 dark:border-slate-200 bg-slate-100 dark:bg-slate-800'
+                      : isHovered
+                        ? 'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/60'
+                        : 'border-slate-200/70 dark:border-slate-800 bg-transparent hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                      }`}
+                  >
+                    {/* Background proportion bar (subtle) */}
+                    <div
+                      className="absolute inset-y-0 left-0 opacity-[0.07] dark:opacity-[0.12] pointer-events-none"
+                      style={{
+                        width: `${Math.min(cat.percentage, 100)}%`,
+                        backgroundColor: cat.color.hex,
+                      }}
+                    />
+
+                    {/* Left: Color dot + Full readable title */}
+                    <div className="relative flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: cat.color.hex }}
+                      />
+                      <span className="text-xs font-medium text-slate-800 dark:text-slate-200 leading-snug break-words">
+                        {cat.name}
+                      </span>
+                    </div>
+
+                    {/* Right: Count & Percentage aligned cleanly */}
+                    <div className="relative flex items-center gap-2 shrink-0 font-mono tabular-nums">
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {cat.count}{' '}
+                        <span className="font-sans font-normal text-[11px] text-slate-500 dark:text-slate-400">
+                          akta
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 w-11 text-right">
+                        {cat.percentage.toFixed(1)}%
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {/* Category Breakdown Matrix (7 Columns) */}
-          <div className="lg:col-span-7 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
-                  Rincian Komprehensif Kategori Hukum
+          <div className="lg:col-span-7 flex flex-col p-4 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 max-h-[620px] lg:max-h-[710px]">
+            {/* Header Section: Responsive Stack on Mobile, Row on Desktop */}
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3.5 mb-4 shrink-0 border-b border-slate-100 dark:border-slate-800">
+              <div className="space-y-1">
+                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display leading-snug">
+                  {selectedGroup === 'ALL'
+                    ? 'Sub-Kategori Akta Teratas'
+                    : `Rincian Grup: ${selectedGroup === 'OTHER' ? 'Lainnya / Umum' : DASHBOARD_GROUP_LABELS[selectedGroup]}`}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">Analisis status, warkat minuta, dan rata-rata pihak</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {selectedGroup === 'ALL'
+                    ? 'Pilih kategori di panel proporsi untuk menyaring sub-kategori per kelompok hukum'
+                    : 'Menampilkan seluruh sub-kategori yang tercatat pada kelompok terpilih'}
+                </p>
               </div>
-              <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                {DEFAULT_DEED_CATEGORIES.length} Kategori Kamus
-              </span>
+
+              <div className="shrink-0 self-start">
+                {selectedGroup !== 'ALL' ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedGroup('ALL')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/80 dark:hover:bg-sky-900/80 text-sky-700 dark:text-sky-300 border border-sky-200/60 dark:border-sky-800/60 transition-colors cursor-pointer"
+                  >
+                    <span>Reset Filter</span>
+                  </button>
+                ) : (
+                  <span className="inline-block text-[11px] font-mono font-medium px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+                    {dictionary.filter((c) => c.isActive).length} Sub-Kategori
+                  </span>
+                )}
+              </div>
             </div>
 
-            <div className="space-y-4">
-              {categoryAnalytics.map(cat => (
-                <div
-                  key={cat.name}
-                  onMouseEnter={() => setHoveredCategory(cat.name)}
-                  onMouseLeave={() => setHoveredCategory(null)}
-                  className={`p-3.5 rounded-xl border transition-all ${hoveredCategory === cat.name
-                      ? 'border-slate-300 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 shadow-xs'
-                      : 'border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-900'
-                    }`}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cat.color.hex }} />
-                      <span className="font-bold text-slate-900 dark:text-slate-100">{cat.name}</span>
-                    </div>
-                    <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
-                      <span className="font-bold text-slate-900 dark:text-slate-100">{cat.count} akta</span>
-                      <span className="text-slate-400">({cat.percentage.toFixed(1)}%)</span>
-                    </div>
-                  </div>
+            {/* Sub-Category List */}
+            {(() => {
+              const visibleSubs =
+                selectedGroup === 'ALL'
+                  ? subCategoryAnalytics.slice(0, 8)
+                  : subCategoryAnalytics.filter((s) => s.group === selectedGroup);
 
-                  {/* Horizontal Progress Bar */}
-                  <div className="mt-2 w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              if (visibleSubs.length === 0) {
+                return (
+                  <div className="py-10 px-4 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      Belum ada transaksi akta tercatat pada kelompok kategori ini.
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 space-y-2.5">
+                  {visibleSubs.map((cat) => (
                     <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${Math.max(cat.percentage, cat.count > 0 ? 5 : 0)}%`,
-                        backgroundColor: cat.color.hex
-                      }}
-                    />
-                  </div>
+                      key={cat.name}
+                      className="p-3.5 rounded-xl border border-slate-200/75 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/60 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+                    >
+                      {/* Top Row: Full Readable Title + Group Badge & Metrics */}
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0 mt-1"
+                            style={{ backgroundColor: cat.color.hex }}
+                          />
+                          <div className="space-y-1 min-w-0">
+                            <p className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                              {cat.name}
+                            </p>
+                            {/* Show group badge only when viewing ALL so it doesn't repeat the header */}
+                            {selectedGroup === 'ALL' && (
+                              <span className="inline-block text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                                {cat.group === 'OTHER' ? 'Umum' : DASHBOARD_GROUP_LABELS[cat.group]}
+                              </span>
+                            )}
+                          </div>
+                        </div>
 
-                  {/* Metrics Footer */}
-                  <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                    <div className="flex items-center gap-2">
-                      <span>{cat.active} aktif</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{cat.batal} batal</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{cat.minuta} minuta</span>
+                        {/* Count & Percentage */}
+                        <div className="flex items-baseline justify-between sm:justify-end gap-2 pl-4 sm:pl-0 shrink-0 font-mono tabular-nums">
+                          <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                            {cat.count}{' '}
+                            <span className="font-sans font-normal text-[11px] text-slate-500 dark:text-slate-400">
+                              akta
+                            </span>
+                          </span>
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                            {cat.percentage.toFixed(1)}%
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Proportion Bar */}
+                      <div className="mt-2.5 w-full h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.max(cat.percentage, 3)}%`,
+                            backgroundColor: cat.color.hex,
+                          }}
+                        />
+                      </div>
+
+                      {/* Bottom Metadata: Scannable Status Pills & Average Parties */}
+                      <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-center sm:justify-between gap-x-3 gap-y-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            <strong className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{cat.active}</strong> aktif
+                          </span>
+                          <span className="text-slate-300 dark:text-slate-700">•</span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                            <strong className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{cat.batal}</strong> batal
+                          </span>
+                          <span className="text-slate-300 dark:text-slate-700">•</span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                            <strong className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{cat.minuta}</strong> minuta
+                          </span>
+                        </div>
+
+                        <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                          Rata-rata <strong className="font-semibold text-slate-700 dark:text-slate-200">{cat.avgParties}</strong> pihak/akta
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <span>Rata-rata <strong>{cat.avgParties}</strong> pihak/akta</span>
-                    </div>
-                  </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -1151,39 +1312,39 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
         <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
-                  Audit Kontinuitas E-Ledger & Jejak Sekuensial
+              <div className="flex items-center gap-2 flex-wrap mb-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display break-words">
+                  Audit Integritas Nomor Akta
                 </h3>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Verifikasi urutan monotonik nomor akta dan nomor repertorium atomik sesuai kepatuhan UUJN.
+                Verifikasi urutan monotonik nomor akta dan nomor repertorium atomik.
               </p>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Zero Duplicate & Zero Gap Valid</span>
+                <span>Zero Duplicate dan Zero Gap Valid</span>
               </span>
             </div>
           </div>
 
           {/* Sequence Timeline Strip */}
           <div className="space-y-2">
-            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Blok Transaksi Repertorium Terkini:
+            <span className="text-md font-medium text-slate-700 dark:text-slate-300">
+              Blok Transaksi Akta Terkini
             </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+            <div className="grid grid-flow-col grid-rows-2 auto-cols-[calc((100%-0.5rem)/2)] overflow-x-auto pb-1 sm:grid-flow-row sm:grid-rows-none sm:auto-cols-auto sm:overflow-visible sm:pb-0 sm:grid-cols-4 lg:grid-cols-8 gap-2 mt-5">
               {sequenceAudit.recentSequence.map(item => (
                 <div
                   key={item.id}
                   className={`p-3 rounded-xl border text-center transition-all ${item.status === 'BATAL'
-                      ? 'border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/30'
-                      : item.is_khusus
-                        ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/30'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300'
+                    ? 'border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/30'
+                    : item.is_khusus
+                      ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/30'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300'
                     }`}
                 >
                   <div className="text-[10px] uppercase font-bold text-slate-400">
@@ -1195,8 +1356,8 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                   <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
                     R-{item.nomor_repertorium}
                   </div>
-                  <div className="mt-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800/80 text-[10px] text-slate-500 truncate" title={item.nama_akta}>
-                    {item.nama_akta.split(' ')[0]}...
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800/80 text-[10px] text-slate-500 line-clamp-2 leading-tight" title={item.nama_akta}>
+                    {item.nama_akta}
                   </div>
                 </div>
               ))}
@@ -1207,80 +1368,173 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
 
       {/* 8. Tab 5: Pattern Matching Classifier Simulator & Legal Dictionary */}
       {(activeTab === 'overview' || activeTab === 'classifier') && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* Classifier Playground (7 Columns) */}
-          <div className="lg:col-span-7 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
-                  Penguji Mesin Klasifikasi Cerdas (FR-15 – FR-17)
+          <div className="lg:col-span-7 p-4 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
+            {/* Header Section */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display leading-snug">
+                  Simulasi Klasifikasi Judul Akta Notaris
                 </h3>
               </div>
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+              <span className="self-start sm:self-auto text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 shrink-0">
                 Akurasi Kamus &ge; 80%
               </span>
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Mesin pencocokan pola kata kunci deterministik mengevaluasi judul akta notariat seketika, mengkategorikannya ke dalam 5 cabang hukum sesuai kamus kamus notaris.
+              Uji cara sistem mengenali judul akta secara otomatis dan mengelompokkannya ke dalam 5 cabang kategori hukum berdasarkan kamus istilah notariat.
             </p>
 
+            {/* Input Area */}
             <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Ketik atau Ubah Judul Akta Notariat:
-              </label>
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="test-deed-title"
+                  className="text-xs font-semibold text-slate-800 dark:text-slate-200"
+                >
+                  Judul Akta Notaris
+                </label>
+                {testTitle && (
+                  <button
+                    type="button"
+                    onClick={() => setTestTitle('')}
+                    className="text-[11px] font-medium text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors cursor-pointer"
+                  >
+                    Bersihkan
+                  </button>
+                )}
+              </div>
               <Input
+                id="test-deed-title"
                 value={testTitle}
                 onChange={(e) => setTestTitle(e.target.value)}
-                placeholder="Ketik judul akta hukum..."
+                placeholder="Contoh: Akta Pendirian Perseroan Terbatas..."
+                className="text-xs sm:text-sm"
               />
             </div>
 
             {/* Quick Test Presets */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] text-slate-400 font-medium">Coba Preset Akta Notariat:</span>
-              <div className="flex flex-wrap gap-1.5">
+            <div className="space-y-2">
+              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Pilih contoh judul untuk uji cepat:
+              </span>
+              <div className="flex flex-wrap gap-1.5 sm:gap-2">
                 {[
-                  'Akta Hibah Tanah Pekarangan No. 12',
+                  'Akta Perjanjian Sewa Ruko Komersial',
                   'Pendirian PT Cirebon Makmur Abadi',
-                  'Akta Jaminan Fidusia Sepeda Motor',
+                  'Akta Pembubaran Persekutuan Komanditer',
                   'Surat Kuasa Mengurus Harta Waris',
-                  'Akta Pemberian Hak Tanggungan (APHT) No. 44',
-                  'Akta Perjanjian Kawin Terpisah Harta'
-                ].map(preset => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setTestTitle(preset)}
-                    className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
-                  >
-                    {preset}
-                  </button>
-                ))}
+                  'Akta Perjanjian Sewa Lahan Terbuka',
+                  'Akta Perjanjian Kawin Terpisah Harta',
+                ].map((preset) => {
+                  const isActivePreset = testTitle === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setTestTitle(preset)}
+                      className={`text-left text-[11px] px-3 py-1.5 rounded-lg border transition-colors cursor-pointer leading-snug ${isActivePreset
+                        ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/80 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 font-medium'
+                        : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {/* Classifier Live Output Card */}
-            <div className="p-4 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-br from-indigo-50/70 via-white to-sky-50/50 dark:from-indigo-950/40 dark:via-slate-900 dark:to-sky-950/30 text-xs space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] uppercase font-bold text-indigo-700 dark:text-indigo-300 tracking-wider">
-                  Hasil Klasifikasi Otomatis
+            <div className="p-4 sm:p-5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/80 bg-gradient-to-br from-indigo-50/60 via-white to-sky-50/40 dark:from-indigo-950/30 dark:via-slate-900 dark:to-sky-950/20 space-y-3.5">
+              {/* Status Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] uppercase font-bold text-indigo-700 dark:text-indigo-300 tracking-wider">
+                  Hasil Deteksi Kategori
                 </span>
-                <span className="text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                  Tingkat Keyakinan: {classificationResult.confidence}%
-                </span>
+                {/* Structured Status + Confidence Score Badge */}
+                <div
+                  className={`inline-flex items-center rounded-lg border text-[11px] overflow-hidden ${classificationResult.status === 'AUTO'
+                    ? 'border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                    : classificationResult.status === 'REVIEW'
+                      ? 'border-amber-200 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200'
+                      : 'border-slate-200 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                    }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 font-semibold">
+                    {classificationResult.status === 'AUTO' ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : classificationResult.status === 'REVIEW' ? (
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    ) : (
+                      <HelpCircle className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                    )}
+                    <span>
+                      {classificationResult.status === 'AUTO'
+                        ? 'Otomatis'
+                        : classificationResult.status === 'REVIEW'
+                          ? 'Perlu Peninjauan'
+                          : 'Belum Terklasifikasi'}
+                    </span>
+                  </span>
+
+                  <span
+                    className={`px-2 py-1 font-mono font-bold tabular-nums border-l ${classificationResult.status === 'AUTO'
+                      ? 'border-emerald-200/80 dark:border-emerald-800/80 bg-emerald-100/60 dark:bg-emerald-900/40 text-emerald-900 dark:text-emerald-100'
+                      : classificationResult.status === 'REVIEW'
+                        ? 'border-amber-200/80 dark:border-amber-800/80 bg-amber-100/60 dark:bg-amber-900/40 text-amber-900 dark:text-amber-100'
+                        : 'border-slate-200/80 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-700/50 text-slate-800 dark:text-slate-200'
+                      }`}
+                    title="Skor kecocokan pola kata kunci"
+                  >
+                    Skor {classificationResult.score}
+                  </span>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <Tag className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <span className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  {classificationResult.category}
-                </span>
+              {/* Detected Category & Group */}
+              <div className="space-y-1.5">
+                <div className="flex items-start gap-2.5">
+                  <Tag className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-1" />
+                  <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                    {classificationResult.category}
+                  </p>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400 pl-6.5">
+                  Cabang Hukum:{' '}
+                  <strong className="font-semibold text-slate-800 dark:text-slate-200">
+                    {classificationResult.groupLabel}
+                  </strong>
+                </p>
               </div>
 
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 border-t border-indigo-100 dark:border-indigo-900/60 pt-2">
-                <strong>Aturan Terpicu:</strong> {classificationResult.ruleDescription}
+              {/* Matched Rule Explanation */}
+              <div className="border-t border-indigo-100/80 dark:border-indigo-900/60 pt-2.5 space-y-2">
+                <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Dasar Pencocokan:
+                </span>
+
+                {classificationResult.keywords.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {classificationResult.keywords.map((kw, idx) => (
+                      <span
+                        key={`${kw}-${idx}`}
+                        className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70"
+                      >
+                        {kw}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                    Tidak ada kata kunci kamus yang cocok secara spesifik.
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -1290,8 +1544,8 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
-                  Kamus Istilah Hukum Notariat
+                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display">
+                  Glossarium Kategorisasi
                 </h3>
               </div>
               <button
@@ -1305,31 +1559,126 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Daftar kata kunci standar hukum yang menjadi rujukan deterministic matching sistem E-Ledger Rekapta:
+              Kumpulan kata kunci yang menjadi acuan sistem pencocokan otomatis <i>Deterministic Matching</i> pada E-Ledger Rekapta.
             </p>
 
-            <div className="space-y-3">
-              {DEFAULT_DEED_CATEGORIES.map(cat => (
-                <div key={cat.id} className="p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 text-xs space-y-1.5">
-                  <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center justify-between">
-                    <span>{cat.name}</span>
-                    <span className="font-mono text-[10px] text-slate-400 font-normal">
-                      {cat.keywords.length} kata kunci
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {cat.keywords.map(kw => (
-                      <span
-                        key={kw}
-                        className="text-[10px] px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
-                      >
-                        {kw}
-                      </span>
-                    ))}
+            {/* Filter grup & pencarian ringkas */}
+            <div className="flex flex-col gap-2">
+              <select
+                value={dictGroupFilter}
+                onChange={(e) => setDictGroupFilter(e.target.value as DashboardGroup | 'ALL')}
+                className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                <option value="ALL">Semua Grup (7)</option>
+                {(Object.entries(DASHBOARD_GROUP_LABELS) as [DashboardGroup, string][]).map(([code, label]) => (
+                  <option key={code} value={code}>{label}</option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={dictSearch}
+                onChange={(e) => setDictSearch(e.target.value)}
+                placeholder="Cari sub-kategori / kata kunci..."
+                className="flex-1 text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"
+              />
+            </div>
+
+            {(() => {
+              const getPositiveKeywords = (cat: (typeof dictionary)[number]) => [
+                ...cat.canonicalNames,
+                ...cat.exactAbbreviations,
+                ...cat.uniqueIdentifiers,
+                ...cat.supportingKeywords,
+              ];
+
+              const filteredDict = dictionary.filter((cat) => {
+                if (!cat.isActive) return false;
+                if (dictGroupFilter !== 'ALL' && cat.dashboardGroup !== dictGroupFilter) return false;
+                if (dictSearch.trim()) {
+                  const q = dictSearch.toLowerCase();
+                  const matchName = cat.name.toLowerCase().includes(q);
+                  const matchKw = [...getPositiveKeywords(cat), ...cat.excludedKeywords].some((kw) =>
+                    kw.toLowerCase().includes(q)
+                  );
+                  return matchName || matchKw;
+                }
+                return true;
+              });
+
+              // const visibleDict = filteredDict.slice(0, showDictionary ? 30 : 5);
+
+              const visibleDict = showDictionary ? filteredDict : filteredDict.slice(0, 5);
+
+              return (
+                <div className="space-y-2.5">
+                  <div className="max-h-[350px] overflow-y-auto pr-1.5 space-y-3">
+                    {visibleDict.map((cat) => {
+                      const primaryTerms = [
+                        ...cat.canonicalNames,
+                        ...cat.exactAbbreviations,
+                        ...cat.uniqueIdentifiers,
+                      ];
+                      const totalCount = primaryTerms.length + cat.supportingKeywords.length;
+
+                      return (
+                        <div
+                          key={cat.id}
+                          className="p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 text-xs space-y-2"
+                        >
+                          <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center justify-between gap-2">
+                            <span className="truncate">{cat.name}</span>
+                            <span className="font-mono text-[10px] text-slate-400 font-normal shrink-0">
+                              {totalCount} kata kunci
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {/* Kata kunci utama / singkatan / identitas unik */}
+                            {primaryTerms.map((kw, idx) => (
+                              <span
+                                key={`${cat.id}-pri-${idx}`}
+                                title="Identitas Utama / Singkatan"
+                                className="text-[10px] px-2 py-0.5 rounded-md bg-indigo-50/80 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/70 text-indigo-700 dark:text-indigo-300 font-medium"
+                              >
+                                {kw}
+                              </span>
+                            ))}
+
+                            {/* Kata kunci pendukung */}
+                            {cat.supportingKeywords.map((kw, idx) => (
+                              <span
+                                key={`${cat.id}-sup-${idx}`}
+                                title="Kata Kunci Pendukung"
+                                className="text-[10px] px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                              >
+                                {kw}
+                              </span>
+                            ))}
+
+                            {/* Kata kunci pengecualian (negative filter) */}
+                            {cat.excludedKeywords.map((kw, idx) => (
+                              <span
+                                key={`${cat.id}-exc-${idx}`}
+                                title="Kata Kunci Pengecualian"
+                                className="text-[10px] px-2 py-0.5 rounded-md bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/60 text-rose-600 dark:text-rose-400"
+                              >
+                                ¬ {kw}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {filteredDict.length > visibleDict.length && (
+                      <p className="text-[11px] text-center text-slate-400">
+                        Menampilkan {visibleDict.length} dari {filteredDict.length} sub-kategori. Klik "Lihat Semua" atau gunakan pencarian.
+                      </p>
+                    )}
                   </div>
                 </div>
-              ))}
-            </div>
+              );
+            })()}
           </div>
         </div>
       )}

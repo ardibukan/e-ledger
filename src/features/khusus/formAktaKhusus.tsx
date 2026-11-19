@@ -12,7 +12,16 @@ import {
   deleteAktaKhusus
 } from '../../services/aktaKhususService';
 import { formatDateIndo, getTodayDateString } from '../../utils/dateFormatter';
-import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
+import { classifyNotaryDeed, ClassificationResult } from '../../utils/classifier';
+import {
+  DASHBOARD_GROUP_LABELS,
+  ensureDictionarySynced,
+  getActiveDictionarySync,
+  saveCustomDictionaryRule,
+  resolveDashboardGroupFromJenisAkta
+} from '../../services/dictionaryService';
+import { DashboardGroup } from '../../types/deedCat';
+import { formatDeedTitleCase } from '../../utils/textFormatter';
 import { AktaKhusus } from '../../types';
 import {
   FileText,
@@ -25,11 +34,16 @@ import {
   Info,
   Scale,
   X,
-  Tag
+  Tag,
+  List,
+  Plus
 } from 'lucide-react';
+import { formatParaPihakMultilist } from '../../utils/spellNumber';
 
 export const FormAktaKhusus: React.FC = () => {
   const { activeRole, currentUser } = useAuth();
+
+  const [activeTab, setActiveTab] = useState<'list' | 'form'>('list');
 
   // Form Fields State (Nomor Repertorium & Nomor Akta strictly strings)
   const [nomorRepertorium, setNomorRepertorium] = useState<string>('');
@@ -37,8 +51,59 @@ export const FormAktaKhusus: React.FC = () => {
   const [tanggal, setTanggal] = useState<string>(getTodayDateString());
   const [jam, setJam] = useState<string>('09:00');
   const [namaAkta, setNamaAkta] = useState<string>('');
-  const [jenisAkta, setJenisAkta] = useState<string>(DEFAULT_DEED_CATEGORIES[4].name);
   const [alasanKhusus, setalasanKhusus] = useState<string>('');
+
+  // State kategori otomatis berdasarkan Nama / Judul Akta
+  const [selectedGroup, setSelectedGroup] = useState<DashboardGroup | 'OTHER'>('OTHER');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [jenisAkta, setJenisAkta] = useState<string>('Lainnya / Umum');
+  const [classification, setClassification] = useState<ClassificationResult | null>(null);
+
+  // State kontrol koreksi manual & pembelajaran kamus
+  const [isManualOverride, setIsManualOverride] = useState<boolean>(false);
+  const [isCreatingNewSub, setIsCreatingNewSub] = useState<boolean>(false);
+  const [newSubCategoryName, setNewSubCategoryName] = useState<string>('');
+  const [saveAsAlias, setSaveAsAlias] = useState<boolean>(false);
+
+  useEffect(() => {
+    ensureDictionarySynced();
+  }, []);
+
+  // Klasifikasi otomatis dengan debounce 250ms
+  useEffect(() => {
+    const trimmed = namaAkta.trim();
+    if (!trimmed) {
+      setClassification(null);
+      setSelectedGroup('OTHER');
+      setSelectedCategoryId(null);
+      setJenisAkta('Lainnya / Umum');
+      setIsManualOverride(false);
+      setIsCreatingNewSub(false);
+      setNewSubCategoryName('');
+      setSaveAsAlias(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      const result = classifyNotaryDeed(trimmed, getActiveDictionarySync());
+      setClassification(result);
+      setIsManualOverride(false);
+      setIsCreatingNewSub(false);
+      setSaveAsAlias(false);
+
+      if (result.category) {
+        setSelectedGroup(result.category.dashboardGroup);
+        setSelectedCategoryId(result.category.id);
+        setJenisAkta(result.category.name);
+      } else {
+        setSelectedGroup('OTHER');
+        setSelectedCategoryId(null);
+        setJenisAkta('Lainnya / Umum');
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [namaAkta]);
 
   // Parties Builder
   const [parties, setParties] = useState<PartyItem[]>([
@@ -96,27 +161,20 @@ export const FormAktaKhusus: React.FC = () => {
     setNomorRepertorium('');
     setNomorAkta('');
     setNamaAkta('');
-    // setSifatAkta('Peralihan Hak');
+    setSelectedGroup('OTHER');
+    setSelectedCategoryId(null);
+    setJenisAkta('Lainnya / Umum');
+    setClassification(null);
+    setIsManualOverride(false);
+    setIsCreatingNewSub(false);
+    setNewSubCategoryName('');
+    setSaveAsAlias(false);
     setalasanKhusus('');
     setParties([
       { id: `khusus-${Date.now()}-1`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' },
       { id: `khusus-${Date.now()}-2`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' }
     ]);
     setParaPihak('');
-  };
-
-  // Auto-tagging Jenis Akta berdasarkan keyword Nama Akta
-  const handleNamaAktaChange = (val: string) => {
-    setNamaAkta(val);
-    const lower = val.toLowerCase();
-    let matchedCategory = 'Lainnya / Umum';
-    for (const cat of DEFAULT_DEED_CATEGORIES) {
-      if (cat.keywords.some(k => lower.includes(k))) {
-        matchedCategory = cat.name;
-        break;
-      }
-    }
-    setJenisAkta(matchedCategory);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -132,6 +190,8 @@ export const FormAktaKhusus: React.FC = () => {
       return;
     }
 
+    const sanitizedNamaAkta = formatDeedTitleCase(namaAkta);
+
     if (!nomorRepertorium.trim()) {
       setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Nomor Repertorium (teks) wajib diisi. Contoh: 1234a, 15 bis.' });
       return;
@@ -140,7 +200,7 @@ export const FormAktaKhusus: React.FC = () => {
       setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Nomor Akta (teks) wajib diisi. Contoh: 102a, 102 bis.' });
       return;
     }
-    if (!namaAkta.trim()) {
+    if (!sanitizedNamaAkta) {
       setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Nama / Judul Akta wajib diisi.' });
       return;
     }
@@ -152,6 +212,29 @@ export const FormAktaKhusus: React.FC = () => {
       setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Alasan penomoran khusus / sisipan wajib dicantumkan untuk pertanggungjawaban yuridis.' });
       return;
     }
+    if (isCreatingNewSub && !newSubCategoryName.trim()) {
+      setStatusModal({ isOpen: true, type: 'error', title: 'Validasi Gagal', message: 'Nama sub-kategori baru wajib diisi.' });
+      return;
+    }
+
+    let resolvedJenisAkta = jenisAkta;
+    let resolvedGroup = selectedGroup;
+    let resolvedTargetId = selectedCategoryId;
+
+    if (isCreatingNewSub && newSubCategoryName.trim()) {
+      resolvedJenisAkta = formatDeedTitleCase(newSubCategoryName);
+    } else if (!isManualOverride) {
+      const latestResult = classifyNotaryDeed(sanitizedNamaAkta, getActiveDictionarySync());
+      if (latestResult.category) {
+        resolvedJenisAkta = latestResult.category.name;
+        resolvedGroup = latestResult.category.dashboardGroup;
+        resolvedTargetId = latestResult.category.id;
+      } else {
+        resolvedJenisAkta = 'Lainnya / Umum';
+        resolvedGroup = 'OTHER';
+        resolvedTargetId = null;
+      }
+    }
 
     setIsSubmitting(true);
     try {
@@ -161,10 +244,10 @@ export const FormAktaKhusus: React.FC = () => {
           nomor_akta: nomorAkta.trim(),
           tanggal_akta: tanggal,
           jam_akta: jam,
-          nama_akta: namaAkta.trim(),
-          jenis_akta: jenisAkta,
+          nama_akta: sanitizedNamaAkta,
+          jenis_akta: resolvedJenisAkta,
           para_pihak: paraPihak.trim(),
-          sifat_akta: namaAkta.trim(),
+          sifat_akta: sanitizedNamaAkta,
           // bentuk_dokumen: bentukDokumen,
           bentuk_dokumen: "Minuta",
           alasan_khusus: alasanKhusus.trim()
@@ -181,6 +264,17 @@ export const FormAktaKhusus: React.FC = () => {
           message: result.error || 'Gagal menyimpan akta khusus.'
         });
       } else {
+        if (resolvedGroup !== 'OTHER' && (isCreatingNewSub || saveAsAlias)) {
+          await saveCustomDictionaryRule({
+            tipe_aturan: isCreatingNewSub ? 'SUB_KATEGORI_BARU' : 'ALIAS',
+            dashboard_group: resolvedGroup,
+            target_category_id: isCreatingNewSub ? null : resolvedTargetId,
+            nama_sub_kategori: resolvedJenisAkta,
+            frasa_kunci: [sanitizedNamaAkta],
+            actor_name: currentUser.name
+          });
+        }
+
         setStatusModal({
           isOpen: true,
           type: 'success',
@@ -189,6 +283,7 @@ export const FormAktaKhusus: React.FC = () => {
         });
         handleResetForm();
         loadAnomalyDeeds();
+        setActiveTab('list');
       }
     } catch (err: any) {
       setStatusModal({
@@ -276,6 +371,38 @@ export const FormAktaKhusus: React.FC = () => {
 
   return (
     <div className="space-y-8 max-w-5xl mx-auto pb-12">
+
+      {/* Tab Navigation */}
+      <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+        <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
+          <button
+            type="button"
+            onClick={() => setActiveTab('list')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${activeTab === 'list'
+              ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-300 shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+          >
+            <List className="w-3.5 h-3.5" />
+            <span>Daftar Akta Khusus</span>
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+              {anomalyDeeds.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('form')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${activeTab === 'form'
+              ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-300 shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Catat Akta Khusus</span>
+          </button>
+        </div>
+      </div>
       {/* Header */}
       <div>
         <div className="flex items-center gap-2.5">
@@ -318,250 +445,410 @@ export const FormAktaKhusus: React.FC = () => {
       </div>
 
       {/* Form Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200 font-display">
-              Formulir Akta Khusus / Sisipan (String Format)
-            </h2>
+      {activeTab === 'form' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+              <h2 className="text-lg font-medium text-slate-800 dark:text-slate-200 font-display">
+                Formulir Akta Khusus
+              </h2>
+            </div>
+            <span className="text-[11px] text-slate-500">
+              Semua field bertanda <span className="text-rose-500 font-bold">*</span> wajib diisi
+            </span>
           </div>
-          <span className="text-[11px] text-slate-500">
-            Semua field bertanda <span className="text-rose-500 font-bold">*</span> wajib diisi
-          </span>
+
+          <form onSubmit={handleSubmit} className="p-6 space-y-6">
+
+            {/* Section 1: Date & Time */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <DateMaskInput
+                label="Tanggal Akta"
+                value={tanggal}
+                onChange={setTanggal}
+                required
+              />
+              <TimePicker24
+                label="Jam Akta (24 Jam WIB)"
+                value={jam}
+                onChange={setJam}
+                required
+              />
+            </div>
+
+            {/* Section 2: Non-Integer Numbers & Nama Akta (3 Kolom 1 Baris) */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 p-4 rounded-xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/60 dark:border-purple-900/40 items-start">
+
+              {/* Kolom 1: Nomor Repertorium */}
+              <div className="md:col-span-3">
+                <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
+                  Nomor Repertorium <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  type="text"
+                  placeholder="Contoh: 1234a"
+                  value={nomorRepertorium}
+                  onChange={e => setNomorRepertorium(e.target.value)}
+                  required
+                  className="font-mono text-sm py-2.5 bg-white dark:bg-slate-900"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Bisa memuat huruf akhiran, tanda strip, atau istilah latin (misal: <code>1234a</code>).
+                </p>
+              </div>
+
+              {/* Kolom 2: Nomor Akta Bulanan */}
+              <div className="md:col-span-3">
+                <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
+                  Nomor Akta Bulanan <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  type="text"
+                  placeholder="Contoh: 102a"
+                  value={nomorAkta}
+                  onChange={e => setNomorAkta(e.target.value)}
+                  required
+                  className="font-mono text-sm py-2.5 bg-white dark:bg-slate-900"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Nomor akta dalam bulan bersangkutan (contoh: <code>102a</code>).
+                </p>
+              </div>
+
+              {/* Kolom 3: Nama / Judul Akta & Auto Badge */}
+              <div className="md:col-span-6">
+                <Input
+                  label="Nama / Judul Akta"
+                  placeholder="Contoh: Pelepasan Hak"
+                  value={namaAkta}
+                  onChange={(e) => setNamaAkta(e.target.value)}
+                  onBlur={() => setNamaAkta((prev) => formatDeedTitleCase(prev))}
+                  helperText="Kategori otomatis terklasifikasi dari judul akta tanpa perlu input manual"
+                  className="font-mono text-sm py-2.5 bg-white dark:bg-slate-900"
+                  required
+                />
+                {/* Panel Klasifikasi Otomatis & Koreksi Manual */}
+                {namaAkta.trim() && (() => {
+                  const subCategoriesInGroup =
+                    selectedGroup !== 'OTHER'
+                      ? getActiveDictionarySync().filter(
+                        (cat) => cat.isActive && cat.dashboardGroup === selectedGroup
+                      )
+                      : [];
+
+                  const showInteractiveSelector =
+                    isManualOverride || !classification || classification.status !== 'AUTO';
+
+                  return (
+                    <div className="mt-2 p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 space-y-2 text-[11px]">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-slate-600 dark:text-slate-300">
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <Tag className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                            <span className="font-medium whitespace-nowrap">Kategori Akta:</span>
+                          </div>
+
+                          {!showInteractiveSelector && selectedGroup !== 'OTHER' && (
+                            <div className="flex items-center gap-1.5 flex-wrap pl-5">
+                              <span className="px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+                                {DASHBOARD_GROUP_LABELS[selectedGroup]}
+                              </span>
+                              <span className="text-slate-400">/</span>
+                              <span className="font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
+                                {jenisAkta}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {!showInteractiveSelector && (
+                          <button
+                            type="button"
+                            onClick={() => setIsManualOverride(true)}
+                            className="pl-5 sm:pl-0 text-left sm:text-right text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer shrink-0"
+                          >
+                            Ubah Kategori
+                          </button>
+                        )}
+                      </div>
+
+                      {showInteractiveSelector && (
+                        <div className="space-y-2 pt-1">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <select
+                              value={selectedGroup}
+                              onChange={(e) => {
+                                const nextGroup = e.target.value as DashboardGroup | 'OTHER';
+                                setSelectedGroup(nextGroup);
+                                setIsManualOverride(true);
+                                setIsCreatingNewSub(false);
+
+                                if (nextGroup === 'OTHER') {
+                                  setSelectedCategoryId(null);
+                                  setJenisAkta('Lainnya / Umum');
+                                } else {
+                                  const firstMatch = getActiveDictionarySync().find(
+                                    (c) => c.isActive && c.dashboardGroup === nextGroup
+                                  );
+                                  if (firstMatch) {
+                                    setSelectedCategoryId(firstMatch.id);
+                                    setJenisAkta(firstMatch.name);
+                                  }
+                                }
+                              }}
+                              className="w-full font-medium px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-[11px] focus:outline-none focus:border-sky-500"
+                            >
+                              {(Object.entries(DASHBOARD_GROUP_LABELS) as [DashboardGroup, string][]).map(
+                                ([code, label]) => (
+                                  <option key={code} value={code}>
+                                    {label}
+                                  </option>
+                                )
+                              )}
+                              <option value="OTHER">Lainnya / Umum</option>
+                            </select>
+
+                            {selectedGroup !== 'OTHER' && (
+                              <select
+                                value={isCreatingNewSub ? '__NEW__' : selectedCategoryId ?? ''}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setIsManualOverride(true);
+
+                                  if (val === '__NEW__') {
+                                    setIsCreatingNewSub(true);
+                                    setSelectedCategoryId(null);
+                                    setNewSubCategoryName(namaAkta.trim().replace(/^akta\s+/i, ''));
+                                    setSaveAsAlias(true);
+                                  } else {
+                                    setIsCreatingNewSub(false);
+                                    const chosen = subCategoriesInGroup.find((c) => c.id === val);
+                                    if (chosen) {
+                                      setSelectedCategoryId(chosen.id);
+                                      setJenisAkta(chosen.name);
+                                    }
+                                  }
+                                }}
+                                className={`w-full font-semibold px-2.5 py-1.5 rounded-lg border text-[11px] focus:outline-none ${classification?.status === 'REVIEW'
+                                  ? 'text-amber-900 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800'
+                                  : 'text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700'
+                                  }`}
+                              >
+                                {subCategoriesInGroup.map((cat) => (
+                                  <option key={cat.id} value={cat.id}>
+                                    {cat.name}
+                                  </option>
+                                ))}
+                                <option value="__NEW__">+ Buat Sub-Kategori Baru...</option>
+                              </select>
+                            )}
+                          </div>
+
+                          {selectedGroup !== 'OTHER' && isCreatingNewSub && (
+                            <input
+                              type="text"
+                              value={newSubCategoryName}
+                              onChange={(e) => setNewSubCategoryName(e.target.value)}
+                              onBlur={() => setNewSubCategoryName((prev) => formatDeedTitleCase(prev))}
+                              placeholder="Masukkan nama sub-kategori baru..."
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] focus:outline-none"
+                            />
+                          )}
+
+                          {selectedGroup !== 'OTHER' && !isCreatingNewSub && selectedCategoryId && (
+                            <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none pt-0.5">
+                              <input
+                                type="checkbox"
+                                checked={saveAsAlias}
+                                onChange={(e) => setSaveAsAlias(e.target.checked)}
+                                className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                              />
+                              <span>
+                                Simpan judul akta ini sebagai alias otomatis untuk{' '}
+                                <strong className="text-slate-800 dark:text-slate-200">{jenisAkta}</strong>
+                              </span>
+                            </label>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {/* Section 4: Parties (PartyBuilder) */}
+            <div className="p-4 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/80 dark:border-slate-800 space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-purple-600" />
+                Para Pihak / Penghadap <span className="text-rose-500">*</span>
+              </h3>
+              <PartyBuilder
+                parties={parties}
+                onChange={handlePartiesChange}
+                compiledText={paraPihak}
+                onCompiledTextChange={setParaPihak}
+              />
+            </div>
+
+            {/* Section 5: Mandatory Anomaly Justification */}
+            <div>
+              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
+                Alasan Penomoran Khusus / Sisipan (Wajib bagi Notaris) <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Contoh: Akta sisipan pengganti perbaikan yuridis berdasarkan persetujuan para pihak dan penetapan kantor notaris."
+                value={alasanKhusus}
+                onChange={e => setalasanKhusus(e.target.value)}
+                required
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Penjelasan ini disimpan ke audit trail dan metadata akta khusus.
+              </p>
+            </div>
+
+            {/* Submit Actions */}
+            <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-100 dark:border-slate-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleResetForm}
+                disabled={isSubmitting}
+              >
+                Reset Formulir
+              </Button>
+              <Button
+                type="submit"
+                variant="gradient"
+                isLoading={isSubmitting}
+                disabled={isSubmitting}
+                icon={<CheckCircle2 className="w-4 h-4" />}
+              >
+                {isSubmitting ? 'Menyimpan Akta Khusus...' : 'Simpan Akta Khusus'}
+              </Button>
+            </div>
+          </form>
         </div>
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* Section 1: Non-Integer Numbers & Nama Akta (3 Kolom 1 Baris) */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 p-4 rounded-xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/60 dark:border-purple-900/40 items-start">
-           
-            {/* Kolom 1: Nomor Repertorium */}
-            <div className="md:col-span-3">
-              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                Nomor Repertorium <span className="text-rose-500">*</span>
-              </label>
-              <Input
-                type="text"
-                placeholder="Contoh: 1234a"
-                value={nomorRepertorium}
-                onChange={e => setNomorRepertorium(e.target.value)}
-                required
-                className="font-mono text-sm py-2.5 bg-white dark:bg-slate-900"
-              />
-              <p className="text-[11px] text-slate-500 mt-1">
-                Bisa memuat huruf akhiran, tanda strip, atau istilah latin (misal: <code>1234a</code>).
-              </p>
-            </div>
-
-            {/* Kolom 2: Nomor Akta Bulanan */}
-            <div className="md:col-span-3">
-              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                Nomor Akta Bulanan <span className="text-rose-500">*</span>
-              </label>
-              <Input
-                type="text"
-                placeholder="Contoh: 102a"
-                value={nomorAkta}
-                onChange={e => setNomorAkta(e.target.value)}
-                required
-                className="font-mono text-sm py-2.5 bg-white dark:bg-slate-900"
-              />
-              <p className="text-[11px] text-slate-500 mt-1">
-                Nomor akta dalam bulan bersangkutan (contoh: <code>102a</code>).
-              </p>
-            </div>
-
-            {/* Kolom 3: Nama / Judul Akta & Auto Badge */}
-            <div className="md:col-span-6">
-              <Input
-                label="Nama / Judul Akta"
-                placeholder="Contoh: Pelepasan Hak"
-                value={namaAkta}
-                onChange={(e) => handleNamaAktaChange(e.target.value)}
-                helperText="Kategori otomatis terklasifikasi dari judul akta tanpa perlu input manual"
-                className="font-mono text-sm py-2.5 bg-white dark:bg-slate-900"
-                required
-              />
-              {/* Subtle Auto-Categorization Badge */}
-              {namaAkta.trim() && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  <Tag className="w-3 h-3 text-sky-500" />
-                  <span>Kategori Otomatis:</span>
-                  <span className="font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
-                    {jenisAkta}
-                  </span>
-                  <span className="text-[10px] text-slate-400">(Bentuk Dokumen: Minuta)</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Section 2: Date & Time */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <DateMaskInput
-              label="Tanggal Akta"
-              value={tanggal}
-              onChange={setTanggal}
-              required
-            />
-            <TimePicker24
-              label="Jam Akta (24 Jam WIB)"
-              value={jam}
-              onChange={setJam}
-              required
-            />
-          </div>
-
-          {/* Section 4: Parties (PartyBuilder) */}
-          <div className="p-4 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/80 dark:border-slate-800 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-purple-600" />
-              Para Pihak / Penghadap <span className="text-rose-500">*</span>
-            </h3>
-            <PartyBuilder
-              parties={parties}
-              onChange={handlePartiesChange}
-              compiledText={paraPihak}
-              onCompiledTextChange={setParaPihak}
-            />
-          </div>
-
-          {/* Section 5: Mandatory Anomaly Justification */}
-          <div>
-            <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-              Alasan Penomoran Khusus / Sisipan (Wajib bagi Notaris) <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              rows={2}
-              placeholder="Contoh: Akta sisipan pengganti perbaikan yuridis berdasarkan persetujuan para pihak dan penetapan kantor notaris."
-              value={alasanKhusus}
-              onChange={e => setalasanKhusus(e.target.value)}
-              required
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
-            />
-            <p className="text-[11px] text-slate-500 mt-1">
-              Penjelasan ini disimpan ke audit trail dan metadata akta khusus.
-            </p>
-          </div>
-
-          {/* Submit Actions */}
-          <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-100 dark:border-slate-800">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleResetForm}
-              disabled={isSubmitting}
-            >
-              Reset Formulir
-            </Button>
-            <Button
-              type="submit"
-              variant="gradient"
-              disabled={isSubmitting}
-              icon={<CheckCircle2 className="w-4 h-4" />}
-            >
-              {isSubmitting ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Menyimpan ke Tabel Terpisah...</span>
-                </>
-              ) : (
-                <>
-                  <span>Simpan Akta Khusus</span>
-                </>
-              )}
-            </Button>
-          </div>
-        </form>
-      </div>
+      )}
 
       {/* List of Recorded Anomaly Deeds */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Scale className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200 font-display">
-              Daftar Akta Khusus Terdaftar ({anomalyDeeds.length})
-            </h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-              <input
-                type="text"
-                placeholder="Cari akta khusus..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-1 focus:ring-purple-500 w-48"
-              />
+      {activeTab === 'list' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Scale className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+              <h2 className="text-lg font-medium text-slate-800 dark:text-slate-200">
+                Daftar Akta Khusus ({anomalyDeeds.length})
+              </h2>
             </div>
-            <button
-              onClick={loadAnomalyDeeds}
-              className="p-1.5 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
-              title="Muat Ulang"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
-            </button>
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Cari akta khusus..."
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-1 focus:ring-purple-500 w-48"
+                />
+              </div>
+              <button
+                onClick={loadAnomalyDeeds}
+                className="p-1.5 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                title="Muat Ulang"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
           </div>
+
+          {anomalyDeeds.length === 0 ? (
+            <div className="p-8 text-center text-slate-500 dark:text-slate-400 text-xs">
+              {isLoadingList ? 'Memuat data akta khusus...' : 'Belum ada akta khusus yang tercatat.'}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-center">
+                <thead className="bg-slate-50 dark:bg-slate-950/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200/80 dark:border-slate-800">
+                  <tr>
+                    <th className="px-4 py-3">No. Repertorium</th>
+                    <th className="px-4 py-3">No. Akta</th>
+                    <th className="px-4 py-3">Tanggal / Waktu</th>
+                    <th className="px-4 py-3">Nama Akta</th>
+                    <th className="px-4 py-3">Para Pihak</th>
+                    <th className="px-4 py-3">Alasan Khusus</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {anomalyDeeds.map(d => (
+                    <tr key={d.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="px-4 py-3 font-mono font-bold text-purple-700 dark:text-purple-300">
+                        {d.nomor_repertorium}
+                      </td>
+                      <td className="px-4 py-3 font-mono font-semibold text-slate-800 dark:text-slate-200">
+                        {d.nomor_akta}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                        <div>{formatDateIndo(d.tanggal_akta)}</div>
+                        <div className="text-[10px] text-slate-400">{d.jam_akta} WIB</div>
+                      </td>
+                      <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100 max-w-[240px]">
+                        <div className="flex flex-col items-center gap-1">
+                          <span className="truncate w-full" title={d.nama_akta}>
+                            {d.nama_akta}
+                          </span>
+
+                          {d.jenis_akta && (() => {
+                            const groupCode = resolveDashboardGroupFromJenisAkta(d.jenis_akta);
+                            const groupLabel =
+                              groupCode !== 'OTHER' ? DASHBOARD_GROUP_LABELS[groupCode] : null;
+                            const isLegacyGroupOnly =
+                              groupLabel && groupLabel.toLowerCase() === d.jenis_akta.toLowerCase();
+
+                            return (
+                              <div className="flex flex-col items-center gap-1">
+                                {groupLabel && !isLegacyGroupOnly && (
+                                  <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                                    {groupLabel}
+                                  </span>
+                                )}
+                                <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300">
+                                  {d.jenis_akta}
+                                </span>
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 max-w-xs text-slate-600 dark:text-slate-300 whitespace-pre-line text-[11px] leading-relaxed text-left" title={d.para_pihak}>
+                        {formatParaPihakMultilist(d.para_pihak)}
+                      </td>
+                      <td className="px-4 py-3 text-slate-500 dark:text-slate-400 italic max-w-[200px] truncate" title={d.alasan_khusus}>
+                        {d.alasan_khusus}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          onClick={() => openDeleteModal(d.id, d.nomor_repertorium, d.nomor_akta)}
+                          disabled={deletingId === d.id}
+                          className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition-colors cursor-pointer"
+                          title="Hapus Akta Khusus"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
-        {anomalyDeeds.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 dark:text-slate-400 text-xs">
-            {isLoadingList ? 'Memuat data akta khusus...' : 'Belum ada akta khusus yang tercatat.'}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 dark:bg-slate-950/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200/80 dark:border-slate-800">
-                <tr>
-                  <th className="px-4 py-3">No. Repertorium</th>
-                  <th className="px-4 py-3">No. Akta</th>
-                  <th className="px-4 py-3">Tanggal / Waktu</th>
-                  <th className="px-4 py-3">Nama Akta</th>
-                  <th className="px-4 py-3">Para Pihak</th>
-                  <th className="px-4 py-3">Alasan Khusus</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {anomalyDeeds.map(d => (
-                  <tr key={d.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="px-4 py-3 font-mono font-bold text-purple-700 dark:text-purple-300">
-                      {d.nomor_repertorium}
-                    </td>
-                    <td className="px-4 py-3 font-mono font-semibold text-slate-800 dark:text-slate-200">
-                      {d.nomor_akta}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                      <div>{formatDateIndo(d.tanggal_akta)}</div>
-                      <div className="text-[10px] text-slate-400">{d.jam_akta} WIB</div>
-                    </td>
-                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100 max-w-[200px] truncate" title={d.nama_akta}>
-                      {d.nama_akta}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400 max-w-[240px] truncate" title={d.para_pihak}>
-                      {d.para_pihak}
-                    </td>
-                    <td className="px-4 py-3 text-slate-500 dark:text-slate-400 italic max-w-[200px] truncate" title={d.alasan_khusus}>
-                      {d.alasan_khusus}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={() => openDeleteModal(d.id, d.nomor_repertorium, d.nomor_akta)}
-                        disabled={deletingId === d.id}
-                        className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition-colors cursor-pointer"
-                        title="Hapus Akta Khusus"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Modal Status (Sukses / Error) */}
       <Modal

@@ -40,6 +40,12 @@ import {
 } from 'lucide-react';
 import { Modal } from '../../components/ui/Modal';
 
+import {
+  DASHBOARD_GROUP_LABELS,
+  ensureDictionarySynced,
+  getActiveDictionarySync,
+} from '../../services/dictionaryService';
+
 type PendingAction = 'reset' | 'baseline' | 'mock';
 
 export const MigrasiDataPage: React.FC = () => {
@@ -65,6 +71,34 @@ export const MigrasiDataPage: React.FC = () => {
     status: 'running' | 'success' | 'error' | 'cancelled';
     detail: string;
   } | null>(null);
+
+  useEffect(() => {
+    ensureDictionarySynced();
+  }, []);
+
+  // Handler untuk mengubah sub-kategori baris tertentu di tabel pratinjau
+  const handleRowCategoryChange = (rowNo: number, newCategoryName: string) => {
+    if (!parseResult) return;
+
+    const dict = getActiveDictionarySync();
+    const matchedCat = dict.find((c) => c.name === newCategoryName);
+
+    const updatedRows = parseResult.rows.map((row) => {
+      if (row.rowNo !== rowNo) return row;
+      return {
+        ...row,
+        jenis_akta: newCategoryName,
+        classificationStatus: 'AUTO' as const,
+        dashboardGroup: matchedCat ? matchedCat.dashboardGroup : ('OTHER' as const),
+        matchedCategoryId: matchedCat?.id ?? null,
+      };
+    });
+
+    setParseResult({
+      ...parseResult,
+      rows: updatedRows,
+    });
+  };
 
   const [pendingAction, setPendingAction] =
     useState<PendingAction | null>(null);
@@ -583,6 +617,7 @@ export const MigrasiDataPage: React.FC = () => {
           tanggal_akta: String(deed.tanggal_akta).slice(0, 10),
           jam_akta: String(deed.jam_akta ?? '10:00').slice(0, 5),
           nama_akta: String(deed.nama_akta ?? 'Mock Data Uji'),
+          jenis_akta: String(deed.jenis_akta ?? 'Lainnya / Umum'),
           para_pihak: String(deed.para_pihak ?? ''),
           sifat_akta: String(deed.sifat_akta ?? 'Pengujian'),
           status: deed.status === 'BATAL' ? 'BATAL' : 'AKTIF',
@@ -1111,6 +1146,7 @@ export const MigrasiDataPage: React.FC = () => {
                     <th className="p-2.5 w-28">Tanggal Akta</th>
                     <th className="p-2.5 w-20">Waktu</th>
                     <th className="p-2.5 min-w-44">Nama Akta</th>
+                    <th className="p-2.5 min-w-52">Kategori Otomatis</th>
                     <th className="p-2.5 min-w-48">Para Pihak</th>
                     <th className="p-2.5 w-20">Status</th>
                     <th className="p-2.5 min-w-48">Validasi</th>
@@ -1142,6 +1178,43 @@ export const MigrasiDataPage: React.FC = () => {
                         </td>
                         <td className="p-2.5 font-sans font-medium text-slate-900 dark:text-slate-100 min-w-44 max-w-xs text-center">
                           {r.nama_akta}
+                        </td>
+                        <td className="p-2.5 font-sans text-center min-w-52 max-w-xs">
+                          {r.classificationStatus === 'AUTO' ? (
+                            <div className="flex flex-col items-center gap-0.5">
+                              <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
+                                {r.jenis_akta}
+                              </span>
+                              {r.dashboardGroup && r.dashboardGroup !== 'OTHER' && (
+                                <span className="text-[10px] text-slate-400">
+                                  {DASHBOARD_GROUP_LABELS[r.dashboardGroup]}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="space-y-1">
+                              <select
+                                value={r.jenis_akta}
+                                onChange={(e) => handleRowCategoryChange(r.rowNo, e.target.value)}
+                                className={`w-full px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer focus:outline-none ${r.classificationStatus === 'REVIEW'
+                                    ? 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+                                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                                  }`}
+                              >
+                                <option value="Lainnya / Umum">Lainnya / Umum (Manual)</option>
+                                {getActiveDictionarySync()
+                                  .filter((c) => c.isActive)
+                                  .map((cat) => (
+                                    <option key={cat.id} value={cat.name}>
+                                      {cat.name}
+                                    </option>
+                                  ))}
+                              </select>
+                              <p className="text-[10px] text-amber-600 dark:text-amber-400 text-center">
+                                {r.classificationStatus === 'REVIEW' ? 'Perlu tinjauan' : 'Tidak dikenali'}
+                              </p>
+                            </div>
+                          )}
                         </td>
                         <td className="p-2.5 font-sans text-slate-700 dark:text-slate-200 min-w-56 max-w-md whitespace-pre-line text-xs font-normal leading-relaxed">
                           {r.para_pihak}

@@ -8,7 +8,16 @@ import { useAuth } from '../../context/AuthContext';
 import { fetchPaginatedDeeds, cancelAkta, correctAkta, deleteAkta } from '../../services/aktaService';
 import { Akta, BentukDokumen } from '../../types';
 import { formatDateIndo } from '../../utils/dateFormatter';
-import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
+import {
+  DASHBOARD_GROUP_LABELS,
+  ensureDictionarySynced,
+  getActiveDictionarySync,
+  getSubCategoryNamesByGroup,
+  saveCustomDictionaryRule,
+  resolveDashboardGroupFromJenisAkta,
+} from '../../services/dictionaryService';
+import { DashboardGroup } from '../../types/deedCat';
+import { classifyNotaryDeed, ClassificationResult } from '../../utils/classifier';
 import { ShowNotification } from '../../components/ui/Notification';
 import {
   Search,
@@ -24,11 +33,13 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Loader2
+  Loader2,
+  Tag
 } from 'lucide-react';
 import { formatParaPihakMultilist } from '../../utils/spellNumber';
 import { DateRangeFilterInput } from '../../components/ui/DateRangeFilter';
 import { extractFinanceFromParaPihak } from '../../utils/excelParser';
+import { formatDeedTitleCase } from '../../utils/textFormatter';
 
 export const RepertoriumPage: React.FC = () => {
   const { activeRole, currentUser } = useAuth();
@@ -74,6 +85,14 @@ export const RepertoriumPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+  const [dictionary, setDictionary] = useState(() => getActiveDictionarySync());
+
+  useEffect(() => {
+    ensureDictionarySynced().then((merged) => {
+      setDictionary(merged);
+    });
+  }, []);
+
   // Modals - Cancel
   const [selectedAktaForCancel, setSelectedAktaForCancel] = useState<Akta | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -88,6 +107,16 @@ export const RepertoriumPage: React.FC = () => {
   const [editBentukDokumen, setEditBentukDokumen] = useState<BentukDokumen>('Minuta');
   const [isEditing, setIsEditing] = useState(false);
 
+  // State klasifikasi otomatis & override kategori di modal edit
+  const [editSelectedGroup, setEditSelectedGroup] = useState<DashboardGroup | 'OTHER'>('OTHER');
+  const [editSelectedCategoryId, setEditSelectedCategoryId] = useState<string | null>(null);
+  const [editClassification, setEditClassification] = useState<ClassificationResult | null>(null);
+  const [isEditManualOverride, setIsEditManualOverride] = useState<boolean>(false);
+  const [isEditCreatingNewSub, setIsEditCreatingNewSub] = useState<boolean>(false);
+  const [editNewSubCategoryName, setEditNewSubCategoryName] = useState<string>('');
+  const [editSaveAsAlias, setEditSaveAsAlias] = useState<boolean>(false);
+  const [isInitialEditLoad, setIsInitialEditLoad] = useState<boolean>(false);
+
   // Modals - Delete
   const [selectedAktaForDelete, setSelectedAktaForDelete] = useState<Akta | null>(null);
   const [deleteReason, setDeleteReason] = useState('');
@@ -98,12 +127,19 @@ export const RepertoriumPage: React.FC = () => {
   const loadDeeds = async () => {
     setIsLoading(true);
     try {
+
+      const isGroupFilter = categoryFilter.startsWith('GROUP:');
+      const targetGroup = isGroupFilter
+        ? (categoryFilter.replace('GROUP:', '') as DashboardGroup)
+        : null;
+
       const result = await fetchPaginatedDeeds({
         page,
         pageSize,
         searchQuery: debouncedSearch,
         status: statusFilter,
-        jenisAkta: categoryFilter,
+        jenisAkta: !isGroupFilter ? categoryFilter : undefined,
+        jenisAktaList: targetGroup ? getSubCategoryNamesByGroup(targetGroup) : undefined,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
         userRole: activeRole
@@ -158,7 +194,66 @@ export const RepertoriumPage: React.FC = () => {
     setEditParaPihak(akta.para_pihak);
     setEditSifatAkta(akta.sifat_akta || akta.nama_akta);
     setEditBentukDokumen(akta.bentuk_dokumen);
+    // Sinkronkan group & categoryId awal berdasarkan jenis_akta yang tersimpan
+    const activeDict = getActiveDictionarySync();
+    const existingCat = activeDict.find(
+      (c) => c.name.toLowerCase() === akta.jenis_akta.toLowerCase()
+    );
+    const groupCode = resolveDashboardGroupFromJenisAkta(akta.jenis_akta);
+
+    setEditSelectedGroup(existingCat ? existingCat.dashboardGroup : groupCode);
+    setEditSelectedCategoryId(existingCat ? existingCat.id : null);
+    setEditClassification(null);
+    setIsEditManualOverride(false);
+    setIsEditCreatingNewSub(false);
+    setEditNewSubCategoryName('');
+    setEditSaveAsAlias(false);
+    setIsInitialEditLoad(true);
   };
+
+  // Klasifikasi otomatis saat editNamaAkta berubah (debounce 250ms)
+  useEffect(() => {
+    if (!selectedAktaForEdit) return;
+
+    // Lewati eksekusi pertama saat modal baru dibuka agar kategori lama tidak tertimpa
+    if (isInitialEditLoad) {
+      setIsInitialEditLoad(false);
+      return;
+    }
+
+    const trimmed = editNamaAkta.trim();
+    if (!trimmed) {
+      setEditClassification(null);
+      setEditSelectedGroup('OTHER');
+      setEditSelectedCategoryId(null);
+      setEditJenisAkta('Lainnya / Umum');
+      setIsEditManualOverride(false);
+      setIsEditCreatingNewSub(false);
+      setEditNewSubCategoryName('');
+      setEditSaveAsAlias(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      const result = classifyNotaryDeed(trimmed, getActiveDictionarySync());
+      setEditClassification(result);
+      setIsEditManualOverride(false);
+      setIsEditCreatingNewSub(false);
+      setEditSaveAsAlias(false);
+
+      if (result.category) {
+        setEditSelectedGroup(result.category.dashboardGroup);
+        setEditSelectedCategoryId(result.category.id);
+        setEditJenisAkta(result.category.name);
+      } else {
+        setEditSelectedGroup('OTHER');
+        setEditSelectedCategoryId(null);
+        setEditJenisAkta('Lainnya / Umum');
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [editNamaAkta]);
 
   const openDeleteModal = (akta: Akta) => {
     setSelectedAktaForDelete(akta);
@@ -199,9 +294,23 @@ export const RepertoriumPage: React.FC = () => {
     if (!selectedAktaForEdit) return;
 
     // Validasi input awal
-    if (!editNamaAkta.trim()) {
+    const sanitizedNamaAkta = formatDeedTitleCase(editNamaAkta);
+    if (!sanitizedNamaAkta) {
       ShowNotification.error('Nama / Judul Akta tidak boleh kosong.');
       return;
+    }
+
+    if (isEditCreatingNewSub && !editNewSubCategoryName.trim()) {
+      ShowNotification.error('Nama sub-kategori baru wajib diisi.');
+      return;
+    }
+
+    let resolvedJenisAkta = editJenisAkta;
+    let resolvedGroup = editSelectedGroup;
+    let resolvedTargetId = editSelectedCategoryId;
+
+    if (isEditCreatingNewSub && editNewSubCategoryName.trim()) {
+      resolvedJenisAkta = editNewSubCategoryName.trim();
     }
 
     setIsEditing(true);
@@ -210,7 +319,7 @@ export const RepertoriumPage: React.FC = () => {
       selectedAktaForEdit.id,
       {
         nama_akta: editNamaAkta.trim(),
-        jenis_akta: editJenisAkta,
+        jenis_akta: resolvedJenisAkta,
         para_pihak: editParaPihak.trim(),
         sifat_akta: editSifatAkta.trim() || editNamaAkta.trim(),
         bentuk_dokumen: editBentukDokumen,
@@ -221,6 +330,22 @@ export const RepertoriumPage: React.FC = () => {
     setIsEditing(false);
 
     if (res.success) {
+      if (resolvedGroup !== 'OTHER' && (isEditCreatingNewSub || editSaveAsAlias)) {
+        const dictRes = await saveCustomDictionaryRule({
+          tipe_aturan: isEditCreatingNewSub ? 'SUB_KATEGORI_BARU' : 'ALIAS',
+          dashboard_group: resolvedGroup,
+          target_category_id: isEditCreatingNewSub ? null : resolvedTargetId,
+          nama_sub_kategori: resolvedJenisAkta,
+          frasa_kunci: [editNamaAkta.trim()],
+          actor_name: currentUser.name,
+        });
+        if (!dictRes.success) {
+          ShowNotification.error(`Perubahan akta tersimpan, namun gagal update kamus: ${dictRes.error}`);
+        } else {
+          setDictionary(getActiveDictionarySync());
+        }
+      }
+
       const deedName = editNamaAkta.trim();
       const repNum = selectedAktaForEdit.nomor_repertorium;
       const aktaNum = selectedAktaForEdit.nomor_akta;
@@ -339,7 +464,7 @@ export const RepertoriumPage: React.FC = () => {
                 setPage(1);
               }}
               options={[
-                { value: 'ALL', label: 'Semua Status (Aktif & Batal)' },
+                { value: 'ALL', label: 'Semua Status (Aktif dan Batal)' },
                 { value: 'AKTIF', label: 'Hanya Akta Aktif' },
                 { value: 'BATAL', label: 'Hanya Akta Batal' }
               ]}
@@ -356,7 +481,19 @@ export const RepertoriumPage: React.FC = () => {
               }}
               options={[
                 { value: 'ALL', label: 'Semua Kategori Akta' },
-                ...DEFAULT_DEED_CATEGORIES.map(c => ({ value: c.name, label: c.name }))
+                ...(Object.entries(DASHBOARD_GROUP_LABELS) as [DashboardGroup, string][]).map(
+                  ([code, label]) => ({
+                    value: `GROUP:${code}`,
+                    label: `[Grup] ${label}`,
+                  })
+                ),
+                ...dictionary
+                  .filter((c) => c.isActive)
+                  .map((c) => ({
+                    value: c.name,
+                    label: c.name,
+                  })),
+                { value: 'Lainnya / Umum', label: 'Lainnya / Umum' },
               ]}
             />
           </div>
@@ -412,7 +549,7 @@ export const RepertoriumPage: React.FC = () => {
                 <th className="py-3 px-4 w-36 text-center">Tanggal dan Waktu</th>
                 <th className="py-3 px-4 text-center">Judul Akta</th>
                 <th className="py-3 px-4 min-w-[200px]">Para Pihak</th>
-                <th className="py-3 px-4 w-24 text-center">Bentuk</th>
+                {/* <th className="py-3 px-4 w-24 text-center">Bentuk</th> */}
                 <th className="py-3 px-4 w-24 text-center">Status</th>
                 <th className="py-3 px-4 w-32 text-center">Aksi</th>
               </tr>
@@ -480,16 +617,26 @@ export const RepertoriumPage: React.FC = () => {
                           })()}
 
                           {/* Baris 3: Jenis Akta */}
-                          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                            {akta.jenis_akta}
-                          </span>
+                          {(() => {
+                            const groupCode = resolveDashboardGroupFromJenisAkta(akta.jenis_akta);
+                            const groupLabel =
+                              groupCode !== 'OTHER' ? DASHBOARD_GROUP_LABELS[groupCode] : null;
+                            const isLegacyGroupOnly =
+                              groupLabel && groupLabel.toLowerCase() === akta.jenis_akta.toLowerCase();
 
-                          {/* Baris 4: Sifat Akta (Jika ada dan berbeda dari nama akta) */}
-                          {akta.sifat_akta && akta.sifat_akta !== akta.nama_akta && (
-                            <span className="text-[11px] italic text-slate-400">
-                              {akta.sifat_akta}
-                            </span>
-                          )}
+                            return (
+                              <div className="flex flex-col items-center justify-center gap-1 mt-0.5">
+                                {groupLabel && !isLegacyGroupOnly && (
+                                  <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                                    {groupLabel}
+                                  </span>
+                                )}
+                                <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300">
+                                  {akta.jenis_akta}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </td>
 
@@ -501,11 +648,11 @@ export const RepertoriumPage: React.FC = () => {
                       </td>
 
                       {/* Kolom 5: Bentuk */}
-                      <td className="py-3.5 px-4 text-center">
+                      {/* <td className="py-3.5 px-4 text-center">
                         <span className="inline-block px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">
                           {akta.bentuk_dokumen}
                         </span>
-                      </td>
+                      </td> */}
 
                       {/* Kolom 6: Status */}
                       <td className="py-3.5 px-4 text-center">
@@ -605,434 +752,593 @@ export const RepertoriumPage: React.FC = () => {
               )}
             </span>
 
-          <div className="flex items-center gap-1.5 pl-2 sm:border-l sm:border-slate-200 dark:sm:border-slate-800">
-            <span className="text-slate-500">Per halaman:</span>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-              className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 font-medium focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
-            >
-              <option value={10}>10</option>
-              <option value={20}>20</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-            </select>
+            <div className="flex items-center gap-1.5 pl-2 sm:border-l sm:border-slate-200 dark:sm:border-slate-800">
+              <span className="text-slate-500">Per halaman:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 font-medium focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </div>
           </div>
-        </div>
 
-        {/* Right: Page Navigation Buttons */}
-        {totalPages > 1 && (
-          <div className="flex items-center gap-1">
-            {/* First Page */}
-            <button
-              onClick={() => setPage(1)}
-              disabled={page === 1 || isLoading}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-              title="Halaman Pertama"
-            >
-              <ChevronsLeft className="w-4 h-4" />
-            </button>
+          {/* Right: Page Navigation Buttons */}
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1">
+              {/* First Page */}
+              <button
+                onClick={() => setPage(1)}
+                disabled={page === 1 || isLoading}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Halaman Pertama"
+              >
+                <ChevronsLeft className="w-4 h-4" />
+              </button>
 
-            {/* Prev Page */}
-            <button
-              onClick={() => setPage(p => Math.max(1, p - 1))}
-              disabled={page === 1 || isLoading}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-              title="Halaman Sebelumnya"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
+              {/* Prev Page */}
+              <button
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                disabled={page === 1 || isLoading}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Halaman Sebelumnya"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
 
-            {/* Page Numbers */}
-            <div className="flex items-center gap-1 mx-1">
-              {getPageNumbers().map((pNum, idx) => {
-                if (pNum === '...') {
+              {/* Page Numbers */}
+              <div className="flex items-center gap-1 mx-1">
+                {getPageNumbers().map((pNum, idx) => {
+                  if (pNum === '...') {
+                    return (
+                      <span key={`dots-${idx}`} className="px-1.5 text-slate-400 dark:text-slate-500 font-mono">
+                        ...
+                      </span>
+                    );
+                  }
+                  const isCurrent = pNum === page;
                   return (
-                    <span key={`dots-${idx}`} className="px-1.5 text-slate-400 dark:text-slate-500 font-mono">
-                      ...
-                    </span>
+                    <button
+                      key={`page-${pNum}`}
+                      onClick={() => setPage(Number(pNum))}
+                      disabled={isLoading}
+                      className={`min-w-7 h-7 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${isCurrent
+                        ? 'bg-sky-600 text-white shadow-xs'
+                        : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                    >
+                      {pNum}
+                    </button>
                   );
-                }
-                const isCurrent = pNum === page;
-                return (
-                  <button
-                    key={`page-${pNum}`}
-                    onClick={() => setPage(Number(pNum))}
-                    disabled={isLoading}
-                    className={`min-w-7 h-7 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${isCurrent
-                      ? 'bg-sky-600 text-white shadow-xs'
-                      : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                  >
-                    {pNum}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Next Page */}
-            <button
-              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages || isLoading}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-              title="Halaman Selanjutnya"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-
-            {/* Last Page */}
-            <button
-              onClick={() => setPage(totalPages)}
-              disabled={page === totalPages || isLoading}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-              title="Halaman Terakhir"
-            >
-              <ChevronsRight className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-
-      {/* Modal Pembatalan Akta (FR-10, Notaris / Admin) */ }
-  {
-    selectedAktaForCancel && (
-      <Modal
-        isOpen={Boolean(selectedAktaForCancel)}
-        onClose={() => {
-          setSelectedAktaForCancel(null);
-          setCancelReason('');
-        }}
-        title="Pembatalan Akta"
-        description={`Anda akan menandai status Akta No. ${selectedAktaForCancel.nomor_akta} / R-${selectedAktaForCancel.nomor_repertorium} sebagai BATAL.`}
-        maxWidth="md"
-      >
-        <div className="space-y-4">
-          <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-950 dark:text-amber-200">
-            <p className="font-bold mb-1">Ketentuan Hukum & Aturan Bisnis BR-11:</p>
-            <p className="leading-relaxed">
-              Nomor Akta dan Nomor Repertorium tetap melekat pada e-ledger agar urutan tidak terputus (gapless).
-              Alasan pembatalan wajib dicatat pada log audit imutabel.
-            </p>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Alasan Pembatalan <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              rows={3}
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="Contoh: Para penghadap membatalkan kesepakatan sebelum pembacaan minuta akta selesai..."
-              className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:ring-3 focus:ring-rose-500/20 focus:border-rose-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
-              required
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setSelectedAktaForCancel(null);
-                setCancelReason('');
-              }}
-            >
-              Batal
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              onClick={handleExecuteCancel}
-              isLoading={isCancelling}
-            >
-              Batalkan Akta
-            </Button>
-          </div>
-        </div>
-      </Modal>
-    )
-  }
-
-  {/* Modal Edit / Koreksi Data Akta */ }
-  {
-    selectedAktaForEdit && (
-      <Modal
-        isOpen={Boolean(selectedAktaForEdit)}
-        onClose={() => {
-          setSelectedAktaForEdit(null);
-        }}
-        title={`Edit & Koreksi Data Akta: No. ${selectedAktaForEdit.nomor_akta} / R-${selectedAktaForEdit.nomor_repertorium}`}
-        description="Sesuai BR-15: Nomor Akta, Nomor Repertorium, Tanggal, dan Jam Akta merupakan kunci register yang terkunci."
-        maxWidth="lg"
-      >
-        <div className="space-y-4">
-          <div className="p-3 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 text-xs grid grid-cols-2 gap-2">
-            <div>
-              <span className="text-slate-500">Nomor Repertorium:</span>
-              <p className="font-mono font-bold text-emerald-600">R-{selectedAktaForEdit.nomor_repertorium}</p>
-            </div>
-            <div>
-              <span className="text-slate-500">Waktu Akta (Terkunci):</span>
-              <p className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                {formatDateIndo(selectedAktaForEdit.tanggal_akta)}, {selectedAktaForEdit.jam_akta} WIB
-              </p>
-            </div>
-          </div>
-
-          <Input
-            label="Nama / Judul Akta"
-            value={editNamaAkta}
-            onChange={(e) => setEditNamaAkta(e.target.value)}
-            placeholder="Contoh: Perjanjian Sewa Menyewa, Kuasa Menjual..."
-            required
-          />
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <Select
-              label="Kategori / Jenis Akta"
-              value={editJenisAkta}
-              onChange={(e) => setEditJenisAkta(e.target.value)}
-              options={DEFAULT_DEED_CATEGORIES.map(c => ({ value: c.name, label: c.name }))}
-            />
-            <Select
-              label="Bentuk Dokumen"
-              value={editBentukDokumen}
-              onChange={(e) => setEditBentukDokumen(e.target.value as BentukDokumen)}
-              options={[
-                { value: 'Minuta', label: 'Minuta' },
-                { value: 'Grosse', label: 'Grosse' },
-                { value: 'Salinan', label: 'Salinan' }
-              ]}
-            />
-            <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-slate-600">Status Akta</label>
-              <div>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${selectedAktaForEdit?.status === 'BATAL'
-                    ? 'bg-rose-100 text-rose-800'
-                    : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                >
-                  {selectedAktaForEdit?.status || 'AKTIF'}
-                </span>
+                })}
               </div>
-            </div>
-          </div>
 
-          <Input
-            label="Sifat / Ringkasan Akta"
-            value={editSifatAkta}
-            onChange={(e) => setEditSifatAkta(e.target.value)}
-            placeholder="Sifat atau ringkasan isi akta"
-          />
+              {/* Next Page */}
+              <button
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                disabled={page === totalPages || isLoading}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Halaman Selanjutnya"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Para Pihak (Dapat Berupa Multi-baris / Q.Q.)
-            </label>
-            <textarea
-              rows={3}
-              value={editParaPihak}
-              onChange={(e) => setEditParaPihak(e.target.value)}
-              placeholder="Contoh: 1. Tuan Budi Santoso (Pihak Pertama)&#10;2. Nyonya Siti Aminah (Pihak Kedua)"
-              className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:ring-3 focus:ring-sky-500/20 focus:border-sky-500 focus:outline-none font-mono disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setSelectedAktaForEdit(null);
-              }}
-            >
-              Batal
-            </Button>
-            <Button
-              size="sm"
-              variant="gradient"
-              onClick={handleExecuteEdit}
-              isLoading={isEditing}
-            >
-              Simpan Perubahan
-            </Button>
-          </div>
-        </div>
-      </Modal>
-    )
-  }
-
-  {/* Modal Hapus Akta (Admin & Notaris) */ }
-  {
-    selectedAktaForDelete && (
-      <Modal
-        isOpen={Boolean(selectedAktaForDelete)}
-        onClose={() => {
-          setSelectedAktaForDelete(null);
-          setDeleteReason('');
-        }}
-        title={`Hapus Akta: No. ${selectedAktaForDelete.nomor_akta} / R-${selectedAktaForDelete.nomor_repertorium}`}
-        description="Konfirmasi penghapusan data akta dari Buku Daftar Akta (Repertorium)."
-        maxWidth="md"
-      >
-        <div className="space-y-4">
-          <div className="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl text-xs text-rose-950 dark:text-rose-200 flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p className="font-bold">Peringatan Penghapusan Akta:</p>
-              <p className="leading-relaxed text-[11px] text-rose-900/90 dark:text-rose-300/90">
-                Penghapusan akan menghapus data akta ini dari Buku Repertorium dan menyelaraskan basis data.
-                Seluruh riwayat aksi ini akan dicatat secara permanen pada <strong>Log Audit Imutabel</strong>.
-              </p>
-            </div>
-          </div>
-
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 text-xs space-y-2">
-            <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
-              <span>Identitas Akta:</span>
-              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                R-{selectedAktaForDelete.nomor_repertorium} · No. {selectedAktaForDelete.nomor_akta}
-              </span>
-            </div>
-            <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
-              <span>Nama Akta:</span>
-              <span className="font-semibold text-slate-900 dark:text-slate-100 max-w-[220px] truncate text-right">
-                {selectedAktaForDelete.nama_akta}
-              </span>
-            </div>
-            <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
-              <span>Waktu Akta:</span>
-              <span className="font-mono">
-                {formatDateIndo(selectedAktaForDelete.tanggal_akta)}, {selectedAktaForDelete.jam_akta} WIB
-              </span>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Alasan Penghapusan <span className="text-rose-500">* (Wajib)</span>
-            </label>
-            <textarea
-              rows={3}
-              value={deleteReason}
-              onChange={(e) => setDeleteReason(e.target.value)}
-              placeholder="Contoh: Kesalahan input entri oleh staf, pembatalan berkas permohonan sebelum legalisasi..."
-              maxLength={1000}
-              className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:ring-3 focus:ring-rose-500/20 focus:border-rose-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-            <p className="mt-1 text-[10px] text-slate-500 text-right">
-              {deleteReason.length}/1000 karakter
-            </p>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setSelectedAktaForDelete(null);
-                setDeleteReason('');
-              }}
-            >
-              Batal
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              onClick={handleExecuteDelete}
-              isLoading={isDeleting}
-            >
-              Hapus Akta
-            </Button>
-          </div>
-        </div>
-      </Modal>
-    )
-  }
-
-  {/* Detail Akta Modal */ }
-  {
-    detailAkta && (
-      <Modal
-        isOpen={Boolean(detailAkta)}
-        onClose={() => setDetailAkta(null)}
-        title={`Detail Akta No. ${detailAkta.nomor_akta} / R-${detailAkta.nomor_repertorium}`}
-        maxWidth="lg"
-      >
-        <div className="space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200/80 dark:border-slate-800">
-            <div>
-              <span className="text-[10px] text-slate-500 uppercase font-bold">Nomor Repertorium:</span>
-              <p className="font-mono font-extrabold text-emerald-600 text-base mt-0.5">R-{detailAkta.nomor_repertorium}</p>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 uppercase font-bold">Nomor Akta Bulanan:</span>
-              <p className="font-mono font-extrabold text-slate-900 dark:text-slate-100 text-base mt-0.5">No. {detailAkta.nomor_akta}</p>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 uppercase font-bold">Tanggal Akta:</span>
-              <p className="font-mono font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{formatDateIndo(detailAkta.tanggal_akta)}</p>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 uppercase font-bold">Jam Akta (WIB):</span>
-              <p className="font-mono font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{detailAkta.jam_akta} WIB</p>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 uppercase font-bold">Status Record:</span>
-              <p className="font-bold mt-0.5">{detailAkta.status}</p>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 uppercase font-bold">Bentuk Dokumen:</span>
-              <p className="font-semibold mt-0.5">{detailAkta.bentuk_dokumen}</p>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <span className="text-slate-500 font-semibold">Nama / Judul Akta:</span>
-            <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 font-semibold text-slate-900 dark:text-slate-100">{detailAkta.nama_akta}</p>
-          </div>
-
-          <div className="space-y-1.5">
-            <span className="text-slate-500 font-semibold">Para Pihak:</span>
-            <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-line font-mono">{detailAkta.para_pihak}</p>
-          </div>
-
-          <div>
-            <span className="text-[10px] text-slate-500 uppercase font-bold">
-              Dicatat oleh:
-            </span>
-            <div className="mt-1">
-              <span className="inline-flex rounded-full bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-600 dark:text-sky-400">
-                {detailAkta.created_by_name || 'Sistem'}
-              </span>
-            </div>
-          </div>
-
-          {detailAkta.alasan_pembatalan && (
-            <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl space-y-1 text-rose-950 dark:text-rose-200">
-              <span className="font-bold">Alasan Pembatalan:</span>
-              <p className="leading-relaxed">{detailAkta.alasan_pembatalan}</p>
-              <p className="text-[10px] text-rose-700 dark:text-rose-400 mt-1">
-                Dibatalkan oleh: {detailAkta.cancelled_by_name || 'Notaris'}
-              </p>
+              {/* Last Page */}
+              <button
+                onClick={() => setPage(totalPages)}
+                disabled={page === totalPages || isLoading}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Halaman Terakhir"
+              >
+                <ChevronsRight className="w-4 h-4" />
+              </button>
             </div>
           )}
-
-          <div className="pt-2 flex justify-end">
-            <Button size="sm" variant="outline" onClick={() => setDetailAkta(null)}>
-              Tutup
-            </Button>
-          </div>
         </div>
-      </Modal>
-    )
-  }
+      </div>
+
+      {/* Modal Pembatalan Akta (FR-10, Notaris / Admin) */}
+      {
+        selectedAktaForCancel && (
+          <Modal
+            isOpen={Boolean(selectedAktaForCancel)}
+            onClose={() => {
+              setSelectedAktaForCancel(null);
+              setCancelReason('');
+            }}
+            title="Pembatalan Akta"
+            description={`Anda akan menandai status Akta No. ${selectedAktaForCancel.nomor_akta} / R-${selectedAktaForCancel.nomor_repertorium} sebagai BATAL.`}
+            maxWidth="md"
+          >
+            <div className="space-y-4">
+              <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-950 dark:text-amber-200">
+                <p className="font-bold mb-1">Ketentuan Hukum & Aturan Bisnis BR-11:</p>
+                <p className="leading-relaxed">
+                  Nomor Akta dan Nomor Repertorium tetap melekat pada e-ledger agar urutan tidak terputus (gapless).
+                  Alasan pembatalan wajib dicatat pada log audit imutabel.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Alasan Pembatalan <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="Contoh: Para penghadap membatalkan kesepakatan sebelum pembacaan minuta akta selesai..."
+                  className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:ring-3 focus:ring-rose-500/20 focus:border-rose-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+                  required
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSelectedAktaForCancel(null);
+                    setCancelReason('');
+                  }}
+                >
+                  Batal
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={handleExecuteCancel}
+                  isLoading={isCancelling}
+                >
+                  Batalkan Akta
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        )
+      }
+
+      {/* Modal Edit / Koreksi Data Akta */}
+      {
+        selectedAktaForEdit && (
+          <Modal
+            isOpen={Boolean(selectedAktaForEdit)}
+            onClose={() => {
+              setSelectedAktaForEdit(null);
+            }}
+            title={`Edit & Koreksi Data Akta: No. ${selectedAktaForEdit.nomor_akta} / R-${selectedAktaForEdit.nomor_repertorium}`}
+            description="Sesuai BR-15: Nomor Akta, Nomor Repertorium, Tanggal, dan Jam Akta merupakan kunci register yang terkunci."
+            maxWidth="lg"
+          >
+            <div className="space-y-4">
+              <div className="p-3 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 text-xs grid grid-cols-2 gap-2">
+                <div>
+                  <span className="text-slate-500">Nomor Repertorium:</span>
+                  <p className="font-mono font-bold text-emerald-600">R-{selectedAktaForEdit.nomor_repertorium}</p>
+                </div>
+                <div>
+                  <span className="text-slate-500">Waktu Akta (Terkunci):</span>
+                  <p className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                    {formatDateIndo(selectedAktaForEdit.tanggal_akta)}, {selectedAktaForEdit.jam_akta} WIB
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <Input
+                  label="Nama / Judul Akta"
+                  value={editNamaAkta}
+                  onChange={(e) => setEditNamaAkta(e.target.value)}
+                  onBlur={() => setEditNamaAkta((prev) => formatDeedTitleCase(prev))}
+                  placeholder="Contoh: Perjanjian Sewa Menyewa, Kuasa Menjual..."
+                  helperText="Kategori otomatis terklasifikasi saat judul akta diubah"
+                  required
+                />
+
+                {/* Panel Klasifikasi Otomatis & Koreksi Manual (Identik dengan PencatatanAktaPage) */}
+                {editNamaAkta.trim() && (() => {
+                  const subCategoriesInGroup =
+                    editSelectedGroup !== 'OTHER'
+                      ? getActiveDictionarySync().filter(
+                        (cat) => cat.isActive && cat.dashboardGroup === editSelectedGroup
+                      )
+                      : [];
+
+                  const showInteractiveSelector =
+                    isEditManualOverride ||
+                    (editClassification !== null && editClassification.status !== 'AUTO');
+
+                  return (
+                    <div className="mt-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 space-y-2 text-[11px]">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-slate-600 dark:text-slate-300">
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <Tag className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                            <span className="font-medium">Kategori Akta:</span>
+                          </div>
+
+                          {!showInteractiveSelector && (
+                            <div className="flex items-center gap-1.5 flex-wrap pl-5">
+                              {editSelectedGroup !== 'OTHER' && (
+                                <>
+                                  <span className="px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+                                    {DASHBOARD_GROUP_LABELS[editSelectedGroup]}
+                                  </span>
+                                  <span className="text-slate-400">/</span>
+                                </>
+                              )}
+                              <span className="font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
+                                {editJenisAkta}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {!showInteractiveSelector && (
+                          <button
+                            type="button"
+                            onClick={() => setIsEditManualOverride(true)}
+                            className="pl-5 sm:pl-0 text-left sm:text-right text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer shrink-0"
+                          >
+                            Ubah Kategori
+                          </button>
+                        )}
+                      </div>
+
+                      {showInteractiveSelector && (
+                        <div className="space-y-2 pt-1">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {/* Dropdown 1: Kelompok Makro */}
+                            <select
+                              value={editSelectedGroup}
+                              onChange={(e) => {
+                                const nextGroup = e.target.value as DashboardGroup | 'OTHER';
+                                setEditSelectedGroup(nextGroup);
+                                setIsEditManualOverride(true);
+                                setIsEditCreatingNewSub(false);
+
+                                if (nextGroup === 'OTHER') {
+                                  setEditSelectedCategoryId(null);
+                                  setEditJenisAkta('Lainnya / Umum');
+                                } else {
+                                  const firstMatch = getActiveDictionarySync().find(
+                                    (c) => c.isActive && c.dashboardGroup === nextGroup
+                                  );
+                                  if (firstMatch) {
+                                    setEditSelectedCategoryId(firstMatch.id);
+                                    setEditJenisAkta(firstMatch.name);
+                                  }
+                                }
+                              }}
+                              className="w-full font-medium px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-[11px] focus:outline-none focus:border-sky-500"
+                            >
+                              {(Object.entries(DASHBOARD_GROUP_LABELS) as [DashboardGroup, string][]).map(
+                                ([code, label]) => (
+                                  <option key={code} value={code}>
+                                    {label}
+                                  </option>
+                                )
+                              )}
+                              <option value="OTHER">Lainnya / Umum</option>
+                            </select>
+
+                            {/* Dropdown 2: Sub-Kategori Spesifik */}
+                            {editSelectedGroup !== 'OTHER' && (
+                              <select
+                                value={isEditCreatingNewSub ? '__NEW__' : editSelectedCategoryId ?? ''}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setIsEditManualOverride(true);
+
+                                  if (val === '__NEW__') {
+                                    setIsEditCreatingNewSub(true);
+                                    setEditSelectedCategoryId(null);
+                                    setEditNewSubCategoryName(
+                                      editNamaAkta.trim().replace(/^akta\s+/i, '')
+                                    );
+                                    setEditSaveAsAlias(true);
+                                  } else {
+                                    setIsEditCreatingNewSub(false);
+                                    const chosen = subCategoriesInGroup.find((c) => c.id === val);
+                                    if (chosen) {
+                                      setEditSelectedCategoryId(chosen.id);
+                                      setEditJenisAkta(chosen.name);
+                                    }
+                                  }
+                                }}
+                                className={`w-full font-semibold px-2.5 py-1.5 rounded-lg border text-[11px] focus:outline-none ${editClassification?.status === 'REVIEW'
+                                  ? 'text-amber-900 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800'
+                                  : 'text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700'
+                                  }`}
+                              >
+                                {subCategoriesInGroup.map((cat) => (
+                                  <option key={cat.id} value={cat.id}>
+                                    {cat.name}
+                                  </option>
+                                ))}
+                                <option value="__NEW__">+ Buat Sub-Kategori Baru...</option>
+                              </select>
+                            )}
+                          </div>
+
+                          {editSelectedGroup !== 'OTHER' && isEditCreatingNewSub && (
+                            <input
+                              type="text"
+                              value={editNewSubCategoryName}
+                              onChange={(e) => setEditNewSubCategoryName(e.target.value)}
+                              placeholder="Masukkan nama sub-kategori baru..."
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] focus:outline-none"
+                            />
+                          )}
+
+                          {editSelectedGroup !== 'OTHER' &&
+                            !isEditCreatingNewSub &&
+                            editSelectedCategoryId && (
+                              <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none pt-0.5">
+                                <input
+                                  type="checkbox"
+                                  checked={editSaveAsAlias}
+                                  onChange={(e) => setEditSaveAsAlias(e.target.checked)}
+                                  className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                                />
+                                <span>
+                                  Simpan judul akta ini sebagai alias otomatis untuk{' '}
+                                  <strong className="text-slate-800 dark:text-slate-200">
+                                    {editJenisAkta}
+                                  </strong>
+                                </span>
+                              </label>
+                            )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Select
+                  label="Bentuk Dokumen"
+                  value={editBentukDokumen}
+                  onChange={(e) => setEditBentukDokumen(e.target.value as BentukDokumen)}
+                  options={[
+                    { value: 'Minuta', label: 'Minuta' },
+                    { value: 'Grosse', label: 'Grosse' },
+                    { value: 'Salinan', label: 'Salinan' }
+                  ]}
+                  className="text-xs"
+                />
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-medium text-slate-600">Status Akta</label>
+                  <div>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${selectedAktaForEdit?.status === 'BATAL'
+                        ? 'bg-rose-100 text-rose-800'
+                        : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                    >
+                      {selectedAktaForEdit?.status || 'AKTIF'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <Input
+                label="Sifat / Ringkasan Akta"
+                value={editSifatAkta}
+                onChange={(e) => setEditSifatAkta(e.target.value)}
+                placeholder="Sifat atau ringkasan isi akta"
+              />
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Para Pihak (Dapat Berupa Multi-baris / Q.Q.)
+                </label>
+                <textarea
+                  rows={3}
+                  value={editParaPihak}
+                  onChange={(e) => setEditParaPihak(e.target.value)}
+                  placeholder="Contoh: 1. Tuan Budi Santoso (Pihak Pertama)&#10;2. Nyonya Siti Aminah (Pihak Kedua)"
+                  className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:ring-3 focus:ring-sky-500/20 focus:border-sky-500 focus:outline-none font-mono disabled:opacity-60 disabled:cursor-not-allowed"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSelectedAktaForEdit(null);
+                  }}
+                >
+                  Batal
+                </Button>
+                <Button
+                  size="sm"
+                  variant="gradient"
+                  onClick={handleExecuteEdit}
+                  isLoading={isEditing}
+                >
+                  Simpan Perubahan
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        )
+      }
+
+      {/* Modal Hapus Akta (Admin & Notaris) */}
+      {
+        selectedAktaForDelete && (
+          <Modal
+            isOpen={Boolean(selectedAktaForDelete)}
+            onClose={() => {
+              setSelectedAktaForDelete(null);
+              setDeleteReason('');
+            }}
+            title={`Hapus Akta: No. ${selectedAktaForDelete.nomor_akta} / R-${selectedAktaForDelete.nomor_repertorium}`}
+            description="Konfirmasi penghapusan data akta dari Buku Daftar Akta (Repertorium)."
+            maxWidth="md"
+          >
+            <div className="space-y-4">
+              <div className="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl text-xs text-rose-950 dark:text-rose-200 flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold">Peringatan Penghapusan Akta:</p>
+                  <p className="leading-relaxed text-[11px] text-rose-900/90 dark:text-rose-300/90">
+                    Penghapusan akan menghapus data akta ini dari Buku Repertorium dan menyelaraskan basis data.
+                    Seluruh riwayat aksi ini akan dicatat secara permanen pada <strong>Log Audit Imutabel</strong>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 text-xs space-y-2">
+                <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
+                  <span>Identitas Akta:</span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    R-{selectedAktaForDelete.nomor_repertorium} · No. {selectedAktaForDelete.nomor_akta}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
+                  <span>Nama Akta:</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100 max-w-[220px] truncate text-right">
+                    {selectedAktaForDelete.nama_akta}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
+                  <span>Waktu Akta:</span>
+                  <span className="font-mono">
+                    {formatDateIndo(selectedAktaForDelete.tanggal_akta)}, {selectedAktaForDelete.jam_akta} WIB
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Alasan Penghapusan <span className="text-rose-500">* (Wajib)</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  placeholder="Contoh: Kesalahan input entri oleh staf, pembatalan berkas permohonan sebelum legalisasi..."
+                  maxLength={1000}
+                  className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:ring-3 focus:ring-rose-500/20 focus:border-rose-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+                />
+                <p className="mt-1 text-[10px] text-slate-500 text-right">
+                  {deleteReason.length}/1000 karakter
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSelectedAktaForDelete(null);
+                    setDeleteReason('');
+                  }}
+                >
+                  Batal
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={handleExecuteDelete}
+                  isLoading={isDeleting}
+                >
+                  Hapus Akta
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        )
+      }
+
+      {/* Detail Akta Modal */}
+      {
+        detailAkta && (
+          <Modal
+            isOpen={Boolean(detailAkta)}
+            onClose={() => setDetailAkta(null)}
+            title={`Detail Akta No. ${detailAkta.nomor_akta} / R-${detailAkta.nomor_repertorium}`}
+            maxWidth="lg"
+          >
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Nomor Repertorium:</span>
+                  <p className="font-mono font-extrabold text-emerald-600 text-base mt-0.5">R-{detailAkta.nomor_repertorium}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Nomor Akta Bulanan:</span>
+                  <p className="font-mono font-extrabold text-slate-900 dark:text-slate-100 text-base mt-0.5">No. {detailAkta.nomor_akta}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Tanggal Akta:</span>
+                  <p className="font-mono font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{formatDateIndo(detailAkta.tanggal_akta)}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Jam Akta (WIB):</span>
+                  <p className="font-mono font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{detailAkta.jam_akta} WIB</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Status Record:</span>
+                  <p className="font-bold mt-0.5">{detailAkta.status}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Bentuk Dokumen:</span>
+                  <p className="font-semibold mt-0.5">{detailAkta.bentuk_dokumen}</p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-slate-500 font-semibold">Nama / Judul Akta:</span>
+                <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 font-semibold text-slate-900 dark:text-slate-100">{detailAkta.nama_akta}</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-slate-500 font-semibold">Para Pihak:</span>
+                <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-line font-mono">{detailAkta.para_pihak}</p>
+              </div>
+
+              <div>
+                <span className="text-[10px] text-slate-500 uppercase font-bold">
+                  Dicatat oleh:
+                </span>
+                <div className="mt-1">
+                  <span className="inline-flex rounded-full bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-600 dark:text-sky-400">
+                    {detailAkta.created_by_name || 'Sistem'}
+                  </span>
+                </div>
+              </div>
+
+              {detailAkta.alasan_pembatalan && (
+                <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl space-y-1 text-rose-950 dark:text-rose-200">
+                  <span className="font-bold">Alasan Pembatalan:</span>
+                  <p className="leading-relaxed">{detailAkta.alasan_pembatalan}</p>
+                  <p className="text-[10px] text-rose-700 dark:text-rose-400 mt-1">
+                    Dibatalkan oleh: {detailAkta.cancelled_by_name || 'Notaris'}
+                  </p>
+                </div>
+              )}
+
+              <div className="pt-2 flex justify-end">
+                <Button size="sm" variant="outline" onClick={() => setDetailAkta(null)}>
+                  Tutup
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        )
+      }
     </div >
   );
 };
