@@ -5,8 +5,6 @@ import {
   Clock,
   FilePlus,
   Layers,
-  ShieldCheck,
-  ArrowRight,
   Lock,
   Hash,
   RefreshCw,
@@ -22,6 +20,8 @@ import {
   Eye,
   Calendar,
   Loader2,
+  ArrowUpRight,
+  PieChart,
 } from 'lucide-react';
 import { fetchLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
 import { fetchAllDeeds, fetchPaginatedDeeds } from '../../services/aktaService';
@@ -33,7 +33,13 @@ import { formatParaPihakMultilist } from '../../utils/spellNumber';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { DateRangeFilterInput } from '../../components/ui/DateRangeFilter';
-import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
+import {
+  DASHBOARD_GROUP_LABELS,
+  ensureDictionarySynced,
+  getSubCategoryNamesByGroup,
+  resolveDashboardGroupFromJenisAkta
+} from '../../services/dictionaryService';
+import { DashboardGroup } from '../../types/deedCat';
 import { Modal } from '../../components/ui/Modal';
 import { DeedTrendChart } from './DeedTrendChart';
 
@@ -90,6 +96,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       return;
     }
 
+    const isGroupFilter = categoryFilter.startsWith('GROUP:');
+    const targetGroup = isGroupFilter
+      ? (categoryFilter.replace('GROUP:', '') as DashboardGroup)
+      : null;
+
     setIsSearching(true);
 
     try {
@@ -97,7 +108,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         page: searchPage,
         pageSize: searchPageSize,
         searchQuery: debouncedSearch,
-        jenisAkta: categoryFilter,
+        jenisAktaList: targetGroup ? getSubCategoryNamesByGroup(targetGroup) : undefined,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
         userRole: activeRole
@@ -237,6 +248,66 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   }, [allDeeds]);
 
   const growthPercentage = growthStats.percentage;
+
+  // Sinkronisasi Dictionary untuk memastikan label kategori terbaru tersedia
+  const [isDictReady, setIsDictReady] = useState(false);
+  useEffect(() => {
+    ensureDictionarySynced().finally(() => setIsDictReady(true));
+  }, []);
+
+  const categoryStats = React.useMemo(() => {
+    const now = new Date();
+    const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    // Safe YYYY-MM prefix match
+    const currentMonthDeeds = allDeeds.filter((deed) =>
+      String(deed.tanggal_akta || '').startsWith(currentYearMonth)
+    );
+
+    // Fallback to all-time deeds if current month has 0 deeds
+    const targetDeeds = currentMonthDeeds.length > 0 ? currentMonthDeeds : allDeeds;
+    const isAllTimeFallback = currentMonthDeeds.length === 0 && allDeeds.length > 0;
+
+    if (targetDeeds.length === 0) {
+      return { topSubCategory: null, topCategory: null, isAllTimeFallback: false };
+    }
+
+    const groupCounts: Record<string, number> = {};
+    const subCategoryCounts: Record<string, number> = {};
+
+    targetDeeds.forEach((deed) => {
+      const subName = (deed.jenis_akta || 'Lainnya / Umum').trim();
+      const group = resolveDashboardGroupFromJenisAkta(subName) || 'OTHER';
+
+      groupCounts[group] = (groupCounts[group] || 0) + 1;
+      subCategoryCounts[subName] = (subCategoryCounts[subName] || 0) + 1;
+    });
+
+    // Sort main category groups
+    const [topCode, topGroupCount] = Object.entries(groupCounts).sort((a, b) => b[1] - a[1])[0];
+    const topGroupLabel =
+      topCode === 'OTHER'
+        ? 'Lainnya / Umum'
+        : DASHBOARD_GROUP_LABELS[topCode as DashboardGroup] ?? topCode;
+
+    // Sort sub-categories (jenis_akta)
+    const [topSubName, topSubCount] = Object.entries(subCategoryCounts).sort((a, b) => b[1] - a[1])[0];
+
+    return {
+      isAllTimeFallback,
+      topSubCategory: {
+        name: topSubName,
+        count: topSubCount,
+        percentage: Number(((topSubCount / targetDeeds.length) * 100).toFixed(1)),
+      },
+      topCategory: {
+        code: topCode,
+        groupName: topGroupLabel,
+        count: topGroupCount,
+        percentage: Number(((topGroupCount / targetDeeds.length) * 100).toFixed(1)),
+      },
+    };
+  }, [allDeeds, isDictReady]);
 
   return (
     <div className="space-y-6">
@@ -470,12 +541,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             </div>
           </div>
           <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[10px] sm:text-[11px] text-slate-500 truncate">
-            <span>{metrics && metrics.nomorRepertoriumTerakhir > 0 ? 'Indeks tunggal tanpa reset' : 'Counter bernilai 0'}</span>
+            <span>{metrics && metrics.nomorRepertoriumTerakhir > 0 ? 'No. Urut Indeks Terakhir' : 'Counter bernilai 0'}</span>
           </div>
         </div>
 
-        {/* KPI 4: Integritas Penomoran */}
-        <div className="p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between">
+        {/* KPI 5: Integritas Penomoran */}
+        {/* <div className="p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-1 text-slate-500 dark:text-slate-400">
               <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase truncate">Integritas</span>
@@ -493,7 +564,59 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[10px] sm:text-[11px] text-slate-500 truncate">
             <span>Zero-Gap Monotonik & Imutabel</span>
           </div>
+        </div> */}
+
+        {/* KPI 4: Akta & Kategori Dominan */}
+        <div className="p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-1 text-slate-500 dark:text-slate-400">
+              <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase truncate">
+                Akta Dominan
+              </span>
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                <PieChart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </div>
+            </div>
+
+            {/* Utama: Sub-Kategori Terbanyak & Persentase */}
+            <div className="mt-1.5 sm:mt-2">
+              <div
+                className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate"
+                title={categoryStats.topSubCategory?.name}
+              >
+                {isLoading ? '-' : categoryStats.topSubCategory?.name ?? 'Belum ada data'}
+              </div>
+              <div className="mt-0.5 flex items-baseline gap-1.5">
+                <span className="text-xl sm:text-2xl font-extrabold tabular-nums tracking-tight text-violet-600 dark:text-violet-400">
+                  {isLoading ? '-' : `${categoryStats.topSubCategory?.percentage ?? 0}%`}
+                </span>
+                <span className="text-[11px] sm:text-xs text-slate-400 font-medium truncate">
+                  ({categoryStats.topSubCategory?.count ?? 0} akta)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer: Ruang maksimal 2 baris */}
+          <div className="mt-2 sm:mt-2.5 pt-2 sm:pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[10px] sm:text-[11px] leading-snug text-slate-500 line-clamp-2">
+            {categoryStats.topCategory ? (
+              <span
+                title={`${categoryStats.topCategory.groupName} (${categoryStats.topCategory.percentage}%)`}
+              >
+                <span className="font-medium text-slate-600 dark:text-slate-300 truncate">
+                  {categoryStats.topCategory.groupName}
+                </span>
+                <span className="px-1.5 py-0.5 rounded-md bg-violet-50 dark:bg-violet-950/70 text-violet-700 dark:text-violet-300 font-mono tabular-nums font-semibold text-[10px] sm:text-[11px] shrink-0">
+                  {categoryStats.topCategory.percentage}%
+                </span>
+                {categoryStats.isAllTimeFallback ? ' Semua Periode' : ''}
+              </span>
+            ) : (
+              <span>Belum ada data kategori</span>
+            )}
+          </div>
         </div>
+
       </div>
 
       {/* Live Chronology Anchor Bar */}
@@ -532,8 +655,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           <div className="flex items-center justify-between gap-2 pb-1">
             <div className="flex items-center gap-2">
               <Search className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <h2 className="text-xl font-medium text-slate-900 dark:text-white flex items-center gap-2">
-                Pencarian Cepat Buku Repertorium
+              <h2 className="text-lg sm:text-xl font-medium text-slate-900 dark:text-white flex items-center gap-2">
+                Pencarian Cepat Akta Notaris
               </h2>
             </div>
 
@@ -575,10 +698,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                 }}
                 options={[
                   { value: 'ALL', label: 'Semua Kategori Akta' },
-                  ...DEFAULT_DEED_CATEGORIES.map((c) => ({
-                    value: c.name,
-                    label: c.name
-                  }))
+                  ...(Object.entries(DASHBOARD_GROUP_LABELS) as [DashboardGroup, string][]).map(
+                    ([code, label]) => ({
+                      value: `GROUP:${code}`,
+                      label,
+                    })
+                  ),
+
                 ]}
               />
             </div>
@@ -621,23 +747,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               <div className="h-full bg-sky-600 animate-pulse w-full" />
             </div>
           )}
-          <div className="p-5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-medium text-slate-900 dark:text-white flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                {hasActiveFilter ? 'Hasil Pencarian Cepat' : 'Pencatatan Akta Terkini'}
+          <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-medium text-slate-900 dark:text-white flex items-center gap-2.5 leading-snug text-balance">
+                <div className="p-1.5 sm:p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 shrink-0">
+                  <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <span className="truncate">
+                  {hasActiveFilter ? 'Hasil Pencarian Cepat' : 'Pencatatan Akta Terkini'}
+                </span>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
                 {hasActiveFilter
                   ? `Ditemukan ${searchTotalCount} akta sesuai kriteria pencarian`
                   : `Menampilkan ${recentDeeds.length} akta terakhir yang berhasil dialokasikan dalam buku repertorium`}
               </p>
             </div>
+
             <button
+              type="button"
               onClick={() => onNavigate('repertorium')}
-              className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-700 flex items-center gap-1 cursor-pointer transition-colors"
+              className="self-start sm:self-center inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-sky-200/80 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/50 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 transition-colors cursor-pointer shrink-0"
             >
-              Lihat Seluruh Daftar ({totalAllDeeds} Akta) <ArrowRight className="w-3.5 h-3.5" />
+              <span>Lihat Daftar Akta</span>
+              <span className="font-mono tabular-nums text-[11px] opacity-80">
+                ({totalAllDeeds} Akta)
+              </span>
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
             </button>
           </div>
 
@@ -713,8 +849,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                         </div>
                       </td>
 
-                      <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">
-                        {d.nama_akta}
+                      <td className="py-3 px-4  text-slate-900 dark:text-slate-100">
+                        <div className="flex flex-col font-semibold items-center justify-center gap-0.5">
+                          {d.nama_akta}
+                        </div>
+                        {/* Baris 3: Jenis Akta */}
+                        {(() => {
+                          const groupCode = resolveDashboardGroupFromJenisAkta(d.jenis_akta);
+                          const groupLabel =
+                            groupCode !== 'OTHER' ? DASHBOARD_GROUP_LABELS[groupCode] : null;
+                          const isLegacyGroupOnly =
+                            groupLabel && groupLabel.toLowerCase() === d.jenis_akta.toLowerCase();
+
+                          return (
+                            <div className="flex flex-col items-center justify-center gap-1 mt-0.5">
+                              {groupLabel && !isLegacyGroupOnly && (
+                                <span className="text-[9px] font-medium px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                                  {groupLabel}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-xs whitespace-pre-line text-left">

@@ -329,7 +329,7 @@ export const DeedTrendChart: React.FC<DeedTrendChartProps> = ({
             </div>
 
             <div>
-              <h2 className="text-xl font-medium text-slate-900 dark:text-white flex items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-medium text-slate-900 dark:text-white flex items-center gap-2">
                 Tren Pembuatan Akta
               </h2>
 

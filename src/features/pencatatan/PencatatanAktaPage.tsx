@@ -590,7 +590,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Data Waktu dan Isi Akta Notaris
               </span>
-              <span className="text-[11px] text-slate-400 font-mono">
+              <span className="hidden sm:block text-[11px] text-slate-400 font-mono">
                 Tab / Enter untuk navigasi
               </span>
             </div>

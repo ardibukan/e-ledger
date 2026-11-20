@@ -121,6 +121,10 @@ export const AnalitikPage: React.FC = () => {
     const cancelledCount = filteredDeeds.filter(d => d.status === 'BATAL').length;
     const anomalyCount = filteredDeeds.filter(d => d.is_khusus).length;
 
+    const regularActiveCount = filteredDeeds.filter(
+      d => d.status === 'AKTIF' && !d.is_khusus
+    ).length;
+
     // Form breakdown
     let minutaCount = 0;
     let salinanCount = 0;
@@ -134,20 +138,26 @@ export const AnalitikPage: React.FC = () => {
     });
 
     const activeRate = totalCount > 0 ? ((activeCount / totalCount) * 100).toFixed(1) : '100.0';
+    const regularActiveRate = totalCount > 0 ? (regularActiveCount / totalCount) * 100 : 100;
+    const anomalyRate = totalCount > 0 ? (anomalyCount / totalCount) * 100 : 0;
+    const cancelledRate = totalCount > 0 ? (cancelledCount / totalCount) * 100 : 0;
 
     return {
       totalCount,
       activeCount,
       cancelledCount,
       anomalyCount,
+      regularActiveCount,
       minutaCount,
       salinanCount,
       grosseCount,
-      activeRate
+      activeRate,
+      regularActiveRate,
+      anomalyRate,
+      cancelledRate
     };
   }, [filteredDeeds]);
 
-  // 2. Category Breakdown & Portfolio Analytics
   // 2. Category Breakdown & Portfolio Analytics
   const PALETTE_LIST = [
     { hex: '#10b981', bg: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-400' },
@@ -560,24 +570,32 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               </span>
             </div>
             <div className="mt-2 sm:mt-3 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
-              <span>{stats.activeCount} aktif</span>
-              <span aria-hidden="true">·</span>
-              <span>{stats.cancelledCount} batal</span>
-              <span aria-hidden="true">·</span>
-              <span>{stats.anomalyCount} khusus</span>
+              <div className="mt-2 sm:mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px] font-medium tabular-nums">
+                <span className="text-emerald-600 dark:text-emerald-400">{stats.activeCount} aktif</span>
+                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                <span className="text-rose-600 dark:text-rose-400">{stats.cancelledCount} batal</span>
+                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                <span className="text-amber-600 dark:text-amber-400">{stats.anomalyCount} Akta Khusus</span>
+              </div>
             </div>
           </div>
+
           {/* Status proportion bar */}
           <div className="mt-2.5 w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
             <div
               className="h-full bg-emerald-500 transition-all"
-              style={{ width: `${stats.activeRate}%` }}
-              title={`Aktif: ${stats.activeCount}`}
+              style={{ width: `${stats.regularActiveRate}%` }}
+              title={`Aktif Reguler: ${stats.regularActiveCount} (${stats.regularActiveRate.toFixed(1)}%)`}
+            />
+            <div
+              className="h-full bg-amber-500 transition-all"
+              style={{ width: `${stats.anomalyRate}%` }}
+              title={`Akta Khusus: ${stats.anomalyCount} (${stats.anomalyRate.toFixed(1)}%)`}
             />
             <div
               className="h-full bg-rose-500 transition-all"
-              style={{ width: `${100 - parseFloat(stats.activeRate)}%` }}
-              title={`Batal: ${stats.cancelledCount}`}
+              style={{ width: `${stats.cancelledRate}%` }}
+              title={`Batal: ${stats.cancelledCount} (${stats.cancelledRate.toFixed(1)}%)`}
             />
           </div>
         </div>
@@ -647,7 +665,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               </span>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                 <span className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                  {categoryAnalytics[0]?.percentage.toFixed(0) || 0}%
+                  {categoryAnalytics[0]?.percentage.toFixed(1) || 0}%
                 </span>
                 <span className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400">
                   ({categoryAnalytics[0]?.count || 0}/{stats.totalCount} akta)
@@ -726,7 +744,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
             <div>
               <div className="flex items-center gap-2 flex-wrap mb-2">
                 <Flame className="w-5 h-5 text-amber-500 flex-shrink-0 " />
-                <h3 className="text-xl font-medium text-slate-900 dark:text-slate-100 break-words">
+                <h3 className="text-xl font-medium text-slate-900 dark:text-slate-100 break-words text-balance">
                   Matriks Intensitas Penandatanganan Minuta
                 </h3>
               </div>
@@ -749,15 +767,17 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
           </div>
 
           {/* Heatmap Grid Container */}
-          <div className="overflow-x-auto pb-2">
-            <div className="min-w-[620px] space-y-2">
+          <div className="pb-1">
+            <div className="w-full space-y-1.5 sm:space-y-2">
               {/* Header row: time slots */}
-              <div className="grid grid-cols-6 gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 pb-1">
-                <div className="col-span-1 pl-2">Hari Kerja</div>
+              <div className="grid grid-cols-[52px_repeat(5,minmax(0,1fr))] sm:grid-cols-6 gap-1 sm:gap-2 text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 pb-1">
+                <div className="pl-1 sm:pl-2 flex items-end">Hari</div>
                 {heatmapData.slots.map(s => (
-                  <div key={s.idx} className="text-center">
-                    <div>{s.short}</div>
-                    <div className="text-[10px] font-normal text-slate-400">{s.label.split('–')[0]}</div>
+                  <div key={s.idx} className="text-center min-w-0">
+                    <div className="truncate">{s.short}</div>
+                    <div className="text-[9px] sm:text-[10px] font-normal text-slate-400 truncate">
+                      {s.label.split('–')[0]}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -768,17 +788,28 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                 const dayTotal = row.reduce((acc, c) => acc + c.count, 0);
 
                 return (
-                  <div key={day.idx} className="grid grid-cols-6 gap-2 items-center">
-                    {/* Day label */}
-                    <div className="col-span-1 flex items-center justify-between pr-2 pl-2 py-2">
-                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{day.name}</span>
-                      <span className="text-[11px] font-mono text-slate-400 tabular-nums">{dayTotal} akta</span>
+                  <div
+                    key={day.idx}
+                    className="grid grid-cols-[52px_repeat(5,minmax(0,1fr))] sm:grid-cols-6 gap-1 sm:gap-2 items-center"
+                  >
+                    {/* Day label: stacked on mobile, inline on desktop */}
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pr-1 pl-1 sm:pl-2 py-1">
+                      <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200">
+                        <span className="sm:hidden">{day.name.slice(0, 3)}</span>
+                        <span className="hidden sm:inline">{day.name}</span>
+                      </span>
+                      <span className="text-[9px] sm:text-[11px] font-mono text-slate-400 tabular-nums">
+                        {dayTotal} <span className="hidden sm:inline">akta</span>
+                      </span>
                     </div>
 
                     {/* 5 Slot Cells */}
                     {row.map(cell => {
                       const max = heatmapData.maxCellCount || 1;
                       const ratio = cell.count / max;
+                      const isSelected =
+                        hoveredHeatmapCell?.dayName === cell.dayName &&
+                        hoveredHeatmapCell?.slotIndex === cell.slotIndex;
 
                       let cellBg = 'bg-slate-50 dark:bg-slate-800/40 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800';
                       if (cell.count > 0) {
@@ -792,16 +823,25 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                       }
 
                       return (
-                        <div
+                        <button
+                          type="button"
                           key={cell.slotIndex}
+                          onClick={() =>
+                            setHoveredHeatmapCell(prev =>
+                              prev?.dayName === cell.dayName && prev?.slotIndex === cell.slotIndex
+                                ? null
+                                : cell
+                            )
+                          }
                           onMouseEnter={() => setHoveredHeatmapCell(cell)}
                           onMouseLeave={() => setHoveredHeatmapCell(null)}
-                          className={`h-11 rounded-xl flex flex-col items-center justify-center transition-all cursor-pointer ${cellBg}`}
+                          className={`h-9 sm:h-11 rounded-lg sm:rounded-xl flex flex-col items-center justify-center transition-all cursor-pointer focus:outline-none ${cellBg} ${isSelected ? 'ring-2 ring-indigo-500 dark:ring-indigo-400 scale-[1.03]' : ''
+                            }`}
                         >
-                          <span className="text-xs font-mono font-bold tabular-nums">
+                          <span className="text-[11px] sm:text-xs font-mono font-bold tabular-nums">
                             {cell.count > 0 ? cell.count : '·'}
                           </span>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -811,34 +851,36 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
           </div>
 
           {/* Interactive Cell Inspector / Tooltip Callout */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs">
             {hoveredHeatmapCell ? (
-              <div className="flex items-center gap-3">
-                <Clock className="w-4 h-4 text-sky-600 shrink-0" />
-                <div>
+              <div className="flex items-start sm:items-center gap-2.5">
+                <Clock className="w-4 h-4 text-sky-600 shrink-0 mt-0.5 sm:mt-0" />
+                <div className="leading-relaxed">
                   <span className="font-bold text-slate-900 dark:text-slate-100">
                     {hoveredHeatmapCell.dayName}, Pukul {hoveredHeatmapCell.slotLabel}
                   </span>
-                  <span className="text-slate-500 dark:text-slate-400 ml-2">
-                    — Terdaftar <strong className="text-slate-800 dark:text-slate-200 font-mono">{hoveredHeatmapCell.count} akta</strong> ({stats.totalCount > 0 ? ((hoveredHeatmapCell.count / stats.totalCount) * 100).toFixed(1) : 0}% total periode)
+                  <span className="text-slate-500 dark:text-slate-400 block sm:inline sm:ml-2">
+                    Terdaftar <strong className="text-slate-800 dark:text-slate-200 font-mono">{hoveredHeatmapCell.count} akta</strong> ({stats.totalCount > 0 ? ((hoveredHeatmapCell.count / stats.totalCount) * 100).toFixed(1) : 0}% total periode)
                   </span>
                 </div>
               </div>
             ) : (
-              <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                <Info className="w-4 h-4 text-slate-400" />
+              <div className="flex items-start sm:items-center gap-2 max-w-xl text-slate-500 dark:text-slate-400">
+                <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5 sm:mt-0" />
                 <span>
-                  Arahkan kursor ke salah satu kotak matriks untuk melihat rincian kepadatan jadwal penandatanganan minuta.
+                  <span className="sm:hidden">Ketuk kotak matriks</span>
+                  <span className="hidden sm:inline">Arahkan kursor ke salah satu kotak matriks</span>{' '}
+                  untuk melihat rincian kepadatan jadwal penandatanganan minuta.
                 </span>
               </div>
             )}
 
             {/* Strategic Notary Recommendation */}
-            <div className="text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5 shrink-0">
-              <span className="font-semibold text-amber-600 dark:text-amber-400">Rekomendasi Notaris:</span>
+            <div className="pt-2 md:pt-0 md:pl-4 border-t md:border-t-0 lg:border-t-0 md:border-l border-slate-200/70 dark:border-slate-700/60 text-[11px] text-slate-600 dark:text-slate-300 flex flex-col gap-0.5 md:max-w-xs lg:max-w-sm leading-relaxed">
+              <span className="font-semibold text-amber-600 dark:text-amber-400">Rekomendasi:</span>
               <span>
                 {heatmapData.peakCell
-                  ? `Optimalkan kehadiran Notaris pada ${heatmapData.peakCell.dayName} jam ${heatmapData.peakCell.slotLabel.split('–')[0]}.`
+                  ? `Optimalkan kehadiran Notaris pada ${heatmapData.peakCell.dayName} jam ${heatmapData.peakCell.slotLabel.split('–')[0]} WIB.`
                   : 'Jadwal pembagian penandatanganan terpantau merata.'}
               </span>
             </div>
@@ -853,7 +895,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
             <div>
               <div className="flex items-center gap-2 flex-wrap mb-2">
                 <TrendingUp className="w-5 h-5 text-emerald-500 flex-shrink-0" />
-                <h3 className="text-xl font-medium text-slate-900 dark:text-slate-100 break-words">
+                <h3 className="text-xl font-medium text-slate-900 dark:text-slate-100 break-words text-balance">
                   Tren Pertumbuhan dan Akumulasi Volume Akta
                 </h3>
               </div>
@@ -873,7 +915,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-1 bg-emerald-500 rounded-full" />
-                <span>Trajektori Repertorium</span>
+                <span>Tren Kumulatif</span>
               </div>
             </div>
           </div>
@@ -1313,8 +1355,10 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
               <div className="flex items-center gap-2 flex-wrap mb-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display break-words">
+                <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 shrink-0">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                </div>
+                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display break-words text-balance leading-snug">
                   Audit Integritas Nomor Akta
                 </h3>
               </div>
@@ -1377,7 +1421,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                 <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 shrink-0">
                   <Sparkles className="w-4 h-4" />
                 </div>
-                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display leading-snug">
+                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display leading-snug text-balance">
                   Simulasi Klasifikasi Judul Akta Notaris
                 </h3>
               </div>
@@ -1506,7 +1550,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
                   </p>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400 pl-6.5">
-                  Cabang Hukum:{' '}
+                  Kategori:{' '}
                   <strong className="font-semibold text-slate-800 dark:text-slate-200">
                     {classificationResult.groupLabel}
                   </strong>
@@ -1543,8 +1587,10 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
           <div className="lg:col-span-5 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display">
+                <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 shrink-0">
+                  <BookOpen className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                </div>
+                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 font-display leading-snug text-balance">
                   Glossarium Kategorisasi
                 </h3>
               </div>

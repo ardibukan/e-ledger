@@ -373,7 +373,7 @@ export const FormAktaKhusus: React.FC = () => {
     <div className="space-y-8 max-w-5xl mx-auto pb-12">
 
       {/* Tab Navigation */}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+      <div className="sticky top-16 z-20 flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 backdrop-blur-xs py-3 -mx-4 px-4 sm:mx-0 sm:px-0">
         <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
           <button
             type="button"
@@ -403,6 +403,7 @@ export const FormAktaKhusus: React.FC = () => {
           </button>
         </div>
       </div>
+
       {/* Header */}
       <div>
         <div className="flex items-center gap-2.5">
@@ -428,17 +429,17 @@ export const FormAktaKhusus: React.FC = () => {
         <Info className="w-5 h-5 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
         <div className="text-xs text-slate-700 dark:text-slate-300 space-y-1">
           <p className="font-semibold text-purple-900 dark:text-purple-200">
-            Prinsip Isolasi dan Keterpaduan Laporan:
+            Prinsip Isolasi Data dan Integrasi Laporan:
           </p>
           <ul className="list-disc list-inside space-y-0.5 text-slate-600 dark:text-slate-400">
             <li>
-              Data tersimpan di tabel khusus <strong><code>akta_khusus</code></strong>, menjaga tabel utama <code>akta</code> tetap bersih dengan integritas angka murni.
+              <strong>Isolasi Penyimpanan:</strong> Data disimpan terpisah pada tabel <strong><code>akta_khusus</code></strong> sehingga tabel utama <code>akta</code> tetap terjaga dengan urutan nomor murni.
             </li>
             <li>
-              <strong>Counter Tidak Berubah:</strong> Sistem tidak akan menaikkan <code>counter_repertorium</code> atau <code>counter_akta_bulanan</code>, menjaga rumus $C_{"{akhir}"} = C_0 + k$ tetap konsisten.
+              <strong>Counter Tetap Konsisten:</strong> Sistem tidak menambah nilai <code>counter_repertorium</code> maupun <code>counter_akta_bulanan</code>, sehingga urutan penomoran utama tetap terjaga.
             </li>
             <li>
-              <strong>Otomatis di Laporan:</strong> Pada modul Laporan Bulanan, akta ini otomatis digabungkan dengan urutan natural (misal: 102 &rarr; 102a &rarr; 103) dan tampil setara seperti akta biasa tanpa lencana.
+              <strong>Integrasi Otomatis pada Laporan:</strong> Pada modul Laporan Bulanan, data ini otomatis digabungkan sesuai urutan natural (misalnya: 102 &rarr; 102a &rarr; 103) dan ditampilkan setara dengan akta reguler tanpa label khusus.
             </li>
           </ul>
         </div>

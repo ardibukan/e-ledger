@@ -296,7 +296,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
               : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/60 dark:border-amber-800/60'
               }`}>
               <Database className="w-3 h-3" />
-              <span>{isSupabaseActive ? 'Realtime DB' : 'Local Storage'}</span>
+              <span>{isSupabaseActive ? 'Data Realtime' : 'Local Storage'}</span>
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">

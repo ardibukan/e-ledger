@@ -283,13 +283,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {content}
       </div>
 
-      {/* Mobile view Drawer */}
-      <div
+      {/* Mobile view Drawer version 1.0 - Flicker */}
+      {/* <div
         className={`fixed inset-0 z-50 md:hidden flex h-dvh overflow-hidden ${isOpenMobile
           ? 'visible pointer-events-auto'
           : 'invisible pointer-events-none'
           }`}
+      > */}
+
+      {/* Mobile view Drawer */}
+      <div
+        aria-hidden={!isOpenMobile}
+        className={`fixed inset-0 z-50 md:hidden flex h-dvh overflow-hidden ${isOpenMobile
+          ? 'pointer-events-auto'
+          : 'pointer-events-none'
+          }`}
       >
+        
         {/* Background Overlay */}
         <div
           className={`fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity duration-300 ease-out ${isOpenMobile ? 'opacity-100' : 'opacity-0'

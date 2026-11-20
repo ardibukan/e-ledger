@@ -25,7 +25,6 @@ import {
   Edit3,
   Eye,
   AlertTriangle,
-  BookOpen,
   ShieldAlert,
   X,
   Trash2,
@@ -408,8 +407,7 @@ export const RepertoriumPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-            <span>Buku Notaris</span>
+            Buku Notaris
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Daftar register terpadu berurutan ketat tanpa celah (gapless). Menampilkan Nomor Akta bulanan dan Nomor Urut kumulatif.
@@ -545,10 +543,10 @@ export const RepertoriumPage: React.FC = () => {
           <table className="w-full text-center text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
               <tr>
-                <th className="py-3 px-4 min-20 text-center">No. Akta</th>
+                <th className="py-3 px-4 min-w-20 text-center">No. Akta</th>
                 <th className="py-3 px-4 w-36 text-center">Tanggal dan Waktu</th>
-                <th className="py-3 px-4 text-center">Judul Akta</th>
-                <th className="py-3 px-4 min-w-[200px]">Para Pihak</th>
+                <th className="py-3 px-4 text-center min-w-[240px]">Judul Akta</th>
+                <th className="py-3 px-4 min-w-[240px]">Para Pihak</th>
                 {/* <th className="py-3 px-4 w-24 text-center">Bentuk</th> */}
                 <th className="py-3 px-4 w-24 text-center">Status</th>
                 <th className="py-3 px-4 w-32 text-center">Aksi</th>
