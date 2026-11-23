@@ -1,5 +1,50 @@
 // types/deedCat.ts
 
+export type OutOfScopeReason = 'PPAT' | 'NON_AKTA';
+
+export interface OutOfScopeRule {
+  reason: OutOfScopeReason;
+  phrases: string[];
+  exactStrippedTitles?: string[];
+  excludeIfContains?: string[];
+}
+
+export const OUT_OF_SCOPE_RULES: OutOfScopeRule[] = [
+  {
+    reason: 'PPAT',
+    phrases: [
+      'ajb',
+      'akta jual beli tanah',
+      'jual beli tanah',
+      'jual beli rumah',
+      'jual beli satuan rumah susun',
+      'pemberian hak tanggungan',
+      'apht',
+      'pembagian hak bersama',
+      'aphb',
+      'hibah tanah',
+      'tukar menukar tanah',
+      'inbreng tanah',
+      'roya hak tanggungan',
+      'hak tanggungan',
+    ],
+    // Menangkap judul polos "Akta Jual Beli" tanpa memblokir "Akta Jual Beli Saham"
+    exactStrippedTitles: ['jual beli'],
+    excludeIfContains: ['pengikatan', 'ppjb', 'membebankan'],
+  },
+  {
+    reason: 'NON_AKTA',
+    phrases: [
+      'legalisasi',
+      'waarmerking',
+      'covernote',
+      'cover note',
+      'pengesahan tanda tangan',
+      'pembukuan surat di bawah tangan',
+    ],
+  },
+];
+
 export type DashboardGroup =
   | 'CORP'   // Korporasi dan Badan Usaha (38 entri)
   | 'FIN'    // Pembiayaan dan Jaminan (20 entri)
@@ -78,14 +123,14 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     ['pernyataan keputusan rapat', 'pernyataan keputusan rups', 'pernyataan keputusan rupslb'],
     ['tahunan', 'luar biasa', 'perseroan'],
     ['pkr', 'pkr rups', 'pkr rupslb'],
-    ['berita acara', 'risalah rapat', 'kuasa', 'sirkuler']
+    ['berita acara', 'risalah rapat', 'kuasa', 'sirkuler', 'yayasan', 'koperasi', 'perkumpulan']
   ),
   d(
     'CORP_PT_BA_RUPS',
     'CORP',
     'Berita Acara RUPS',
     ['berita acara rups', 'berita acara rapat umum pemegang saham', 'berita acara rupslb', 'risalah rapat umum pemegang saham'],
-    ['berita acara rapat umum pemegang saham', 'berita acara rups', 'berita acara rupslb', 'risalah rups'],
+    ['berita acara rapat umum pemegang saham', 'berita acara rups', 'berita acara rupslb', 'risalah rups', 'risalah rapat umum pemegang saham'],
     ['tahunan', 'luar biasa', 'perseroan'],
     ['ba rups', 'ba rupslb'],
     ['pernyataan keputusan', 'pkr', 'kuasa', 'anggota', 'koperasi', 'perkumpulan']
@@ -268,7 +313,7 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     ['perubahan pengurus yayasan', 'pengangkatan pengurus yayasan', 'organ yayasan', 'pembina yayasan'],
     ['pembina', 'pengawas', 'yayasan'],
     [],
-    ['anggaran dasar', 'koperasi']
+    ['anggaran dasar', 'koperasi', 'berita acara', 'risalah',]
   ),
   d(
     'CORP_YAYASAN_PEMBUBARAN',
@@ -279,6 +324,16 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     ['yayasan', 'likuidasi yayasan'],
     [],
     ['pendirian', 'perubahan', 'pt', 'koperasi', 'cv']
+  ),
+  d(
+    'CORP_YAYASAN_PKR',
+    'CORP',
+    'Pernyataan Keputusan Rapat Yayasan',
+    ['pernyataan keputusan rapat yayasan', 'pernyataan keputusan rapat pembina yayasan', 'pernyataan keputusan pembina yayasan'],
+    ['pernyataan keputusan rapat yayasan', 'pernyataan keputusan rapat pembina yayasan', 'pernyataan keputusan pembina yayasan'],
+    ['pembina', 'pengurus', 'pengawas', 'yayasan'],
+    [],
+    ['berita acara', 'risalah']
   ),
   d(
     'CORP_KOPERASI_PENDIRIAN',
@@ -324,7 +379,7 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'CORP_PERKUMPULAN_PENDIRIAN',
     'CORP',
     'Pendirian Perkumpulan',
-    ['pendirian perkumpulan', 'pendirian perkumpulan berbadan hukum', 'akta pendirian perkumpulan'],
+    ['pendirian perkumpulan', 'pendirian perkumpulan berbadan hukum', 'akta pendirian perkumpulan', 'pendirian dan anggaran dasar perkumpulan'],
     ['pendirian perkumpulan', 'perkumpulan berbadan hukum'],
     ['perkumpulan', 'organisasi', 'asosiasi'],
     [],
@@ -374,8 +429,8 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'CORP_CV_PENDIRIAN',
     'CORP',
     'Pendirian CV',
-    ['pendirian cv', 'pendirian persekutuan komanditer', 'akta pendirian cv', 'pendirian persekutuan komanditer cv'],
-    ['pendirian cv', 'pendirian persekutuan komanditer'],
+    ['pendirian cv', 'pendirian persekutuan komanditer', 'akta pendirian cv', 'pendirian persekutuan komanditer cv', 'pendirian perseroan komanditer', 'pendirian perseroan komanditer cv'],
+    ['pendirian cv', 'pendirian persekutuan komanditer', 'pendirian perseroan komanditer'],
     ['komanditer', 'persekutuan'],
     [],
     ['perubahan', 'pembubaran', 'masuk dan keluar', 'pt', 'firma']
@@ -414,8 +469,8 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'CORP_CV_PEMBUBARAN',
     'CORP',
     'Pembubaran CV',
-    ['pembubaran cv', 'pembubaran persekutuan komanditer', 'akta pembubaran cv'],
-    ['pembubaran cv', 'pembubaran persekutuan komanditer'],
+    ['pembubaran cv', 'pembubaran persekutuan komanditer', 'akta pembubaran cv', 'pembubaran perseroan komanditer', 'pembubaran perseroan komanditer cv'],
+    ['pembubaran cv', 'pembubaran persekutuan komanditer', 'pembubaran perseroan komanditer'],
     ['komanditer'],
     [],
     ['pendirian', 'perubahan', 'firma', 'persekutuan perdata', 'pt']
@@ -429,6 +484,16 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     ['firma', 'persekutuan perdata'],
     [],
     ['pendirian', 'perubahan', 'cv', 'pt']
+  ),
+  d(
+    'CORP_UDPD_PENDIRIAN',
+    'CORP',
+    'Pendirian Usaha Dagang (UD) dan Perusahaan Dagang (PD)',
+    ['pendirian perusahaan dagang', 'pendirian perusahaan dagang pd', 'pendirian pd', 'pendirian usaha dagang', 'pendirian usaha dagang ud', 'pendirian ud'],
+    ['pendirian perusahaan dagang', 'pendirian pd', 'pendirian usaha dagang', 'pendirian ud'],
+    ['perusahaan dagang', 'dagang', 'usaha dagang', 'ud', 'pd'],
+    [],
+    ['perubahan', 'pembubaran']
   ),
 
   // =========================================================================
@@ -449,7 +514,7 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'FIN',
     'Perjanjian Pembiayaan',
     ['perjanjian pembiayaan', 'perjanjian pembiayaan konsumen', 'perjanjian pembiayaan modal kerja', 'perjanjian pembiayaan syariah'],
-    ['perjanjian pembiayaan', 'fasilitas pembiayaan'],
+    ['perjanjian pembiayaan', 'fasilitas pembiayaan', 'akad pembiayaan', 'line facility agreement'],
     ['konsumen', 'investasi', 'multiguna', 'syariah', 'murabahah', 'ijarah'],
     [],
     ['perjanjian kredit', 'fidusia']
@@ -458,7 +523,7 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'FIN_PENGAKUAN_UTANG',
     'FIN',
     'Pengakuan Utang',
-    ['pengakuan utang', 'akta pengakuan utang', 'pernyataan pengakuan utang', 'pengakuan hutang'],
+    ['pengakuan utang', 'akta pengakuan utang', 'pernyataan pengakuan utang', 'pengakuan hutang', 'pengakuan pembiayaan'],
     ['pengakuan utang', 'pengakuan hutang'],
     ['murni', 'sejumlah uang'],
     [],
@@ -618,11 +683,51 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'FIN_CORPORATE_GUARANTEE',
     'FIN',
     'Jaminan Perusahaan (Corporate Guarantee)',
-    ['jaminan perusahaan', 'corporate guarantee', 'perjanjian jaminan perusahaan', 'penanggungan perusahaan'],
-    ['jaminan perusahaan', 'corporate guarantee', 'penanggungan perusahaan'],
+    ['jaminan perusahaan', 'corporate guarantee', 'perjanjian jaminan perusahaan', 'penanggungan perusahaan', 'penjaminan perusahaan', 'perjanjian penjaminan perusahaan'],
+    ['jaminan perusahaan', 'corporate guarantee', 'penanggungan perusahaan', 'penjaminan perusahaan'],
     ['perseroan', 'korporasi'],
     ['cg'],
     ['borgtocht', 'personal guarantee']
+  ),
+  d(
+    'FIN_GARANSI_BANK',
+    'FIN',
+    'Garansi Bank',
+    ['garansi bank', 'perjanjian garansi bank', 'bank garansi'],
+    ['garansi bank', 'bank garansi'],
+    ['bank', 'penjamin', 'beneficiary', 'jaminan pelaksanaan'],
+    [],
+    ['addendum', 'perubahan']
+  ),
+  d(
+    'FIN_PERUBAHAN_GARANSI_BANK',
+    'FIN',
+    'Perubahan Garansi Bank',
+    ['addendum garansi bank', 'perubahan garansi bank', 'perubahan perjanjian garansi bank'],
+    ['addendum garansi bank', 'perubahan garansi bank', 'perubahan perjanjian garansi bank'],
+    ['garansi', 'bank'],
+    [],
+    []
+  ),
+  d(
+    'FIN_GADAI_TABUNGAN',
+    'FIN',
+    'Gadai Tabungan',
+    ['gadai tabungan', 'perjanjian gadai tabungan', 'akad gadai tabungan'],
+    ['gadai tabungan'],
+    ['tabungan', 'perbankan'],
+    [],
+    ['gadai saham', 'gadai deposito', 'gadai giro']
+  ),
+  d(
+    'FIN_BUY_BACK_GUARANTEE',
+    'FIN',
+    'Perjanjian Beli Kembali (Buy Back Guarantee)',
+    ['perjanjian beli kembali buy back guarantee', 'perjanjian beli kembali buy back guarantee pt', 'perjanjian beli kembali', 'buy back guarantee'],
+    ['beli kembali', 'buy back guarantee', 'buy back'],
+    ['jaminan', 'pengembang', 'unit', 'debitur'],
+    [],
+    []
   ),
   d(
     'FIN_SKMHT',
@@ -934,8 +1039,8 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'OBL',
     'Perjanjian Bagi Hasil',
     ['perjanjian bagi hasil', 'perjanjian musyarakah', 'perjanjian mudharabah', 'perjanjian pembagian keuntungan'],
-    ['perjanjian bagi hasil', 'musyarakah', 'mudharabah', 'pembagian keuntungan'],
-    ['syariah', 'keuntungan', 'usaha'],
+    ['perjanjian bagi hasil', 'perjanjian musyarakah', 'perjanjian mudharabah', 'akad musyarakah', 'akad mudharabah', 'pembagian keuntungan'],
+    ['syariah', 'keuntungan', 'usaha', 'musyarakah', 'mudharabah'],
     [],
     ['joint venture']
   ),
@@ -1083,6 +1188,16 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     [],
     ['berita acara pengosongan']
   ),
+  d(
+    'PROP_CONSENT_ROYA',
+    'PROP',
+    'Consent Roya',
+    ['consent roya', 'izin roya', 'akta izin roya', 'persetujuan roya'],
+    ['consent roya', 'izin roya', 'persetujuan roya'],
+    ['hak tanggungan', 'sertifikat', 'hilang', 'kreditur'],
+    [],
+    []
+  ),
 
   // =========================================================================
   // E. FAM — KELUARGA, PERKAWINAN DAN WARIS (13 ENTRI)
@@ -1141,7 +1256,7 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'FAM_WASIAT_UMUM',
     'FAM',
     'Wasiat Umum (Openbaar Testament)',
-    ['wasiat umum', 'akta wasiat', 'surat wasiat umum', 'openbaar testament'],
+    ['wasiat umum', 'akta wasiat', 'surat wasiat umum', 'openbaar testament', 'surat wasiat'],
     ['wasiat umum', 'openbaar testament', 'akta wasiat'],
     ['testamen', 'wasiat'],
     [],
@@ -1217,6 +1332,16 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     [],
     ['pernyataan ahli waris']
   ),
+  d(
+    'FAM_PERWALIAN',
+    'FAM',
+    'Perwalian',
+    ['pernyataan perwalian', 'perwalian', 'penetapan perwalian', 'pengangkatan wali'],
+    ['pernyataan perwalian', 'perwalian', 'pengangkatan wali'],
+    ['anak', 'di bawah umur', 'wali', 'pengampuan'],
+    [],
+    []
+  ),
 
   // =========================================================================
   // F. LEGAL — KUASA, PERNYATAAN, PERSETUJUAN DAN PENGAKUAN (17 ENTRI)
@@ -1235,8 +1360,8 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'LEGAL_KUASA_KHUSUS',
     'LEGAL',
     'Kuasa Khusus',
-    ['kuasa khusus', 'surat kuasa khusus', 'akta kuasa khusus'],
-    ['kuasa khusus'],
+    ['kuasa khusus', 'surat kuasa khusus', 'akta kuasa khusus', 'kuasa mengambil', 'surat kuasa mengambil'],
+    ['kuasa khusus', 'kuasa mengambil'],
     ['khusus', 'kuasa'],
     [],
     ['kuasa umum', 'kuasa menjual', 'kuasa mengurus', 'kuasa substitusi', 'rups', 'pemegang saham', 'perbankan', 'hak tanggungan', 'skmht', 'pencabutan']
@@ -1315,9 +1440,9 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     'LEGAL_PERNYATAAN',
     'LEGAL',
     'Pernyataan',
-    ['pernyataan kesanggupan', 'pernyataan pembatalan', 'pernyataan pelepasan', 'pernyataan persetujuan'],
-    ['pernyataan kesanggupan', 'pernyataan pembatalan', 'pernyataan pelepasan', 'pernyataan persetujuan'],
-    ['pernyataan'],
+    ['pernyataan bersama', 'pernyataan pengembang', 'pernyataan kesanggupan', 'pernyataan pembatalan', 'pernyataan pelepasan', 'pernyataan persetujuan'],
+    ['pernyataan pengembang', 'pernyataan kesanggupan', 'pernyataan pembatalan', 'pernyataan pelepasan', 'pernyataan persetujuan'],
+    [],
     [],
     ['kepemilikan', 'tanggung jawab', 'ahli waris', 'penolakan warisan', 'keputusan rapat', 'keputusan rups', 'pengakuan utang', 'pembebasan utang']
   ),
@@ -1382,6 +1507,16 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     [],
     ['ahli waris', 'pernyataan keputusan', 'pkr']
   ),
+  d(
+    'LEGAL_KUASA_PERSETUJUAN',
+    'LEGAL',
+    'Kuasa dan Persetujuan',
+    ['surat kuasa dan persetujuan', 'kuasa dan persetujuan', 'persetujuan dan kuasa', 'surat persetujuan dan kuasa'],
+    ['surat kuasa dan persetujuan', 'kuasa dan persetujuan', 'persetujuan dan kuasa'],
+    ['kuasa', 'persetujuan', 'debitur', 'bank', 'suami', 'istri'],
+    [],
+    ['pencabutan']
+  ),
 
   // =========================================================================
   // G. RELAAS — RELAAS, BERITA ACARA DAN AKTA KHUSUS (9 ENTRI)
@@ -1415,6 +1550,16 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     ['koperasi', 'tahunan', 'luar biasa'],
     ['ba rat koperasi'],
     ['rups', 'perkumpulan']
+  ),
+  d(
+    'RELAAS_BA_RAPAT_YAYASAN',
+    'RELAAS',
+    'Berita Acara Rapat Yayasan',
+    ['berita acara rapat pembina yayasan', 'berita acara rapat yayasan', 'risalah rapat pembina yayasan'],
+    ['berita acara rapat pembina yayasan', 'berita acara rapat yayasan', 'risalah rapat pembina', 'risalah rapat yayasan'],
+    ['pembina', 'pengurus', 'pengawas', 'yayasan'],
+    [],
+    ['pernyataan keputusan']
   ),
   d(
     'RELAAS_BA_PENCATATAN_BUDEL',

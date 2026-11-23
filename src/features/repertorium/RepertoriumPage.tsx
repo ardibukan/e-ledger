@@ -115,6 +115,7 @@ export const RepertoriumPage: React.FC = () => {
   const [editNewSubCategoryName, setEditNewSubCategoryName] = useState<string>('');
   const [editSaveAsAlias, setEditSaveAsAlias] = useState<boolean>(false);
   const [isInitialEditLoad, setIsInitialEditLoad] = useState<boolean>(false);
+  const [editModalError, setEditModalError] = useState<string | null>(null);
 
   // Modals - Delete
   const [selectedAktaForDelete, setSelectedAktaForDelete] = useState<Akta | null>(null);
@@ -208,6 +209,7 @@ export const RepertoriumPage: React.FC = () => {
     setEditNewSubCategoryName('');
     setEditSaveAsAlias(false);
     setIsInitialEditLoad(true);
+    setEditModalError(null);
   };
 
   // Klasifikasi otomatis saat editNamaAkta berubah (debounce 250ms)
@@ -219,6 +221,8 @@ export const RepertoriumPage: React.FC = () => {
       setIsInitialEditLoad(false);
       return;
     }
+
+    setEditModalError(null);
 
     const trimmed = editNamaAkta.trim();
     if (!trimmed) {
@@ -304,15 +308,61 @@ export const RepertoriumPage: React.FC = () => {
       return;
     }
 
+    setEditModalError(null);
+
+    // Evaluasi klasifikasi secara sinkron untuk mencegah bypass debounce saat tombol simpan cepat diklik
+    const latestResult = classifyNotaryDeed(editNamaAkta.trim(), getActiveDictionarySync());
+    const isUnoverriddenOutOfScope =
+      latestResult.status === 'OUT_OF_SCOPE' &&
+      (editSelectedGroup === 'OTHER' ||
+        editJenisAkta === 'Di Luar Kewenangan (Akta PPAT)' ||
+        editJenisAkta === 'Layanan Non-Akta');
+
+    // Blokir pembaruan jika judul berubah menjadi akta PPAT / Non-Akta tanpa override kategori Notaris
+    if (isUnoverriddenOutOfScope) {
+      const msg =
+        latestResult.outOfScopeReason === 'PPAT'
+          ? 'Akta PPAT tidak dapat dicatat ke dalam Buku Repertorium Notaris. Pilih kategori Notaris secara manual jika objeknya bukan hak atas tanah.'
+          : 'Layanan Non-Akta (Legalisasi/Waarmerking/Covernote) dicatat di buku register khusus, bukan Repertorium Notaris.';
+      setEditModalError(msg);
+      ShowNotification.error(msg, 'Di Luar Kewenangan Notaris');
+      return;
+    }
+
     let resolvedJenisAkta = editJenisAkta;
     let resolvedGroup = editSelectedGroup;
     let resolvedTargetId = editSelectedCategoryId;
 
     if (isEditCreatingNewSub && editNewSubCategoryName.trim()) {
       resolvedJenisAkta = editNewSubCategoryName.trim();
+    } else if (editSelectedGroup === 'OTHER' && latestResult.status === 'AUTO' && latestResult.category) {
+      // Pengaman sinkron jika tombol simpan diklik sebelum debounce klasifikasi selesai
+      resolvedJenisAkta = latestResult.category.name;
+      resolvedGroup = latestResult.category.dashboardGroup;
+      resolvedTargetId = latestResult.category.id;
     }
 
     setIsEditing(true);
+
+    if (resolvedGroup !== 'OTHER' && (isEditCreatingNewSub || editSaveAsAlias)) {
+      const dictRes = await saveCustomDictionaryRule({
+        tipe_aturan: isEditCreatingNewSub ? 'SUB_KATEGORI_BARU' : 'ALIAS',
+        dashboard_group: resolvedGroup,
+        target_category_id: isEditCreatingNewSub ? null : resolvedTargetId,
+        nama_sub_kategori: resolvedJenisAkta,
+        frasa_kunci: [editNamaAkta.trim()],
+        actor_name: currentUser.name,
+      });
+
+      if (!dictRes.success) {
+        setIsEditing(false);
+        const msg = dictRes.error || 'Aturan kamus ditolak.';
+        setEditModalError(msg);
+        ShowNotification.error(msg, 'Gagal Menyimpan Kamus');
+        return;
+      }
+      setDictionary(getActiveDictionarySync());
+    }
 
     const res = await correctAkta(
       selectedAktaForEdit.id,
@@ -329,22 +379,6 @@ export const RepertoriumPage: React.FC = () => {
     setIsEditing(false);
 
     if (res.success) {
-      if (resolvedGroup !== 'OTHER' && (isEditCreatingNewSub || editSaveAsAlias)) {
-        const dictRes = await saveCustomDictionaryRule({
-          tipe_aturan: isEditCreatingNewSub ? 'SUB_KATEGORI_BARU' : 'ALIAS',
-          dashboard_group: resolvedGroup,
-          target_category_id: isEditCreatingNewSub ? null : resolvedTargetId,
-          nama_sub_kategori: resolvedJenisAkta,
-          frasa_kunci: [editNamaAkta.trim()],
-          actor_name: currentUser.name,
-        });
-        if (!dictRes.success) {
-          ShowNotification.error(`Perubahan akta tersimpan, namun gagal update kamus: ${dictRes.error}`);
-        } else {
-          setDictionary(getActiveDictionarySync());
-        }
-      }
-
       const deedName = editNamaAkta.trim();
       const repNum = selectedAktaForEdit.nomor_repertorium;
       const aktaNum = selectedAktaForEdit.nomor_akta;
@@ -915,6 +949,14 @@ export const RepertoriumPage: React.FC = () => {
             description="Sesuai BR-15: Nomor Akta, Nomor Repertorium, Tanggal, dan Jam Akta merupakan kunci register yang terkunci."
             maxWidth="lg"
           >
+            {editModalError && (
+              <AlertBanner
+                type="error"
+                title="Perubahan Ditolak"
+                message={editModalError}
+                onClose={() => setEditModalError(null)}
+              />
+            )}
             <div className="space-y-4">
               <div className="p-3 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 text-xs grid grid-cols-2 gap-2">
                 <div>
@@ -949,21 +991,65 @@ export const RepertoriumPage: React.FC = () => {
                       )
                       : [];
 
+                  const isEditOutOfScope =
+                    !isEditManualOverride && editClassification?.status === 'OUT_OF_SCOPE';
+
                   const showInteractiveSelector =
-                    isEditManualOverride ||
-                    (editClassification !== null && editClassification.status !== 'AUTO');
+                    !isEditOutOfScope &&
+                    (isEditManualOverride ||
+                      (editClassification !== null && editClassification.status !== 'AUTO'));
+
+                  // Gabungkan kandidat utama + alternatives sebagai chip pilihan cepat saat REVIEW
+                  const quickReviewCandidates =
+                    editClassification?.status === 'REVIEW' && editClassification.category
+                      ? [
+                        {
+                          category: editClassification.category,
+                          score: editClassification.score,
+                          confidence: editClassification.confidence,
+                          isTop: true,
+                        },
+                        ...editClassification.alternatives.map((alt) => ({
+                          ...alt,
+                          isTop: false,
+                        })),
+                      ]
+                      : [];
 
                   return (
-                    <div className="mt-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 space-y-2 text-[11px]">
+                    <div
+                      className={`mt-2 p-3 rounded-xl border space-y-2.5 text-[11px] ${isEditOutOfScope
+                        ? 'bg-[oklch(0.97_0.02_25)] dark:bg-[oklch(0.22_0.04_25)] border-[oklch(0.86_0.07_25)] dark:border-[oklch(0.38_0.09_25)]'
+                        : 'bg-slate-50/90 dark:bg-slate-950/60 border-slate-200/80 dark:border-slate-800'
+                        }`}
+                    >
+                      {/* Header Status Klasifikasi */}
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-slate-600 dark:text-slate-300">
                         <div className="flex flex-col gap-1.5">
-                          <div className="flex items-center gap-1.5">
-                            <Tag className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-                            <span className="font-medium">Kategori Akta:</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Tag
+                              className={`w-3.5 h-3.5 shrink-0 ${isEditOutOfScope
+                                ? 'text-[oklch(0.55_0.18_25)] dark:text-[oklch(0.72_0.15_25)]'
+                                : 'text-sky-500'
+                                }`}
+                            />
+                            <span className="font-medium whitespace-nowrap">Kategori Akta:</span>
+
+                            {editClassification?.status === 'REVIEW' && (
+                              <span className="px-1.5 py-0.5 rounded bg-[oklch(0.95_0.05_85)] dark:bg-[oklch(0.28_0.06_85)] text-[oklch(0.45_0.12_75)] dark:text-[oklch(0.82_0.11_85)] border border-[oklch(0.85_0.08_85)] dark:border-[oklch(0.40_0.08_85)] font-mono text-[10px]">
+                                Perlu Tinjauan • Skor Margin {editClassification.confidence}%
+                              </span>
+                            )}
+
+                            {editClassification?.status === 'UNKNOWN' && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono text-[10px]">
+                                Belum Dikenali
+                              </span>
+                            )}
                           </div>
 
-                          {!showInteractiveSelector && (
-                            <div className="flex items-center gap-1.5 flex-wrap pl-5">
+                          {!isEditOutOfScope && !showInteractiveSelector && (
+                            <div className="flex items-center gap-1.5 flex-wrap pl-5 mb-0.5">
                               {editSelectedGroup !== 'OTHER' && (
                                 <>
                                   <span className="px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
@@ -979,17 +1065,96 @@ export const RepertoriumPage: React.FC = () => {
                           )}
                         </div>
 
-                        {!showInteractiveSelector && (
-                          <button
-                            type="button"
-                            onClick={() => setIsEditManualOverride(true)}
-                            className="pl-5 sm:pl-0 text-left sm:text-right text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer shrink-0"
-                          >
-                            Ubah Kategori
-                          </button>
-                        )}
+                        <div className="pl-5 sm:pl-0 pr-1 shrink-0 text-right">
+                          {!isEditOutOfScope && !showInteractiveSelector && (
+                            <button
+                              type="button"
+                              onClick={() => setIsEditManualOverride(true)}
+                              className="text-[10px] sm:text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                            >
+                              Ubah Kategori
+                            </button>
+                          )}
+                        </div>
                       </div>
 
+                      {/* Banner Peringatan OUT_OF_SCOPE (PPAT vs NON_AKTA) */}
+                      {isEditOutOfScope && (
+                        <div className="pl-5 space-y-2">
+                          <p className="text-[11px] leading-relaxed text-[oklch(0.40_0.12_25)] dark:text-[oklch(0.84_0.08_25)]">
+                            {editClassification?.outOfScopeReason === 'PPAT' ? (
+                              <>
+                                <strong>Terdeteksi Akta PPAT:</strong> Judul ini merupakan akta peralihan/pembebanan hak atas tanah yang dicatat dalam buku daftar akta PPAT, bukan Repertorium Notaris.
+                              </>
+                            ) : (
+                              <>
+                                <strong>Terdeteksi Layanan Non-Akta:</strong> Legalisasi, waarmerking, dan covernote dicatat dalam buku register khusus, bukan Akta Notaris.
+                              </>
+                            )}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsEditManualOverride(true);
+                              setEditSelectedGroup('CORP');
+                              const firstCat = getActiveDictionarySync().find(
+                                (c) => c.isActive && c.dashboardGroup === 'CORP'
+                              );
+                              if (firstCat) {
+                                setEditSelectedCategoryId(firstCat.id);
+                                setEditJenisAkta(firstCat.name);
+                              }
+                            }}
+                            className="text-[10px] font-semibold px-2.5 py-1 rounded-lg border border-[oklch(0.75_0.10_25)] dark:border-[oklch(0.45_0.10_25)] bg-white/80 dark:bg-slate-900 text-[oklch(0.42_0.14_25)] dark:text-[oklch(0.85_0.08_25)] hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                          >
+                            Tetap Pilih Kategori Notaris Secara Manual
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Chip Pilihan Cepat Kandidat Teratas saat REVIEW */}
+                      {showInteractiveSelector && quickReviewCandidates.length > 0 && (
+                        <div className="space-y-1.5 pt-0.5">
+                          <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 block">
+                            Kandidat Terdekat (klik untuk memilih cepat):
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {quickReviewCandidates.map((cand) => {
+                              const isSelected =
+                                !isEditCreatingNewSub && editSelectedCategoryId === cand.category.id;
+                              return (
+                                <button
+                                  key={cand.category.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setIsEditManualOverride(true);
+                                    setIsEditCreatingNewSub(false);
+                                    setEditSelectedGroup(cand.category.dashboardGroup);
+                                    setEditSelectedCategoryId(cand.category.id);
+                                    setEditJenisAkta(cand.category.name);
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${isSelected
+                                    ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:border-sky-500'
+                                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-sky-400'
+                                    }`}
+                                >
+                                  <span>{cand.category.name}</span>
+                                  <span
+                                    className={`text-[9px] font-mono px-1 rounded ${isSelected
+                                      ? 'bg-sky-700/80 text-sky-100'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                      }`}
+                                  >
+                                    {cand.score}p
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Dropdown Manual Kelompok Makro & Sub-Kategori */}
                       {showInteractiveSelector && (
                         <div className="space-y-2 pt-1">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1066,16 +1231,19 @@ export const RepertoriumPage: React.FC = () => {
                             )}
                           </div>
 
+                          {/* Input nama sub-kategori baru jika memilih opsi __NEW__ */}
                           {editSelectedGroup !== 'OTHER' && isEditCreatingNewSub && (
                             <input
                               type="text"
                               value={editNewSubCategoryName}
                               onChange={(e) => setEditNewSubCategoryName(e.target.value)}
+                              onBlur={() => setEditNewSubCategoryName((prev) => formatDeedTitleCase(prev))}
                               placeholder="Masukkan nama sub-kategori baru..."
                               className="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] focus:outline-none"
                             />
                           )}
 
+                          {/* Opsi simpan ke kamus */}
                           {editSelectedGroup !== 'OTHER' &&
                             !isEditCreatingNewSub &&
                             editSelectedCategoryId && (

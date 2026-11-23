@@ -21,7 +21,6 @@ import {
   getPeriodeMonth,
   parseDateIdToIso,
 } from '../../utils/dateFormatter';
-// import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import { classifyNotaryDeed, ClassificationResult } from '../../utils/classifier';
 import {
   DASHBOARD_GROUP_LABELS,
@@ -97,6 +96,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [dictionaryError, setDictionaryError] = useState<string | null>(null);
   const [successAkta, setSuccessAkta] = useState<Akta | null>(null);
 
   const refreshLastCommitted = async () => {
@@ -247,6 +247,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
 
   // 2. Klasifikasi otomatis dengan debounce 250ms (gunakan kamus gabungan aktif)
   useEffect(() => {
+    setDictionaryError(null);
     const trimmed = namaAkta.trim();
     if (!trimmed) {
       setClassification(null);
@@ -267,7 +268,15 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
       setIsCreatingNewSub(false);
       setSaveAsAlias(false);
 
-      if (result.category) {
+      if (result.status === 'OUT_OF_SCOPE') {
+        setSelectedGroup('OTHER');
+        setSelectedCategoryId(null);
+        setJenisAkta(
+          result.outOfScopeReason === 'PPAT'
+            ? 'Di Luar Kewenangan (Akta PPAT)'
+            : 'Layanan Non-Akta'
+        );
+      } else if (result.category) {
         setSelectedGroup(result.category.dashboardGroup);
         setSelectedCategoryId(result.category.id);
         setJenisAkta(result.category.name); // Sub-kategori spesifik, bukan label makro
@@ -280,109 +289,6 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
 
     return () => clearTimeout(timer);
   }, [namaAkta]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (validationError) return;
-
-    const sanitizedNamaAkta = formatDeedTitleCase(namaAkta);
-    const compiledParties = paraPihak.trim() || formatPartiesToLegalString(parties);
-    if (!sanitizedNamaAkta.trim() || !compiledParties) {
-      setValidationError('Nama akta dan minimal satu pihak wajib diisi.');
-      return;
-    }
-
-    setIsLoading(true);
-    setValidationError(null);
-
-    // Evaluasi sinkron sebagai pengaman jika form disubmit sebelum debounce selesai
-    // Ganti bagian resolusi kategori & penyimpanan di dalam handleSubmit:
-    let resolvedJenisAkta = jenisAkta;
-    let resolvedGroup = selectedGroup;
-    let resolvedTargetId = selectedCategoryId;
-
-    if (isCreatingNewSub && newSubCategoryName.trim()) {
-      resolvedJenisAkta = newSubCategoryName.trim();
-    } else if (!isManualOverride) {
-      // Pengaman sinkron jika form disubmit sebelum debounce 250ms selesai
-      const latestResult = classifyNotaryDeed(namaAkta.trim(), getActiveDictionarySync());
-      if (latestResult.category) {
-        resolvedJenisAkta = latestResult.category.name;
-        resolvedGroup = latestResult.category.dashboardGroup;
-        resolvedTargetId = latestResult.category.id;
-      } else {
-        resolvedJenisAkta = 'Lainnya / Umum';
-        resolvedGroup = 'OTHER';
-        resolvedTargetId = null;
-      }
-    }
-
-    if (isCreatingNewSub && !newSubCategoryName.trim()) {
-      setIsLoading(false);
-      setValidationError('Nama sub-kategori baru wajib diisi.');
-      return;
-    }
-
-    // Sifat Akta diambil otomatis dari Nama / Judul Akta untuk rekap
-    const res = await recordSingleAkta(
-      {
-        tanggal_akta: tanggal,
-        jam_akta: jam,
-        nama_akta: namaAkta.trim(),
-        // jenis_akta: jenisAkta,
-        jenis_akta: resolvedJenisAkta,
-        para_pihak: compiledParties,
-        sifat_akta: namaAkta.trim(),
-        bentuk_dokumen: bentukDokumen
-      },
-      currentUser.name,
-      activeRole
-    );
-
-    setIsLoading(false);
-
-    if (res.success && res.akta) {
-      // Simpan aturan ke kamus_kategori_akta secara non-blocking jika diminta pengguna
-      if (resolvedGroup !== 'OTHER' && (isCreatingNewSub || saveAsAlias)) {
-        const dictRes = await saveCustomDictionaryRule({
-          tipe_aturan: isCreatingNewSub ? 'SUB_KATEGORI_BARU' : 'ALIAS',
-          dashboard_group: resolvedGroup,
-          target_category_id: isCreatingNewSub ? null : resolvedTargetId,
-          nama_sub_kategori: resolvedJenisAkta,
-          frasa_kunci: [namaAkta.trim()],
-          actor_name: currentUser.name
-        });
-        if (!dictRes.success) {
-          console.error('Gagal menyimpan aturan kamus:', dictRes.error);
-          setValidationError(
-            `Akta berhasil dicatat, namun gagal menyimpan ke kamus: ${dictRes.error}`
-          );
-        }
-      }
-
-      setSuccessAkta(res.akta);
-      setNamaAkta('');
-      setSelectedGroup('OTHER');
-      setSelectedCategoryId(null);
-
-      setJenisAkta('Lainnya / Umum');
-      setClassification(null);
-
-      setIsManualOverride(false);
-      setIsCreatingNewSub(false);
-      setNewSubCategoryName('');
-      setSaveAsAlias(false);
-
-      setParties([
-        { id: `party-${Date.now()}-1`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' },
-        { id: `party-${Date.now()}-2`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' }
-      ]);
-      setParaPihak('');
-      refreshLastCommitted();
-    } else {
-      setValidationError(res.error || 'Terjadi kesalahan saat memproses penomoran transaksional.');
-    }
-  };
 
   // Calculate live delta from last committed time
   let timeDeltaLabel = '';
@@ -421,6 +327,123 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
       return `${formatDateIndoFull(tanggalStr)} • Pukul ${jamStr} WIB`;
     } catch {
       return `${formatDateIndoFull(tanggalStr)} • Pukul ${jamStr} WIB`;
+    }
+  };
+
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (validationError) return;
+
+    const sanitizedNamaAkta = formatDeedTitleCase(namaAkta);
+    const compiledParties = paraPihak.trim() || formatPartiesToLegalString(parties);
+    if (!sanitizedNamaAkta.trim() || !compiledParties) {
+      setValidationError('Nama akta dan minimal satu pihak wajib diisi.');
+      return;
+    }
+
+    setIsLoading(true);
+    setValidationError(null);
+    setDictionaryError(null);
+
+    // Evaluasi sinkron sebagai pengaman jika form disubmit sebelum debounce selesai
+    // Ganti bagian resolusi kategori & penyimpanan di dalam handleSubmit:
+    // Evaluate classification synchronously so fast submits cannot bypass validation
+    const latestResult = classifyNotaryDeed(namaAkta.trim(), getActiveDictionarySync());
+
+    // Block saving if detected as PPAT / Non-Akta and the user did not manually override
+    if (latestResult.status === 'OUT_OF_SCOPE' && !isManualOverride) {
+      setIsLoading(false);
+      setDictionaryError(
+        latestResult.outOfScopeReason === 'PPAT'
+          ? 'Akta PPAT tidak dapat dicatat ke dalam Buku Repertorium Notaris. Klik "Tetap Pilih Kategori Notaris Secara Manual" jika objeknya bukan hak atas tanah.'
+          : 'Layanan Non-Akta (Legalisasi/Waarmerking/Covernote) dicatat di buku register khusus, bukan Repertorium Notaris.'
+      );
+      return;
+    }
+
+    let resolvedJenisAkta = jenisAkta;
+    let resolvedGroup = selectedGroup;
+    let resolvedTargetId = selectedCategoryId;
+
+    if (isCreatingNewSub && newSubCategoryName.trim()) {
+      resolvedJenisAkta = newSubCategoryName.trim();
+    } else if (!isManualOverride) {
+      if (latestResult.category) {
+        resolvedJenisAkta = latestResult.category.name;
+        resolvedGroup = latestResult.category.dashboardGroup;
+        resolvedTargetId = latestResult.category.id;
+      } else {
+        resolvedJenisAkta = 'Lainnya / Umum';
+        resolvedGroup = 'OTHER';
+        resolvedTargetId = null;
+      }
+    }
+
+    if (isCreatingNewSub && !newSubCategoryName.trim()) {
+      setIsLoading(false);
+      setDictionaryError('Nama sub-kategori baru wajib diisi.');
+      return;
+    }
+
+    // Sifat Akta diambil otomatis dari Nama / Judul Akta untuk rekap
+    // Simpan aturan ke kamus_kategori_akta secara non-blocking jika diminta pengguna
+    if (resolvedGroup !== 'OTHER' && (isCreatingNewSub || saveAsAlias)) {
+      const dictRes = await saveCustomDictionaryRule({
+        tipe_aturan: isCreatingNewSub ? 'SUB_KATEGORI_BARU' : 'ALIAS',
+        dashboard_group: resolvedGroup,
+        target_category_id: isCreatingNewSub ? null : resolvedTargetId,
+        nama_sub_kategori: resolvedJenisAkta,
+        frasa_kunci: [namaAkta.trim()],
+        actor_name: currentUser.name
+      });
+      if (!dictRes.success) {
+        setIsLoading(false);
+        setDictionaryError(dictRes.error || 'Aturan kamus ditolak.');
+        console.error('Gagal menyimpan aturan kamus:', dictRes.error);
+        return;
+      }
+    }
+
+    const res = await recordSingleAkta(
+      {
+        tanggal_akta: tanggal,
+        jam_akta: jam,
+        nama_akta: namaAkta.trim(),
+        // jenis_akta: jenisAkta,
+        jenis_akta: resolvedJenisAkta,
+        para_pihak: compiledParties,
+        sifat_akta: namaAkta.trim(),
+        bentuk_dokumen: bentukDokumen
+      },
+      currentUser.name,
+      activeRole
+    );
+
+    setIsLoading(false);
+
+    if (res.success && res.akta) {
+      setSuccessAkta(res.akta);
+      setNamaAkta('');
+      setSelectedGroup('OTHER');
+      setSelectedCategoryId(null);
+
+      setJenisAkta('Lainnya / Umum');
+      setClassification(null);
+
+      setIsManualOverride(false);
+      setIsCreatingNewSub(false);
+      setNewSubCategoryName('');
+      setSaveAsAlias(false);
+
+      setParties([
+        { id: `party-${Date.now()}-1`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' },
+        { id: `party-${Date.now()}-2`, primaryName: '', additionalMembers: [], hasQq: false, qq: '' }
+      ]);
+      setParaPihak('');
+      refreshLastCommitted();
+    } else {
+      setValidationError(res.error || 'Terjadi kesalahan saat memproses penomoran transaksional.');
     }
   };
 
@@ -565,22 +588,6 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
       <div className="flex flex-col-reverse lg:grid lg:grid-cols-12 gap-6 items-start">
         {/* Form Container (7 Columns) */}
         <div className="lg:col-span-7 space-y-4 w-full min-w-0">
-          {validationError && (
-            <AlertBanner
-              type="error"
-              title={
-                validationError.includes('E-KRONO') || validationError.includes('lebih awal') || validationError.includes('Interval')
-                  ? "Pelanggaran Validasi Kronologis (SRS BR-05 / BR-06)"
-                  : validationError.includes('uk_periode_nomor_akta') || validationError.includes('duplicate key')
-                    ? "Duplikasi Nomor Akta (Constraint: uk_periode_nomor_akta)"
-                    : validationError.includes('Supabase Error')
-                      ? "Kesalahan Basis Data Supabase"
-                      : "Validasi Formulir Ditolak"
-              }
-              message={validationError}
-            />
-          )}
-
           <form
             onSubmit={handleSubmit}
             className="p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-5 w-full min-w-0 overflow-hidden"
@@ -707,20 +714,64 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                     )
                     : [];
 
+                const isOutOfScope =
+                  !isManualOverride && classification?.status === 'OUT_OF_SCOPE';
+
                 const showInteractiveSelector =
-                  isManualOverride || !classification || classification.status !== 'AUTO';
+                  !isOutOfScope &&
+                  (isManualOverride || !classification || classification.status !== 'AUTO');
+
+                // Gabungkan kandidat utama + alternatives sebagai chip pilihan cepat saat REVIEW
+                const quickReviewCandidates =
+                  classification?.status === 'REVIEW' && classification.category
+                    ? [
+                      {
+                        category: classification.category,
+                        score: classification.score,
+                        confidence: classification.confidence,
+                        isTop: true,
+                      },
+                      ...classification.alternatives.map((alt) => ({
+                        ...alt,
+                        isTop: false,
+                      })),
+                    ]
+                    : [];
 
                 return (
-                  <div className="mt-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 space-y-2 text-[11px]">
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-slate-600 dark:text-slate-300">
-                      <div className="flex flex-col gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <Tag className="w-3.5 h-3.5 text-sky-500 shrink-0 mt-0.5 sm:mt-0" />
+                  <div
+                    className={`mt-2 p-3 rounded-xl border space-y-2.5 text-[11px] ${isOutOfScope
+                      ? 'bg-[oklch(0.97_0.02_25)] dark:bg-[oklch(0.22_0.04_25)] border-[oklch(0.86_0.07_25)] dark:border-[oklch(0.38_0.09_25)]'
+                      : 'bg-slate-50/90 dark:bg-slate-950/60 border-slate-200/80 dark:border-slate-800'
+                      }`}
+                  >
+                    {/* Header Status Klasifikasi */}
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-slate-600 dark:text-slate-300">
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Tag
+                            className={`w-3.5 h-3.5 shrink-0 ${isOutOfScope
+                              ? 'text-[oklch(0.55_0.18_25)] dark:text-[oklch(0.72_0.15_25)]'
+                              : 'text-sky-500'
+                              }`}
+                          />
                           <span className="font-medium whitespace-nowrap">Kategori Akta:</span>
+
+                          {classification?.status === 'REVIEW' && (
+                            <span className="px-1.5 py-0.5 rounded bg-[oklch(0.95_0.05_85)] dark:bg-[oklch(0.28_0.06_85)] text-[oklch(0.45_0.12_75)] dark:text-[oklch(0.82_0.11_85)] border border-[oklch(0.85_0.08_85)] dark:border-[oklch(0.40_0.08_85)] font-mono text-[10px]">
+                              Perlu Tinjauan • Skor Margin {classification.confidence}%
+                            </span>
+                          )}
+
+                          {classification?.status === 'UNKNOWN' && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono text-[10px]">
+                              Belum Dikenali
+                            </span>
+                          )}
                         </div>
 
-                        {!showInteractiveSelector && selectedGroup !== 'OTHER' && (
-                          <div className="flex items-center gap-1.5 flex-wrap pl-5 mb-1">
+                        {!isOutOfScope && !showInteractiveSelector && selectedGroup !== 'OTHER' && (
+                          <div className="flex items-center gap-1.5 flex-wrap pl-5 mb-0.5">
                             <span className="px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
                               {DASHBOARD_GROUP_LABELS[selectedGroup]}
                             </span>
@@ -732,8 +783,8 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                         )}
                       </div>
 
-                      <div className="pl-5 sm:pl-0 pr-2.5 shrink-0 items-right text-right">
-                        {!showInteractiveSelector && (
+                      <div className="pl-5 sm:pl-0 pr-1 shrink-0 text-right">
+                        {!isOutOfScope && !showInteractiveSelector && (
                           <button
                             type="button"
                             onClick={() => setIsManualOverride(true)}
@@ -745,111 +796,186 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                       </div>
                     </div>
 
-                    {
-                      showInteractiveSelector && (
-                        <div className="space-y-2 pt-1">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {/* Dropdown 1: Kelompok Makro (DashboardGroup) */}
-                            <select
-                              value={selectedGroup}
-                              onChange={(e) => {
-                                const nextGroup = e.target.value as DashboardGroup | 'OTHER';
-                                setSelectedGroup(nextGroup);
-                                setIsManualOverride(true);
-                                setIsCreatingNewSub(false);
+                    {/* Poin 5: Banner Peringatan OUT_OF_SCOPE (PPAT vs NON_AKTA) */}
+                    {isOutOfScope && (
+                      <div className="pl-5 space-y-2">
+                        <p className="text-[11px] leading-relaxed text-[oklch(0.40_0.12_25)] dark:text-[oklch(0.84_0.08_25)]">
+                          {classification?.outOfScopeReason === 'PPAT' ? (
+                            <>
+                              <strong>Terdeteksi Akta PPAT:</strong> Judul ini merupakan akta peralihan/pembebanan hak atas tanah yang dicatat dalam buku daftar akta PPAT, bukan Repertorium Notaris.
+                            </>
+                          ) : (
+                            <>
+                              <strong>Terdeteksi Layanan Non-Akta:</strong> Legalisasi, waarmerking, dan covernote dicatat dalam buku register khusus, bukan Akta Notaris.
+                            </>
+                          )}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsManualOverride(true);
+                            setSelectedGroup('CORP');
+                            const firstCat = getActiveDictionarySync().find(
+                              (c) => c.isActive && c.dashboardGroup === 'CORP'
+                            );
+                            if (firstCat) {
+                              setSelectedCategoryId(firstCat.id);
+                              setJenisAkta(firstCat.name);
+                            }
+                          }}
+                          className="text-[10px] font-semibold px-2.5 py-1 rounded-lg border border-[oklch(0.75_0.10_25)] dark:border-[oklch(0.45_0.10_25)] bg-white/80 dark:bg-slate-900 text-[oklch(0.42_0.14_25)] dark:text-[oklch(0.85_0.08_25)] hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                        >
+                          Tetap Pilih Kategori Notaris Secara Manual
+                        </button>
+                      </div>
+                    )}
 
-                                if (nextGroup === 'OTHER') {
+                    {/* Poin 6: Chip Pilihan Cepat Kandidat Teratas saat REVIEW */}
+                    {showInteractiveSelector && quickReviewCandidates.length > 0 && (
+                      <div className="space-y-1.5 pt-0.5">
+                        <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 block">
+                          Kandidat Terdekat (klik untuk memilih cepat):
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {quickReviewCandidates.map((cand) => {
+                            const isSelected =
+                              !isCreatingNewSub && selectedCategoryId === cand.category.id;
+                            return (
+                              <button
+                                key={cand.category.id}
+                                type="button"
+                                onClick={() => {
+                                  setIsManualOverride(true);
+                                  setIsCreatingNewSub(false);
+                                  setSelectedGroup(cand.category.dashboardGroup);
+                                  setSelectedCategoryId(cand.category.id);
+                                  setJenisAkta(cand.category.name);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${isSelected
+                                  ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:border-sky-500'
+                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-sky-400'
+                                  }`}
+                              >
+                                <span>{cand.category.name}</span>
+                                <span
+                                  className={`text-[9px] font-mono px-1 rounded ${isSelected
+                                    ? 'bg-sky-700/80 text-sky-100'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                    }`}
+                                >
+                                  {cand.score}p
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Dropdown Manual Kelompok Makro & Sub-Kategori */}
+                    {showInteractiveSelector && (
+                      <div className="space-y-2 pt-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {/* Dropdown 1: Kelompok Makro (DashboardGroup) */}
+                          <select
+                            value={selectedGroup}
+                            onChange={(e) => {
+                              const nextGroup = e.target.value as DashboardGroup | 'OTHER';
+                              setSelectedGroup(nextGroup);
+                              setIsManualOverride(true);
+                              setIsCreatingNewSub(false);
+
+                              if (nextGroup === 'OTHER') {
+                                setSelectedCategoryId(null);
+                                setJenisAkta('Lainnya / Umum');
+                              } else {
+                                const firstMatch = getActiveDictionarySync().find(
+                                  (c) => c.isActive && c.dashboardGroup === nextGroup
+                                );
+                                if (firstMatch) {
+                                  setSelectedCategoryId(firstMatch.id);
+                                  setJenisAkta(firstMatch.name);
+                                }
+                              }
+                            }}
+                            className="w-full font-medium px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-[11px] focus:outline-none focus:border-sky-500"
+                          >
+                            {(Object.entries(DASHBOARD_GROUP_LABELS) as [DashboardGroup, string][]).map(
+                              ([code, label]) => (
+                                <option key={code} value={code}>
+                                  {label}
+                                </option>
+                              )
+                            )}
+                            <option value="OTHER">Lainnya / Umum</option>
+                          </select>
+
+                          {/* Dropdown 2: Sub-Kategori Spesifik (category.name) */}
+                          {selectedGroup !== 'OTHER' && (
+                            <select
+                              value={isCreatingNewSub ? '__NEW__' : selectedCategoryId ?? ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setIsManualOverride(true);
+
+                                if (val === '__NEW__') {
+                                  setIsCreatingNewSub(true);
                                   setSelectedCategoryId(null);
-                                  setJenisAkta('Lainnya / Umum');
+                                  setNewSubCategoryName(namaAkta.trim().replace(/^akta\s+/i, ''));
+                                  setSaveAsAlias(true);
                                 } else {
-                                  const firstMatch = getActiveDictionarySync().find(
-                                    (c) => c.isActive && c.dashboardGroup === nextGroup
-                                  );
-                                  if (firstMatch) {
-                                    setSelectedCategoryId(firstMatch.id);
-                                    setJenisAkta(firstMatch.name);
+                                  setIsCreatingNewSub(false);
+                                  const chosen = subCategoriesInGroup.find((c) => c.id === val);
+                                  if (chosen) {
+                                    setSelectedCategoryId(chosen.id);
+                                    setJenisAkta(chosen.name);
                                   }
                                 }
                               }}
-                              className="w-full font-medium px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-[11px] focus:outline-none focus:border-sky-500"
+                              className={`w-full font-semibold px-2.5 py-1.5 rounded-lg border text-[11px] focus:outline-none ${classification?.status === 'REVIEW'
+                                ? 'text-amber-900 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800'
+                                : 'text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700'
+                                }`}
                             >
-                              {(Object.entries(DASHBOARD_GROUP_LABELS) as [DashboardGroup, string][]).map(
-                                ([code, label]) => (
-                                  <option key={code} value={code}>
-                                    {label}
-                                  </option>
-                                )
-                              )}
-                              <option value="OTHER">Lainnya / Umum</option>
+                              {subCategoriesInGroup.map((cat) => (
+                                <option key={cat.id} value={cat.id}>
+                                  {cat.name}
+                                </option>
+                              ))}
+                              <option value="__NEW__">+ Buat Sub-Kategori Baru...</option>
                             </select>
-
-                            {/* Dropdown 2: Sub-Kategori Spesifik (category.name) */}
-                            {selectedGroup !== 'OTHER' && (
-                              <select
-                                value={isCreatingNewSub ? '__NEW__' : selectedCategoryId ?? ''}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setIsManualOverride(true);
-
-                                  if (val === '__NEW__') {
-                                    setIsCreatingNewSub(true);
-                                    setSelectedCategoryId(null);
-                                    setNewSubCategoryName(namaAkta.trim().replace(/^akta\s+/i, ''));
-                                    setSaveAsAlias(true);
-                                  } else {
-                                    setIsCreatingNewSub(false);
-                                    const chosen = subCategoriesInGroup.find((c) => c.id === val);
-                                    if (chosen) {
-                                      setSelectedCategoryId(chosen.id);
-                                      setJenisAkta(chosen.name);
-                                    }
-                                  }
-                                }}
-                                className={`w-full font-semibold px-2.5 py-1.5 rounded-lg border text-[11px] focus:outline-none ${classification?.status === 'REVIEW'
-                                  ? 'text-amber-900 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800'
-                                  : 'text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700'
-                                  }`}
-                              >
-                                {subCategoriesInGroup.map((cat) => (
-                                  <option key={cat.id} value={cat.id}>
-                                    {cat.name}
-                                  </option>
-                                ))}
-                                <option value="__NEW__">+ Buat Sub-Kategori Baru...</option>
-                              </select>
-                            )}
-                          </div>
-
-                          {/* Input nama sub-kategori baru jika memilih opsi __NEW__ */}
-                          {selectedGroup !== 'OTHER' && isCreatingNewSub && (
-                            <input
-                              type="text"
-                              value={newSubCategoryName}
-                              onChange={(e) => setNewSubCategoryName(e.target.value)}
-                              onBlur={() => setNewSubCategoryName((prev) => formatDeedTitleCase(prev))}
-                              placeholder="Masukkan nama sub-kategori baru..."
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] focus:outline-none"
-                            />
-                          )}
-
-                          {/* Opsi simpan ke kamus untuk menghindari polusi kamus akibat typo */}
-                          {selectedGroup !== 'OTHER' && !isCreatingNewSub && selectedCategoryId && (
-                            <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none pt-0.5">
-                              <input
-                                type="checkbox"
-                                checked={saveAsAlias}
-                                onChange={(e) => setSaveAsAlias(e.target.checked)}
-                                className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-                              />
-                              <span>
-                                Simpan judul akta ini sebagai alias otomatis untuk{' '}
-                                <strong className="text-slate-800 dark:text-slate-200">{jenisAkta}</strong>
-                              </span>
-                            </label>
                           )}
                         </div>
-                      )
-                    }
+
+                        {/* Input nama sub-kategori baru jika memilih opsi __NEW__ */}
+                        {selectedGroup !== 'OTHER' && isCreatingNewSub && (
+                          <input
+                            type="text"
+                            value={newSubCategoryName}
+                            onChange={(e) => setNewSubCategoryName(e.target.value)}
+                            onBlur={() => setNewSubCategoryName((prev) => formatDeedTitleCase(prev))}
+                            placeholder="Masukkan nama sub-kategori baru..."
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] focus:outline-none"
+                          />
+                        )}
+
+                        {/* Opsi simpan ke kamus */}
+                        {selectedGroup !== 'OTHER' && !isCreatingNewSub && selectedCategoryId && (
+                          <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none pt-0.5">
+                            <input
+                              type="checkbox"
+                              checked={saveAsAlias}
+                              onChange={(e) => setSaveAsAlias(e.target.checked)}
+                              className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                            />
+                            <span>
+                              Simpan judul akta ini sebagai alias otomatis untuk{' '}
+                              <strong className="text-slate-800 dark:text-slate-200">{jenisAkta}</strong>
+                            </span>
+                          </label>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -862,6 +988,30 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
               compiledText={paraPihak}
               onCompiledTextChange={(text) => setParaPihak(text)}
             />
+
+            {validationError && (
+              <AlertBanner
+                type="error"
+                title={
+                  validationError.includes('E-KRONO') || validationError.includes('lebih awal') || validationError.includes('Interval')
+                    ? "Pelanggaran Validasi Kronologis (SRS BR-05 / BR-06)"
+                    : validationError.includes('uk_periode_nomor_akta') || validationError.includes('duplicate key')
+                      ? "Duplikasi Nomor Akta (Constraint: uk_periode_nomor_akta)"
+                      : validationError.includes('Supabase Error')
+                        ? "Kesalahan Basis Data Supabase"
+                        : "Validasi Formulir Ditolak"
+                }
+                message={validationError}
+              />
+            )}
+
+            {dictionaryError && (
+              <AlertBanner
+                type="error"
+                title="Aturan Kamus Kategori Akta Ditolak"
+                message={dictionaryError}
+              />
+            )}
 
             {/* Submit Action */}
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-col-reverse sm:flex-row items-stretch sm:items-center sm:justify-end gap-3">
@@ -1015,7 +1165,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                   {validationError ? 'Validasi Kronologis Gagal' : 'Validasi Kronologi Lolos'}
                 </p>
                 <p className="text-[11px] mt-0.5 leading-relaxed">
-                  {validationError || `${timeDeltaLabel}. Memenuhi syarat interval minimal 15 menit.`}
+                  {validationError || `${timeDeltaLabel}. Memenuhi syarat interval minimal 5 menit.`}
                 </p>
               </div>
             </div>

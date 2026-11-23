@@ -12,6 +12,8 @@ dist
 dist-ssr
 *.local
 
+eval-output/
+
 .env
 .env.*
 !.env.example

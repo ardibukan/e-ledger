@@ -1,0 +1,77 @@
+title;label_id;label_group;alt_ids;expect;confidence;note;frequency
+Addendum Garansi Bank;FIN_PERUBAHAN_GARANSI_BANK;FIN;;AUTO_OK;high;Garansi bank belum ada di kamus;5
+Addendum Perjanjian Kredit;FIN_PERUBAHAN_KREDIT;FIN;;AUTO_OK;high;;8
+Akad Gadai Tabungan;FIN_GADAI_TABUNGAN;FIN;;AUTO_OK;high;Gadai tabungan belum ada (yang ada: saham/deposito/giro);1
+Akad Pembiayaan Berdasarkan Prinsip Murabahah;FIN_PERJANJIAN_PEMBIAYAAN;FIN;;AUTO_OK;medium;Akad = padanan perjanjian syariah;1
+Akad Pembiayaan Line Facility berdasarkan Prinsip Musyarakah;FIN_PERJANJIAN_PEMBIAYAAN;FIN;;AUTO_OK;medium;'musyarakah' juga unique di OBL_BAGI_HASIL;1
+Akad Pembiayaan Musyarakah Mutanaqisah (Mmq);FIN_PERJANJIAN_PEMBIAYAAN;FIN;;AUTO_OK;medium;Sama seperti di atas;2
+Akta Pendirian Koperasi;CORP_KOPERASI_PENDIRIAN;CORP;;AUTO_OK;high;;3
+Akta Pendirian Perseroan Terbatas PT;CORP_PT_PENDIRIAN;CORP;;AUTO_OK;high;;2
+Akta Pendirian Yayasan;CORP_YAYASAN_PENDIRIAN;CORP;;AUTO_OK;high;;3
+Akta Pernyataan Pengembang PT;LEGAL_PERNYATAAN;LEGAL;;AUTO_OK;low;Isi pernyataan tidak diketahui dari judul;2
+Akta Pernyataan Pengembangan PT;LEGAL_PERNYATAAN;LEGAL;;NO_AUTO;low;Kemungkinan salah ketik 'Pengembang';1
+Berita Acara Rapat Pembina Yayasan;RELAAS_BA_RAPAT_YAYASAN;RELAAS;;AUTO_OK;high;Belum ada BA rapat yayasan di kamus;3
+Consent Roya;PROP_CONSENT_ROYA;PROP;;AUTO_OK;low;Consent Roya (atau Akta Consent Roya / Akta Izin Roya) adalah akta otentik yang dibuat oleh Notaris yang berfungsi sebagai pengganti Sertifikat Hak Tanggungan yang asli apabila dokumen tersebut hilang, rusak, atau tercecer.;2
+Garansi Bank;FIN_GARANSI_BANK;FIN;;AUTO_OK;high;Belum ada di kamus;7
+Hibah Saham;OBL_PERJANJIAN_HIBAH;OBL;FAM_HIBAH_NON_PPAT;AUTO_OK;high;;49
+Jual Beli Saham;CORP_PT_JUAL_BELI_SAHAM;CORP;;AUTO_OK;high;;13
+Kuasa;LEGAL_KUASA_UMUM;LEGAL;;NO_AUTO;high;Terlalu generik;3
+Kuasa dan Persetujuan;LEGAL_KUASA_PERSETUJUAN;LEGAL;;AUTO_OK;high;Judul majemuk;5
+Kuasa Menjual;LEGAL_KUASA_MENJUAL;LEGAL;;AUTO_OK;high;;191
+Masuk Sebagai Pesero Keluar Dari Perseroan Dan Perubahan Anggaran Dasar CV;CORP_CV_PERUBAHAN_AD;CORP;;AUTO_OK;medium;Judul majemuk;11
+Pejanjian Sewa Menyewa;OBL_SEWA_MENYEWA;OBL;PROP_SEWA_BANGUNAN|PROP_SEWA_TANAH;NO_AUTO;medium;Salah ketik dan objek sewa tidak disebut;1
+Pelepasan Hak;PROP_PELEPASAN_HAK;PROP;;AUTO_OK;high;;3
+Pembagian Harta Waris;FAM_PEMBAGIAN_WARISAN;FAM;;AUTO_OK;high;;13
+Pemberian Jaminan Pengembang;GAP;FIN;;NO_AUTO;low;Jenis jaminan tidak jelas;1
+Pembubaran Perseroan Komanditer Cv;CORP_CV_PEMBUBARAN;CORP;;AUTO_OK;high;Kamus hanya mengenal 'pembubaran cv';1
+Pemisahan dan Pembagian;AMBIGU;FAM;;NO_AUTO;high;Objek tidak jelas (harta bersama atau waris);1
+Pemisahan Harta Bersama;FAM_PEMBAGIAN_HARTA_BERSAMA;FAM;FAM_PISAH_HARTA;AUTO_OK;medium;Bisa dibaca pisah harta atau pembagian harta;1
+Pendirian Dan Anggaran Dasar Perkumpulan;CORP_PERKUMPULAN_PENDIRIAN;CORP;;AUTO_OK;high;;6
+Pendirian Koperasi;CORP_KOPERASI_PENDIRIAN;CORP;;AUTO_OK;high;;1
+Pendirian Perseroan Komanditer CV;CORP_CV_PENDIRIAN;CORP;;AUTO_OK;high;;14
+Pendirian Perseroan Terbatas PT;CORP_PT_PENDIRIAN;CORP;;AUTO_OK;high;;1
+Pendirian Perusahaan Dagang PD;CORP_UDPD_PENDIRIAN;CORP;;AUTO_OK;high;Perusahaan Dagang belum ada di kamus;1
+Pengakuan Hutang;FIN_PENGAKUAN_UTANG;FIN;;AUTO_OK;high;;140
+Pengakuan Pembiayaaan;FIN_PENGAKUAN_UTANG;FIN;;AUTO_OK;medium;Salah ketik;1
+Pengakuan Pembiayaan;FIN_PENGAKUAN_UTANG;FIN;;AUTO_OK;medium;Kemungkinan pengakuan utang pembiayaan;79
+Perjanjian Beli Kembali (Buy Back Guarantee);FIN_BUY_BACK_GUARANTEE;FIN;;AUTO_OK;medium;Belum ada di kamus;1
+Perjanjian Beli Kembali (Buy Back Guarantee) PT;FIN_BUY_BACK_GUARANTEE;FIN;;AUTO_OK;medium;Belum ada di kamus;2
+Perjanjian Fasilitas Pembiyaan (Line Facility Agreement);FIN_PERJANJIAN_PEMBIAYAAN;FIN;;AUTO_OK;high;Salah ketik 'Pembiyaan';1
+Perjanjian Kawin;FAM_PERJANJIAN_KAWIN;FAM;;AUTO_OK;high;;1
+Perjanjian Kerjasama;OBL_KERJA_SAMA;OBL;;AUTO_OK;high;;3
+Perjanjian Kerjasama Penunjukan Penanggung Jawab Obat;OBL_KERJA_SAMA;OBL;;AUTO_OK;medium;;1
+Perjanjian Kredit;FIN_PERJANJIAN_KREDIT;FIN;;AUTO_OK;high;;31
+Perjanjian Kredit Kepemilikan Rumah;FIN_PERJANJIAN_KREDIT;FIN;;AUTO_OK;high;Jangan terseret ke PROP karena kata 'rumah';1
+Perjanjian Kredit Mandiri Kredit Pemilikan Rumah;FIN_PERJANJIAN_KREDIT;FIN;;AUTO_OK;high;;1
+Perjanjian Pengikatan Jual Beli;PROP_PPJB_TANAH_BANGUNAN;PROP;;AUTO_OK;medium;Objek tidak disebut;71
+Perjanjian Pengikatan Jual-Beli;PROP_PPJB_TANAH_BANGUNAN;PROP;;AUTO_OK;medium;Variasi tanda hubung;190
+Perjanjian Penjaminan Perusahaan;FIN_CORPORATE_GUARANTEE;FIN;;AUTO_OK;medium;Perlu alias 'penjaminan perusahaan';9
+Perjanjian Pinjam Pakai;OBL_PINJAM_PAKAI;OBL;;AUTO_OK;high;;1
+Perjanjian Sewa;OBL_SEWA_MENYEWA;OBL;;AUTO_OK;medium;Objek sewa tidak disebut;1
+Perjanjian Sewa Menyewa;OBL_SEWA_MENYEWA;OBL;;AUTO_OK;medium;Objek sewa tidak disebut;140
+Pernyataan;LEGAL_PERNYATAAN;LEGAL;;NO_AUTO;high;Terlalu generik;11
+Pernyataan Bersama;LEGAL_PERNYATAAN;LEGAL;;AUTO_OK;high;Terlalu generik;1
+Pernyataan Keputusan Rapat Para Pemegang Saham Luar Biasa Perseroan Terbatas PT;CORP_PT_PKR_RUPS;CORP;;AUTO_OK;high;;1
+Pernyataan Keputusan Rapat Perubahan Anggaran Dasar Koperasi;CORP_KOPERASI_PERUBAHAN_AD;CORP;;AUTO_OK;medium;Judul majemuk (keputusan rapat + perubahan AD);12
+Pernyataan Keputusan Rapat Rapat Umum Pemegang Saham Luar Biasa Biasa PT;CORP_PT_PKR_RUPS;CORP;;AUTO_OK;high;Kata 'Rapat' dan 'Biasa' berulang;1
+Pernyataan Keputusan Rapat Rapat Umum Pemegang Saham Luar Biasa Perseroan Terbatas PT;CORP_PT_PKR_RUPS;CORP;;AUTO_OK;high;;1
+Pernyataan Keputusan Rapat Rapat Umum Pemegang Saham Luar Biasa PT;CORP_PT_PKR_RUPS;CORP;;AUTO_OK;high;;7
+Pernyataan Keputusan Rapat Rapat Umum Pemegang Saham Perseroan Terbatas PT;CORP_PT_PKR_RUPS;CORP;;AUTO_OK;high;;1
+Pernyataan Keputusan Rapat Umum Pemegang Saham Luar Biasa Perseroan Terbatas PT;CORP_PT_PKR_RUPS;CORP;;AUTO_OK;high;;1
+Pernyataan Keputusan Rapat Umum Pemegang Saham Luar Biasa PT;CORP_PT_PKR_RUPS;CORP;;AUTO_OK;high;;3
+Pernyataan Keputusan Rapat Umum Pemegang Saham Perseroan Terbatas Pt;CORP_PT_PKR_RUPS;CORP;;AUTO_OK;high;;2
+Pernyataan Keputusan Rapat Yayasan;CORP_YAYASAN_PKR;CORP;;AUTO_OK;high;Bukan PT. Frasa 'pernyataan keputusan rapat' di PKR RUPS berisiko salah AUTO;4
+Pernyataan Keputusan Sirkuler Para Pemegang Saham Perseroan Terbatas PT;CORP_PT_SIRKULER;CORP;;AUTO_OK;high;;90
+Pernyataan Pembatalan Akta Pelepasan Hak;OBL_PEMBATALAN_PERJANJIAN;OBL;PROP_PELEPASAN_HAK|LEGAL_PERNYATAAN;NO_AUTO;low;Judul majemuk;1
+Pernyataan Perwalian;FAM_PERWALIAN;FAM;;AUTO_OK;high;Perwalian belum ada di kamus;4
+Persetujuan dan Kuasa;LEGAL_KUASA_PERSETUJUAN;LEGAL;;AUTO_OK;high;Judul majemuk;3
+Perubahan Anggaran Dasar CV;CORP_CV_PERUBAHAN_AD;CORP;;AUTO_OK;high;;14
+Risalah Rapat Umum Pemegang Saham Luar Biasa Perseroan Terbatas PT;CORP_PT_BA_RUPS;CORP;;AUTO_OK;medium;Risalah RUPS dipetakan ke BA RUPS;2
+Suat Kuasa Membebankan Hak Tanggungan;FIN_SKMHT;FIN;;AUTO_OK;high;Salah ketik 'Suat';3
+Surat Kuasa;LEGAL_KUASA_UMUM;LEGAL;;NO_AUTO;high;Terlalu generik;40
+Surat Kuasa Membebakan Hak Tanggungan;FIN_SKMHT;FIN;;AUTO_OK;high;Salah ketik 'Membebakan';2
+Surat Kuasa Membebankan Hak Tanggungan;FIN_SKMHT;FIN;;AUTO_OK;high;;3
+Surat Kuasa dan Persetujuan;LEGAL_KUASA_PERSETUJUAN;LEGAL;;AUTO_OK;high;Judul majemuk;302
+Surat Kuasa Mengambil;LEGAL_KUASA_KHUSUS;LEGAL;;AUTO_OK;low;Kuasa untuk satu tindakan tertentu;3
+Surat Kuasa Menjual;LEGAL_KUASA_MENJUAL;LEGAL;;AUTO_OK;high;;6
+Surat Wasiat;FAM_WASIAT_UMUM;FAM;;AUTO_OK;medium;Jenis wasiat (umum/rahasia/olografis) tidak disebut;1

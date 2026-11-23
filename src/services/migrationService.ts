@@ -11,9 +11,9 @@ import {
 } from '../utils/dateFormatter';
 import { generateUUID } from '../utils/uuid';
 import * as XLSX from 'xlsx';
-import { classifyNotaryDeed, ClassificationStatus } from '../utils/classifier';
+import { classifyNotaryDeed, ClassificationStatus, ClassificationAlternative } from '../utils/classifier';
 import { ensureDictionarySynced } from './dictionaryService';
-import { DashboardGroup } from '../types/deedCat';
+import { DashboardGroup, OutOfScopeReason } from '../types/deedCat';
 
 export const STORAGE_KEY_AKTA = 'rekapta_deeds';
 export const STORAGE_KEY_COUNTER_REP = 'rekapta_counter_repertorium';
@@ -28,6 +28,8 @@ export interface PhysicalDeedMigrationRow {
   nama_akta: string;
   jenis_akta: string;
   classificationStatus?: ClassificationStatus;
+  outOfScopeReason?: OutOfScopeReason;
+  alternatives?: ClassificationAlternative[];
   dashboardGroup?: DashboardGroup | 'OTHER';
   matchedCategoryId?: string | null;
   para_pihak: string;
@@ -388,11 +390,22 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
       : undefined;
 
     const resolvedCategory = matchedFromExcel ?? classResult.category;
-    const resolvedJenisAkta = resolvedCategory ? resolvedCategory.name : 'Lainnya / Umum';
-    const resolvedStatus: ClassificationStatus = matchedFromExcel ? 'AUTO' : classResult.status;
+    const resolvedStatus: ClassificationStatus = matchedFromExcel
+      ? 'AUTO'
+      : classResult.status;
+
+    const resolvedJenisAkta = resolvedCategory
+      ? resolvedCategory.name
+      : resolvedStatus === 'OUT_OF_SCOPE'
+        ? classResult.outOfScopeReason === 'PPAT'
+          ? 'Di Luar Kewenangan (Akta PPAT)'
+          : 'Layanan Non-Akta'
+        : 'Lainnya / Umum';
+
     const resolvedGroup: DashboardGroup | 'OTHER' = resolvedCategory
       ? resolvedCategory.dashboardGroup
       : 'OTHER';
+
 
     const rawStatus = String(
       extractCellValue(r, 'status', 'keadaan') ?? ''
@@ -434,8 +447,18 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
       }
     }
 
-    const validationStatus = issues.length > 0 ? 'INVALID' : 'VALID';
-    const validationMessage = issues.join('; ');
+    const warnings: string[] = [];
+    if (!matchedFromExcel && classResult.status === 'OUT_OF_SCOPE') {
+      warnings.push(
+        classResult.outOfScopeReason === 'PPAT'
+          ? 'Terdeteksi Akta PPAT (di luar Repertorium Notaris)'
+          : 'Terdeteksi Layanan Non-Akta (Pasal 58 UUJN)'
+      );
+    }
+
+    const validationStatus =
+      issues.length > 0 ? 'INVALID' : warnings.length > 0 ? 'WARNING' : 'VALID';
+    const validationMessage = [...issues, ...warnings].join('; ');
 
     const validIsoDate = dateParsed.isValid ? dateParsed.iso : (tanggalIso || tanggalStr || '2026-09-30');
 
@@ -458,6 +481,8 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
       nama_akta: rawNama,
       jenis_akta: resolvedJenisAkta,
       classificationStatus: resolvedStatus,
+      outOfScopeReason: !matchedFromExcel ? classResult.outOfScopeReason : undefined,
+      alternatives: !matchedFromExcel ? classResult.alternatives : [],
       dashboardGroup: resolvedGroup,
       matchedCategoryId: resolvedCategory?.id ?? null,
       para_pihak: rawPihak,

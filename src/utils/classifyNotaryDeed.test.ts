@@ -1,23 +1,23 @@
 // utils/classifyNotaryDeed.test.ts
 import { describe, it, expect } from 'vitest';
 import { classifyNotaryDeed } from './classifier';
-import { NOTARY_DEED_DICTIONARY } from '../types/deedCat';
+import { DeedCategory, NOTARY_DEED_DICTIONARY } from '../types/deedCat';
 
 describe('NOTARY_DEED_DICTIONARY & classifyNotaryDeed Production Suite', () => {
   // =========================================================================
-  // 1. AUDIT INTEGRITAS STRUKTURAL KAMUS (140 ENTRI)
+  // 1. AUDIT INTEGRITAS STRUKTURAL KAMUS (150 ENTRI)
   // =========================================================================
   describe('1. Dictionary Structural & Integrity Audits', () => {
-    it('should contain exactly 140 entries (137 active and 3 inactive candidates)', () => {
+    it('should contain exactly 150 entries (147 active and 3 inactive candidates)', () => {
       const activeEntries = NOTARY_DEED_DICTIONARY.filter((cat) => cat.isActive);
       const inactiveEntries = NOTARY_DEED_DICTIONARY.filter((cat) => !cat.isActive);
 
-      expect(NOTARY_DEED_DICTIONARY).toHaveLength(140);
-      expect(activeEntries).toHaveLength(137);
+      expect(NOTARY_DEED_DICTIONARY).toHaveLength(150);
+      expect(activeEntries).toHaveLength(147);
       expect(inactiveEntries).toHaveLength(3);
     });
 
-    it('should have strictly unique category IDs across all 140 entries', () => {
+    it('should have strictly unique category IDs across all 150 entries', () => {
       const ids = NOTARY_DEED_DICTIONARY.map((cat) => cat.id);
       const uniqueIds = new Set(ids);
 
@@ -157,30 +157,41 @@ describe('NOTARY_DEED_DICTIONARY & classifyNotaryDeed Production Suite', () => {
   // =========================================================================
   // 4. PEMBLOKIRAN AKTA KEWENANGAN PPAT & LAYANAN NON-AKTA
   // =========================================================================
+  // =========================================================================
+  // 4. PEMBLOKIRAN AKTA KEWENANGAN PPAT & LAYANAN NON-AKTA
+  // =========================================================================
   describe('4. PPAT & Non-Authentic Deed Veto Boundaries', () => {
-    it('should reject PPAT deeds (AJB Tanah, APHT, Hibah Tanah) and return UNKNOWN', () => {
+    it('should reject PPAT deeds (AJB Tanah, APHT, Hibah Tanah) and return OUT_OF_SCOPE', () => {
       const ajbTanah = classifyNotaryDeed('Akta Jual Beli Tanah dan Bangunan');
       const apht = classifyNotaryDeed('Akta Pemberian Hak Tanggungan');
       const hibahTanah = classifyNotaryDeed('Akta Hibah Tanah Hak Milik');
 
-      expect(ajbTanah.status).toBe('UNKNOWN');
+      expect(ajbTanah.status).toBe('OUT_OF_SCOPE');
+      expect(ajbTanah.outOfScopeReason).toBe('PPAT');
       expect(ajbTanah.category).toBeNull();
 
-      expect(apht.status).toBe('UNKNOWN');
+      expect(apht.status).toBe('OUT_OF_SCOPE');
+      expect(apht.outOfScopeReason).toBe('PPAT');
       expect(apht.category).toBeNull();
 
-      expect(hibahTanah.status).toBe('UNKNOWN');
+      expect(hibahTanah.status).toBe('OUT_OF_SCOPE');
+      expect(hibahTanah.outOfScopeReason).toBe('PPAT');
       expect(hibahTanah.category).toBeNull();
     });
 
-    it('should reject non-authentic Notary services (Legalisasi, Waarmerking, Covernote)', () => {
+    it('should reject non-authentic Notary services (Legalisasi, Waarmerking, Covernote) as OUT_OF_SCOPE', () => {
       const legalisasi = classifyNotaryDeed('Legalisasi Surat Perjanjian');
       const waarmerking = classifyNotaryDeed('Waarmerking Dokumen');
       const covernote = classifyNotaryDeed('Covernote Bank');
 
-      expect(legalisasi.status).toBe('UNKNOWN');
-      expect(waarmerking.status).toBe('UNKNOWN');
-      expect(covernote.status).toBe('UNKNOWN');
+      expect(legalisasi.status).toBe('OUT_OF_SCOPE');
+      expect(legalisasi.outOfScopeReason).toBe('NON_AKTA');
+
+      expect(waarmerking.status).toBe('OUT_OF_SCOPE');
+      expect(waarmerking.outOfScopeReason).toBe('NON_AKTA');
+
+      expect(covernote.status).toBe('OUT_OF_SCOPE');
+      expect(covernote.outOfScopeReason).toBe('NON_AKTA');
     });
   });
 
@@ -356,11 +367,12 @@ describe('NOTARY_DEED_DICTIONARY & classifyNotaryDeed Production Suite', () => {
       expect(result.status).not.toBe('AUTO');
     });
 
-    it('10. should return UNKNOWN when all matching candidates are vetoed by excludedKeywords', () => {
+    it('10. should return OUT_OF_SCOPE when title matches PPAT boundary rules', () => {
       const result = classifyNotaryDeed(
         'Akta Jual Beli Tanah dan Bangunan serta Pemberian Hak Tanggungan'
       );
-      expect(result.status).toBe('UNKNOWN');
+      expect(result.status).toBe('OUT_OF_SCOPE');
+      expect(result.outOfScopeReason).toBe('PPAT');
       expect(result.category).toBeNull();
     });
 
@@ -416,6 +428,110 @@ describe('NOTARY_DEED_DICTIONARY & classifyNotaryDeed Production Suite', () => {
       expect(result.score).toBe(85);
       expect(result.margin).toBe(35);
       expect(result.status).toBe('REVIEW');
+    });
+  });
+
+  // =========================================================================
+  // 8. SPAN-BASED LONGEST MATCH (MENGHILANGKAN FRASA PENDEK YANG TERCAKUP)
+  // =========================================================================
+  const mk = (id: string, unique: string[], abbr: string[] = []): DeedCategory => ({
+    id, dashboardGroup: 'LEGAL', name: id, isActive: true,
+    canonicalNames: [`__${id}__`], excludedKeywords: [],
+    uniqueIdentifiers: unique, exactAbbreviations: abbr, supportingKeywords: [],
+  });
+
+  describe('Span-based longest match', () => {
+    const dict = [mk('A', ['kuasa menjual']), mk('B', ['kuasa'])];
+
+    it('membuang frasa pendek kategori lain yang tercakup frasa lebih panjang', () => {
+      const r = classifyNotaryDeed('Akta Kuasa Menjual', dict);
+      expect(r.category?.id).toBe('A');
+      expect(r.status).toBe('AUTO'); // sebelumnya REVIEW (margin 5)
+    });
+
+    it('tidak membuang frasa pendek yang muncul di posisi terpisah', () => {
+      const r = classifyNotaryDeed('Akta Kuasa Menjual dan Kuasa Direksi', dict);
+      expect(r.status).toBe('REVIEW'); // 'kuasa' kedua berdiri sendiri
+    });
+
+    it('tidak menganggap "ad" sebagai bagian dari "badan"', () => {
+      const d = [mk('C', ['ad', 'badan hukum'])];
+      const r = classifyNotaryDeed('Perubahan AD Badan Hukum', d);
+      expect(r.matchedKeywords).toEqual(expect.arrayContaining(['ad', 'badan hukum']));
+    });
+
+    it('rentang identik di dua kategori tetap tie dan menjadi REVIEW', () => {
+      const d = [mk('X', ['hibah']), mk('Y', ['hibah'])];
+      expect(classifyNotaryDeed('Akta Hibah', d).status).toBe('REVIEW');
+    });
+  });
+
+  // =========================================================================
+  // 9. ISOLASI NAMA PIHAK (POIN 4) & KANDIDAT ALTERNATIF (POIN 6)
+  // =========================================================================
+  describe('9. Party Name Isolation & Review Alternatives', () => {
+    it('should ignore misleading keywords inside entity names (PT, CV, Yayasan)', () => {
+      const ptSewa = classifyNotaryDeed('Akta Pendirian PT Sewa Mobil Sejahtera');
+      expect(ptSewa.status).toBe('AUTO');
+      expect(ptSewa.category?.id).toBe('CORP_PT_PENDIRIAN');
+
+      const yayasanHibah = classifyNotaryDeed('Akta Pendirian Yayasan Hibah Bangsa');
+      expect(yayasanHibah.status).toBe('AUTO');
+      expect(yayasanHibah.category?.id).toBe('CORP_YAYASAN_PENDIRIAN');
+    });
+
+    it('should ignore keywords appearing after "antara" party separator', () => {
+      const result = classifyNotaryDeed(
+        'Akta Perjanjian Kerja Sama Operasional antara PT Bank Fidusia Nusantara dan CV Kredit Mandiri'
+      );
+      expect(result.status).toBe('AUTO');
+      expect(result.category?.id).toBe('OBL_KSO');
+    });
+
+    it('should return top runner-up alternatives when status is REVIEW', () => {
+      const result = classifyNotaryDeed(
+        'Akta Perubahan Anggaran Dasar PT dan Perubahan Susunan Direksi'
+      );
+      expect(result.status).toBe('REVIEW');
+      expect(result.alternatives.length).toBeGreaterThan(0);
+      expect(result.alternatives[0].category.id).toBe('CORP_PT_DIREKSI');
+      expect(result.alternatives[0].score).toBe(60);
+    });
+  });
+  describe('10. Regresi hasil review (OOS, nama pihak, judul majemuk)', () => {
+    it.each([
+      ['Akta Pendirian PT Jual Beli Tanah Makmur', 'CORP_PT_PENDIRIAN'],
+      ['Akta Pendirian Yayasan Hibah Tanah Mulia', 'CORP_YAYASAN_PENDIRIAN'],
+      ['Akta Pendirian CV Ajb Sejahtera', 'CORP_CV_PENDIRIAN'],
+      ['Akta Pendirian PT Legalisasi Mandiri', 'CORP_PT_PENDIRIAN'],
+    ])('nama pihak tidak memicu OUT_OF_SCOPE: %s', (title, id) => {
+      const r = classifyNotaryDeed(title);
+      expect(r.status).toBe('AUTO');
+      expect(r.category?.id).toBe(id);
+    });
+
+    it.each([
+      ['Akta Perjanjian Kredit dengan Jaminan Pemberian Hak Tanggungan', 'FIN_PERJANJIAN_KREDIT'],
+      ['Akta Pengakuan Hutang Jual Beli Rumah', 'FIN_PENGAKUAN_UTANG'],
+    ])('frasa PPAT di tengah judul hanya menurunkan ke REVIEW: %s', (title, id) => {
+      const r = classifyNotaryDeed(title);
+      expect(r.status).toBe('REVIEW');
+      expect(r.category?.id).toBe(id);
+    });
+
+    it('frasa PPAT di awal judul tetap OUT_OF_SCOPE keras', () => {
+      expect(classifyNotaryDeed('Akta Jual Beli Tanah dan Bangunan').status).toBe('OUT_OF_SCOPE');
+    });
+
+    it('ekor setelah kata sambung tidak dibuang oleh pemangkasan nama pihak', () => {
+      const r = classifyNotaryDeed('Akta Jual Beli Saham PT Maju Jaya dan Pengakuan Hutang');
+      expect(r.status).toBe('REVIEW');
+    });
+
+    it('hasil UNKNOWN tidak berbagi referensi alternatives', () => {
+      const a = classifyNotaryDeed('zzz');
+      const b = classifyNotaryDeed('yyy');
+      expect(a.alternatives).not.toBe(b.alternatives);
     });
   });
 });

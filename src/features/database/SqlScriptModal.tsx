@@ -246,8 +246,8 @@ BEGIN
 
     IF v_waktu::date = v_last_waktu::date THEN
       v_diff_minutes := EXTRACT(EPOCH FROM (v_waktu - v_last_waktu)) / 60;
-      IF v_diff_minutes < 15 THEN
-        RAISE EXCEPTION 'E-KRONO-02: Interval antara dua akta pada tanggal yang sama minimal 15 menit. Selisih saat ini: % menit dari akta terakhir (%).',
+      IF v_diff_minutes < 5 THEN
+        RAISE EXCEPTION 'E-KRONO-02: Interval antara dua akta pada tanggal yang sama minimal 5 menit. Selisih saat ini: % menit dari akta terakhir (%).',
           ROUND(v_diff_minutes), v_last_waktu;
       END IF;
     END IF;
