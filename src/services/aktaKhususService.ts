@@ -1,9 +1,10 @@
-import { AktaKhusus, AktaKhususInput, UserRole } from '../types';
+import { AktaClassificationMeta, AktaKhusus, AktaKhususInput, UserRole } from '../types';
 import { getSupabaseClient } from '../core/supabase/client';
 import { saveAuditLog } from './auditService';
 import { generateUUID } from '../utils/uuid';
 import { sanitizeTime, sanitizeAndValidateDate, getPeriodeMonth } from '../utils/dateFormatter';
 import { fetchAllDeeds } from './aktaService';
+import { DICTIONARY_VERSION } from './dictionaryService';
 
 export const STORAGE_KEY_AKTA_KHUSUS = 'rekapta_deeds_khusus';
 
@@ -127,7 +128,8 @@ export async function recordAktaKhusus(
     created_at: new Date().toISOString(),
     committed_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-    is_khusus: true
+    is_khusus: true,
+    classification: input.classification
   };
 
   const client = getSupabaseClient();
@@ -151,7 +153,9 @@ export async function recordAktaKhusus(
       p_sifat_akta: input.sifat_akta.trim() || input.nama_akta.trim(),
       p_bentuk_dokumen: input.bentuk_dokumen || 'Minuta',
       p_alasan_khusus: cleanAlasan,
-      p_test_run_id: null
+      p_test_run_id: null,
+      p_dictionary_version: DICTIONARY_VERSION,
+      p_classification: input.classification ?? null,
     });
 
     if (rpcErr || !rpcResult?.success) {
@@ -321,6 +325,7 @@ export type UnifiedDeed = {
   is_khusus?: boolean;
   alasan_khusus?: string;
   created_by_name?: string;
+  classification?: AktaClassificationMeta;
 };
 
 /**
@@ -349,7 +354,8 @@ export async function fetchMergedDeedsForReport(periodeMonth?: string): Promise<
     status: d.status,
     alasan_pembatalan: d.alasan_pembatalan,
     is_khusus: false,
-    created_by_name: d.created_by_name
+    created_by_name: d.created_by_name,
+    classification: d.classification,
   }));
 
   const anomalyUnified: UnifiedDeed[] = anomalyDeeds.map(d => ({
@@ -368,7 +374,8 @@ export async function fetchMergedDeedsForReport(periodeMonth?: string): Promise<
     status: d.status,
     is_khusus: true,
     alasan_khusus: d.alasan_khusus,
-    created_by_name: d.created_by_name
+    created_by_name: d.created_by_name,
+    classification: d.classification,
   }));
 
   const combined = [...regularUnified, ...anomalyUnified];

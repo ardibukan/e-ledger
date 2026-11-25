@@ -1,4 +1,4 @@
-import { Akta, AktaInput, BentukDokumen, UserRole } from '../types';
+import { Akta, AktaClassificationMeta, AktaInput, BentukDokumen, UserRole } from '../types';
 import { getSupabaseClient } from '../core/supabase/client';
 import { validateChronology, combineDateTime } from '../utils/validationRules';
 import { getPeriodeMonth } from '../utils/dateFormatter';
@@ -12,6 +12,8 @@ import {
   getStoredMonthlyCounters,
   saveStoredMonthlyCounters
 } from './migrationService';
+import { classifyNotaryDeed } from '../utils/classifier';
+import { DICTIONARY_VERSION, resolveDashboardGroupFromJenisAkta } from './dictionaryService';
 
 export interface LedgerFilterOptions {
   searchQuery?: string;
@@ -70,7 +72,7 @@ export async function fetchPaginatedDeeds(
     try {
       let query = client
         .from('akta')
-        .select('*', { count: 'exact' });
+        .select('*, akta_klasifikasi(*)', { count: 'exact' });
 
       if (status && status !== 'ALL') {
         query = query.eq('status', status);
@@ -117,13 +119,22 @@ export async function fetchPaginatedDeeds(
 
       if (!error && data) {
         totalCount = count !== null ? count : data.length;
-        deeds = (data as any[]).map((d) => ({
-          ...d,
-          jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
-          waktu_akta: d.waktu_akta
-            ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
-            : `${d.tanggal_akta}T${d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'}`
-        })) as Akta[];
+        deeds = (data as any[]).map((d) => {
+          const rawMeta = Array.isArray(d.akta_klasifikasi)
+            ? d.akta_klasifikasi[0]
+            : d.akta_klasifikasi;
+
+          const { akta_klasifikasi: _omit, ...rest } = d;
+
+          return {
+            ...rest,
+            classification: rawMeta ?? undefined,
+            jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
+            waktu_akta: d.waktu_akta
+              ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
+              : `${d.tanggal_akta}T${d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'}`
+          };
+        }) as Akta[];
 
         // BR-16: Admin cannot read data para pihak
         if (userRole === 'ADMIN') {
@@ -225,7 +236,7 @@ export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[
     try {
       let query = client
         .from('akta')
-        .select('*')
+        .select('*, akta_klasifikasi(*)')
         .order('nomor_repertorium', { ascending: false });
 
       if (filter?.status && filter.status !== 'ALL') {
@@ -383,6 +394,46 @@ export async function recordSingleAkta(
           last_waktu_akta: row.out_waktu_akta,
           updated_at: new Date().toISOString()
         });
+
+        // Bangun metadata dari input UI, atau hitung otomatis jika UI belum mengirimnya
+        const fallbackEval = !input.classification ? classifyNotaryDeed(input.nama_akta) : null;
+        const resolvedGroup = input.classification?.dashboard_group
+          ?? fallbackEval?.category?.dashboardGroup
+          ?? resolveDashboardGroupFromJenisAkta(input.jenis_akta);
+
+        const meta: AktaClassificationMeta = input.classification ?? {
+          category_id: fallbackEval?.category?.id ?? null,
+          dashboard_group: resolvedGroup,
+          jenis_akta_snapshot: input.jenis_akta,
+          status: fallbackEval?.status ?? 'UNKNOWN',
+          match_method: fallbackEval?.matchMethod ?? 'NONE',
+          confidence: fallbackEval?.confidence ?? 0,
+          dictionary_version: DICTIONARY_VERSION,
+          is_manual_override:
+            Boolean(fallbackEval?.category?.name) &&
+            fallbackEval?.category?.name !== input.jenis_akta,
+        };
+
+        const { error: metaError } = await client.rpc('simpan_klasifikasi_akta', {
+          p_akta_id: row.out_id,
+          p_category_id: meta.category_id,
+          p_dashboard_group: meta.dashboard_group,
+          p_jenis_akta_snapshot: meta.jenis_akta_snapshot || input.jenis_akta,
+          p_status: meta.status,
+          p_match_method: meta.match_method,
+          p_confidence: meta.confidence,
+          p_dictionary_version: meta.dictionary_version,
+          p_is_manual_override: meta.is_manual_override,
+          p_alasan_koreksi: meta.alasan_koreksi ?? null,
+          p_actor_name: actorName,
+        });
+
+        if (metaError) {
+          console.warn('Akta tersimpan, namun gagal menyimpan snapshot klasifikasi:', metaError.message);
+        }
+
+        newAkta.classification = meta;
+
         return { success: true, akta: newAkta };
       } else if (error) {
         // Return clear error message from Postgres / Supabase
@@ -642,6 +693,8 @@ export async function correctAkta(
     sifat_akta?: string;
     bentuk_dokumen?: BentukDokumen;
     status?: 'AKTIF' | 'BATAL';
+    alasan_koreksi?: string;
+    classification?: AktaClassificationMeta;
   },
   actorName: string,
   actorRole: UserRole
@@ -724,6 +777,35 @@ export async function correctAkta(
           success: false,
           error: `Database menolak koreksi akta: ${lastErrorMessage}`
         };
+      }
+
+      if (updates.classification || updates.jenis_akta) {
+        const nextJenis = updates.jenis_akta || target?.jenis_akta || 'Lainnya / Umum';
+        const overrideMeta: AktaClassificationMeta = updates.classification ?? {
+          category_id: target?.classification?.category_id ?? null,
+          dashboard_group: resolveDashboardGroupFromJenisAkta(nextJenis),
+          jenis_akta_snapshot: nextJenis,
+          status: 'MANUAL_OVERRIDE',
+          match_method: 'MANUAL',
+          confidence: 100,
+          dictionary_version: DICTIONARY_VERSION,
+          is_manual_override: true,
+          alasan_koreksi: updates.alasan_koreksi ?? 'Koreksi kategori akta',
+        };
+
+        await client.rpc('simpan_klasifikasi_akta', {
+          p_akta_id: aktaId,
+          p_category_id: overrideMeta.category_id,
+          p_dashboard_group: overrideMeta.dashboard_group,
+          p_jenis_akta_snapshot: overrideMeta.jenis_akta_snapshot,
+          p_status: overrideMeta.status,
+          p_match_method: overrideMeta.match_method,
+          p_confidence: overrideMeta.confidence,
+          p_dictionary_version: overrideMeta.dictionary_version,
+          p_is_manual_override: overrideMeta.is_manual_override,
+          p_alasan_koreksi: overrideMeta.alasan_koreksi ?? null,
+          p_actor_name: actorName,
+        });
       }
 
       // 2. Sync local storage mirror secara instan untuk UI

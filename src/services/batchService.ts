@@ -1,10 +1,12 @@
-import { Akta, AktaInput, BatchCommitResult, BatchLog, BatchStagingRow, UserRole } from '../types';
+import { Akta, AktaInput, AktaClassificationMeta, BatchCommitResult, BatchLog, BatchStagingRow, UserRole } from '../types';
 import { validateBatchRows } from '../utils/validationRules';
 import { getPeriodeMonth } from '../utils/dateFormatter';
 import { saveAuditLog } from './auditService';
 import { getSupabaseClient } from '../core/supabase/client';
 import { generateUUID } from '../utils/uuid';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { classifyNotaryDeed } from '../utils/classifier';
+import { DICTIONARY_VERSION, resolveDashboardGroupFromJenisAkta } from './dictionaryService';
 import {
   getStoredDeeds,
   saveStoredDeeds,
@@ -335,9 +337,45 @@ export async function commitBatch(
       // 3. Bangun data Akta lokal berdasarkan hasil RPC
       const now = new Date().toISOString();
 
-      const committedSupabaseDeeds: Akta[] = rpcResult.results.map(
-        (item: any) => {
-          const data = item.data;
+      const committedSupabaseDeeds: Akta[] = await Promise.all(
+        rpcResult.results.map(async (item: any) => {
+          const data = item.data || {};
+          const fallbackEval = !data.classification ? classifyNotaryDeed(data.nama_akta || '') : null;
+          const resolvedGroup = data.classification?.dashboard_group
+            ?? fallbackEval?.category?.dashboardGroup
+            ?? resolveDashboardGroupFromJenisAkta(data.jenis_akta || 'Lainnya / Umum');
+
+          const meta: AktaClassificationMeta = data.classification ?? {
+            category_id: fallbackEval?.category?.id ?? null,
+            dashboard_group: resolvedGroup,
+            jenis_akta_snapshot: data.jenis_akta || 'Lainnya / Umum',
+            status: fallbackEval?.status ?? 'UNKNOWN',
+            match_method: fallbackEval?.matchMethod ?? 'NONE',
+            confidence: fallbackEval?.confidence ?? 0,
+            dictionary_version: DICTIONARY_VERSION,
+            is_manual_override:
+              Boolean(fallbackEval?.category?.name) &&
+              fallbackEval?.category?.name !== data.jenis_akta,
+            alasan_koreksi: null,
+          };
+
+          const { error: metaError } = await client.rpc('simpan_klasifikasi_akta', {
+            p_akta_id: item.out_id,
+            p_category_id: meta.category_id,
+            p_dashboard_group: meta.dashboard_group,
+            p_jenis_akta_snapshot: meta.jenis_akta_snapshot || data.jenis_akta || 'Lainnya / Umum',
+            p_status: meta.status,
+            p_match_method: meta.match_method,
+            p_confidence: meta.confidence,
+            p_dictionary_version: meta.dictionary_version || DICTIONARY_VERSION,
+            p_is_manual_override: Boolean(meta.is_manual_override),
+            p_alasan_koreksi: meta.alasan_koreksi ?? null,
+            p_actor_name: actorName,
+          });
+
+          if (metaError) {
+            console.warn(`Failed to save classification snapshot for deed ${item.out_id}:`, metaError.message);
+          }
 
           return {
             id: item.out_id,
@@ -352,6 +390,7 @@ export async function commitBatch(
             para_pihak: data.para_pihak,
             sifat_akta: data.sifat_akta || data.nama_akta,
             bentuk_dokumen: data.bentuk_dokumen || 'Minuta',
+            classification: meta,
             status: 'AKTIF',
             batch_id: batchLog.id,
             test_run_id: batchLog.test_run_id ?? null,
@@ -360,8 +399,8 @@ export async function commitBatch(
             created_at: now,
             committed_at: now,
             updated_at: now
-          };
-        }
+          } as Akta;
+        })
       );
 
       // 4. Ambil nomor hasil commit dari PostgreSQL

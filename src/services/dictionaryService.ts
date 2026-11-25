@@ -173,6 +173,9 @@ export async function saveCustomDictionaryRule(payload: {
   frasa_kunci: string[];
   supporting_keywords?: string[];
   actor_name?: string;
+  alasan_perubahan?: string;
+  contoh_judul_akta?: string;
+
 }): Promise<{ success: boolean; error?: string }> {
   const cleanedPhrases = Array.from(
     new Set(payload.frasa_kunci.map(sanitizePhrase).filter(Boolean))
@@ -308,6 +311,9 @@ export async function saveCustomDictionaryRule(payload: {
     p_frasa_kunci: phrasesToSave,
     p_supporting_keywords: payload.supporting_keywords ?? [],
     p_actor_name: payload.actor_name ?? 'Pengguna',
+    p_alasan_perubahan: payload.alasan_perubahan ?? 'Penyesuaian hasil review klasifikasi',
+    p_contoh_judul_akta: payload.contoh_judul_akta ?? null,
+    p_dictionary_version: DICTIONARY_VERSION,
   });
 
   if (error) {
@@ -334,7 +340,9 @@ export async function saveCustomDictionaryRule(payload: {
  */
 export async function toggleCustomDictionaryRuleStatus(
   ruleId: string,
-  isActive: boolean
+  isActive: boolean,
+  alasanPerubahan?: string,
+  actorName = 'Pengguna'
 ): Promise<{ success: boolean; error?: string }> {
   const client = getSupabaseClient();
   if (!client) {
@@ -344,6 +352,8 @@ export async function toggleCustomDictionaryRuleStatus(
   const { data, error } = await client.rpc('ubah_status_kamus_kategori_akta', {
     p_id: ruleId,
     p_is_active: isActive,
+    p_alasan_perubahan: alasanPerubahan?.trim() || 'Perubahan status aktif aturan kamus',
+    p_actor_name: actorName,
   });
 
   if (error || !data || data.success !== true) {
@@ -392,4 +402,14 @@ export function getSubCategoryNamesByGroup(group: DashboardGroup): string[] {
     .map((cat) => cat.name);
 
   return Array.from(new Set([...subNames, DASHBOARD_GROUP_LABELS[group]]));
+}
+
+export function getEffectiveDashboardGroup(akta: {
+  jenis_akta: string;
+  classification?: { dashboard_group?: DashboardGroup | 'OTHER' } | null;
+}): DashboardGroup | 'OTHER' {
+  if (akta.classification?.dashboard_group) {
+    return akta.classification.dashboard_group;
+  }
+  return resolveDashboardGroupFromJenisAkta(akta.jenis_akta);
 }

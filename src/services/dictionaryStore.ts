@@ -15,6 +15,9 @@ export interface CustomDictionaryRule {
   frasa_kunci: string[];
   supporting_keywords?: string[];
   is_active: boolean;
+  alasan_perubahan?: string;
+  contoh_judul_akta?: string | null;
+  dictionary_version?: string;
   created_by_name?: string | null;
   created_at?: string;
 }
@@ -71,12 +74,19 @@ export function mergeRulesWithBaseDictionary(
   }));
 
   const categoryMap = new Map<string, DeedCategory>(clonedBase.map((cat) => [cat.id, cat]));
+  const baseReservedKeys = new Set<string>();
+  for (const baseCat of clonedBase) {
+    for (const p of [...baseCat.canonicalNames, ...baseCat.uniqueIdentifiers]) {
+      baseReservedKeys.add(p.toLowerCase().trim());
+    }
+  }
 
   for (const rule of customRules) {
     if (!rule.is_active) continue;
 
     const cleanedPhrases = Array.from(
       new Set(rule.frasa_kunci.map(sanitizePhrase).filter(Boolean))
+    ).filter((phrase) => !baseReservedKeys.has(phrase.toLowerCase().trim())
     );
     if (cleanedPhrases.length === 0) continue;
 

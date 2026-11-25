@@ -1,8 +1,10 @@
-import { Akta, BentukDokumen } from './akta';
+import { Akta, AktaClassificationMeta, BentukDokumen } from './akta';
 
 export type BatchStatus = 'STAGED' | 'VALIDATED' | 'COMMITTED' | 'REJECTED';
 
 export type BatchRowValidationStatus = 'PENDING' | 'VALID' | 'INVALID';
+
+export type BatchClassificationMeta = AktaClassificationMeta;
 
 export interface BatchItemData {
   tanggal_akta: string;
@@ -12,6 +14,7 @@ export interface BatchItemData {
   para_pihak: string;
   sifat_akta: string;
   bentuk_dokumen: BentukDokumen;
+  classification?: BatchClassificationMeta;
 }
 
 export interface BatchStagingRow {

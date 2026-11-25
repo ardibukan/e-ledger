@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   FilePlus2,
@@ -10,7 +10,8 @@ import {
   BarChart3,
   Scale,
   ChevronRight,
-  HardDrive
+  HardDrive,
+  LogOut
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NavLink } from 'react-router-dom';
@@ -51,7 +52,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpenMobile,
   onCloseMobile
 }) => {
-  const { activeRole, currentUser, permissions } = useAuth();
+  const { activeRole, currentUser, permissions, logout } = useAuth();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const coreNavItems: {
     key: NavItemKey;
@@ -265,6 +267,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </NavLink>
 
+        <button
+          type="button"
+          disabled={isLoggingOut}
+          onClick={async () => {
+            try {
+              setIsLoggingOut(true);
+              onCloseMobile();
+              await logout();
+            } finally {
+              setIsLoggingOut(false);
+            }
+          }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 border border-transparent hover:border-rose-200/80 dark:hover:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 disabled:pointer-events-none transition-colors text-left cursor-pointer"
+        >
+          <LogOut className="w-4 h-4 shrink-0" />
+          <span className="truncate">
+            {isLoggingOut ? 'Sedang keluar...' : 'Keluar (Logout)'}
+          </span>
+        </button>
+
         <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 px-1">
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
@@ -299,7 +321,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           : 'pointer-events-none'
           }`}
       >
-        
+
         {/* Background Overlay */}
         <div
           className={`fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity duration-300 ease-out ${isOpenMobile ? 'opacity-100' : 'opacity-0'

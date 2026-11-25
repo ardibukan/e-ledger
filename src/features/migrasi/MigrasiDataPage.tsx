@@ -45,6 +45,7 @@ import {
   ensureDictionarySynced,
   getActiveDictionarySync,
 } from '../../services/dictionaryService';
+import { classifyNotaryDeed } from '../../utils/classifier';
 
 type PendingAction = 'reset' | 'baseline' | 'mock';
 
@@ -64,6 +65,8 @@ export const MigrasiDataPage: React.FC = () => {
   const [isCommitting, setIsCommitting] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'warning'; message: string } | null>(null);
+
+  const [editingRowNo, setEditingRowNo] = useState<number | null>(null);
 
   const [resetDebug, setResetDebug] = useState<{
     action: string;
@@ -85,19 +88,92 @@ export const MigrasiDataPage: React.FC = () => {
 
     const updatedRows = parseResult.rows.map((row) => {
       if (row.rowNo !== rowNo) return row;
+      const isResolvedWarning = row.validationStatus === 'WARNING';
       return {
         ...row,
         jenis_akta: newCategoryName,
         classificationStatus: 'AUTO' as const,
+        outOfScopeReason: undefined,
         dashboardGroup: matchedCat ? matchedCat.dashboardGroup : ('OTHER' as const),
         matchedCategoryId: matchedCat?.id ?? null,
+        matchMethod: 'NONE' as const,
+        confidence: 100,
+        isManualOverride: true,
+        alasanKoreksi: 'Penyesuaian kategori manual pada pratinjau migrasi',
+        validationStatus: isResolvedWarning ? ('VALID' as const) : row.validationStatus,
+        validationMessage: isResolvedWarning ? undefined : row.validationMessage,
       };
     });
 
     setParseResult({
       ...parseResult,
       rows: updatedRows,
+      validCount: updatedRows.filter((r) => r.validationStatus === 'VALID').length,
+      invalidCount: updatedRows.filter((r) => r.validationStatus === 'INVALID').length,
     });
+    setEditingRowNo(null);
+  };
+
+  // Mengembalikan baris ke hasil klasifikasi otomatis awal
+  const handleResetRowCategoryToAuto = (rowNo: number) => {
+    if (!parseResult) return;
+
+    const dict = getActiveDictionarySync();
+
+    const updatedRows = parseResult.rows.map((row) => {
+      if (row.rowNo !== rowNo) return row;
+
+      const classResult = classifyNotaryDeed(row.nama_akta, dict);
+      const resolvedCategory = classResult.category;
+      const resolvedJenisAkta = resolvedCategory
+        ? resolvedCategory.name
+        : classResult.status === 'OUT_OF_SCOPE'
+          ? classResult.outOfScopeReason === 'PPAT'
+            ? 'Di Luar Kewenangan (Akta PPAT)'
+            : 'Layanan Non-Akta'
+          : 'Lainnya / Umum';
+
+      // Kembalikan status WARNING jika baris ini memang OUT_OF_SCOPE dan tidak punya error INVALID lain
+      const isOutOfScope = classResult.status === 'OUT_OF_SCOPE';
+      const outOfScopeMsg =
+        classResult.outOfScopeReason === 'PPAT'
+          ? 'Terdeteksi Akta PPAT (di luar Repertorium Notaris)'
+          : 'Terdeteksi Layanan Non-Akta (Pasal 58 UUJN)';
+
+      return {
+        ...row,
+        jenis_akta: resolvedJenisAkta,
+        classificationStatus: classResult.status,
+        outOfScopeReason: classResult.outOfScopeReason,
+        alternatives: classResult.alternatives,
+        dashboardGroup: resolvedCategory ? resolvedCategory.dashboardGroup : ('OTHER' as const),
+        matchedCategoryId: resolvedCategory?.id ?? null,
+        matchMethod: classResult.matchMethod,
+        confidence: classResult.confidence,
+        isManualOverride: false,
+        alasanKoreksi: null,
+        validationStatus:
+          row.validationStatus === 'INVALID'
+            ? ('INVALID' as const)
+            : isOutOfScope
+              ? ('WARNING' as const)
+              : ('VALID' as const),
+        validationMessage:
+          row.validationStatus === 'INVALID'
+            ? row.validationMessage
+            : isOutOfScope
+              ? outOfScopeMsg
+              : undefined,
+      };
+    });
+
+    setParseResult({
+      ...parseResult,
+      rows: updatedRows,
+      validCount: updatedRows.filter((r) => r.validationStatus === 'VALID').length,
+      invalidCount: updatedRows.filter((r) => r.validationStatus === 'INVALID').length,
+    });
+    setEditingRowNo(null);
   };
 
   const [pendingAction, setPendingAction] =
@@ -220,6 +296,7 @@ export const MigrasiDataPage: React.FC = () => {
     if (!file) return;
 
     setUploadedFileName(file.name);
+    setEditingRowNo(null);
     setIsParsing(true);
     setFeedback(null);
 
@@ -861,9 +938,12 @@ export const MigrasiDataPage: React.FC = () => {
     }
   };
 
+  const warningCount = parseResult?.rows.filter((r) => r.validationStatus === 'WARNING').length ?? 0;
+  const anomalyTotal = (parseResult?.invalidCount ?? 0) + warningCount;
+
   const displayedRows = parseResult?.rows.filter((r) => {
     if (tableFilter === 'VALID') return r.validationStatus === 'VALID';
-    if (tableFilter === 'INVALID') return r.validationStatus === 'INVALID';
+    if (tableFilter === 'INVALID') return r.validationStatus === 'INVALID' || r.validationStatus === 'WARNING';
     return true;
   }) || [];
 
@@ -1071,8 +1151,8 @@ export const MigrasiDataPage: React.FC = () => {
 
               <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50">
                 <span className="text-[10px] text-slate-500 uppercase font-bold">Anomali / Cacat</span>
-                <p className={`text-lg font-bold font-mono mt-0.5 tabular-nums ${parseResult.invalidCount > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
-                  {parseResult.invalidCount}
+                <p className={`text-lg font-bold font-mono mt-0.5 tabular-nums ${anomalyTotal > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
+                  {anomalyTotal}
                 </p>
               </div>
 
@@ -1107,7 +1187,7 @@ export const MigrasiDataPage: React.FC = () => {
                 >
                   Valid ({parseResult.validCount})
                 </button>
-                {parseResult.invalidCount > 0 && (
+                {anomalyTotal > 0 && (
                   <button
                     type="button"
                     onClick={() => setTableFilter('INVALID')}
@@ -1116,7 +1196,7 @@ export const MigrasiDataPage: React.FC = () => {
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
                       }`}
                   >
-                    Anomali ({parseResult.invalidCount})
+                    Anomali ({anomalyTotal})
                   </button>
                 )}
               </div>
@@ -1180,27 +1260,59 @@ export const MigrasiDataPage: React.FC = () => {
                           {r.nama_akta}
                         </td>
                         <td className="p-2.5 font-sans text-center min-w-52 max-w-xs">
-                          {r.classificationStatus === 'AUTO' ? (
+                          {r.classificationStatus === 'AUTO' && editingRowNo !== r.rowNo ? (
                             <div className="flex flex-col items-center gap-0.5">
-                              <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-200/60 dark:border-sky-800/60">
+                              <button
+                                type="button"
+                                onClick={() => setEditingRowNo(r.rowNo)}
+                                title="Klik untuk mengoreksi kategori"
+                                className={`text-[11px] font-semibold px-2 py-0.5 rounded border cursor-pointer transition-colors ${r.isManualOverride
+                                  ? 'text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200/70 dark:border-indigo-800/60 hover:bg-indigo-100/70'
+                                  : 'text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 border-sky-200/60 dark:border-sky-800/60 hover:bg-sky-100/70'
+                                  }`}
+                              >
                                 {r.jenis_akta}
-                              </span>
+                              </button>
+
                               {r.dashboardGroup && r.dashboardGroup !== 'OTHER' && (
                                 <span className="text-[10px] text-slate-400">
                                   {DASHBOARD_GROUP_LABELS[r.dashboardGroup]}
                                 </span>
+                              )}
+
+                              {r.isManualOverride && (
+                                <div className="flex items-center justify-center gap-1 text-[10px]">
+                                  <span className="text-indigo-500 dark:text-indigo-400 font-medium">
+                                    Manual
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResetRowCategoryToAuto(r.rowNo)}
+                                    className="text-sky-600 dark:text-sky-400 hover:underline font-medium cursor-pointer"
+                                  >
+                                    (Reset Auto)
+                                  </button>
+                                </div>
                               )}
                             </div>
                           ) : (
                             <div className="space-y-1">
                               <select
                                 value={r.jenis_akta}
+                                autoFocus={editingRowNo === r.rowNo}
                                 onChange={(e) => handleRowCategoryChange(r.rowNo, e.target.value)}
-                                className={`w-full px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer focus:outline-none ${r.classificationStatus === 'REVIEW'
+                                className={`w-full px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer focus:outline-none ${r.validationStatus === 'WARNING'
+                                  ? 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200'
+                                  : r.classificationStatus === 'REVIEW' || r.classificationStatus === 'UNKNOWN'
                                     ? 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
-                                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                                    : 'border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200'
                                   }`}
                               >
+                                {r.classificationStatus === 'OUT_OF_SCOPE' && (
+                                  <option value={r.jenis_akta} disabled>
+                                    {r.jenis_akta} (Pilih Kategori Sah)
+                                  </option>
+                                )}
                                 <option value="Lainnya / Umum">Lainnya / Umum (Manual)</option>
                                 {getActiveDictionarySync()
                                   .filter((c) => c.isActive)
@@ -1210,9 +1322,35 @@ export const MigrasiDataPage: React.FC = () => {
                                     </option>
                                   ))}
                               </select>
-                              <p className="text-[10px] text-amber-600 dark:text-amber-400 text-center">
-                                {r.classificationStatus === 'REVIEW' ? 'Perlu tinjauan' : 'Tidak dikenali'}
-                              </p>
+                              <div className="flex items-center justify-center gap-2">
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400 text-center">
+                                  {editingRowNo === r.rowNo && r.classificationStatus === 'AUTO'
+                                    ? 'Pilih kategori pengganti'
+                                    : r.classificationStatus === 'REVIEW'
+                                      ? 'Perlu tinjauan'
+                                      : r.classificationStatus === 'OUT_OF_SCOPE'
+                                        ? 'Di luar kewenangan'
+                                        : 'Tidak dikenali'}
+                                </p>
+                                {r.isManualOverride && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResetRowCategoryToAuto(r.rowNo)}
+                                    className="text-[10px] text-sky-600 dark:text-sky-400 hover:underline font-medium cursor-pointer"
+                                  >
+                                    Reset Auto
+                                  </button>
+                                )}
+                                {editingRowNo === r.rowNo && r.classificationStatus === 'AUTO' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingRowNo(null)}
+                                    className="text-[10px] text-slate-500 hover:text-slate-700 dark:text-slate-400 underline cursor-pointer"
+                                  >
+                                    Batal
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           )}
                         </td>

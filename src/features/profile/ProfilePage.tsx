@@ -911,7 +911,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      Username Sistem
+                      Username
                     </label>
                     <input
                       type="text"
@@ -924,7 +924,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ }) => {
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      Alamat Email (Akun Supabase Auth)
+                      Alamat Email
                     </label>
                     <div className="relative">
                       <input

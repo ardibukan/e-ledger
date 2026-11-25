@@ -11,8 +11,8 @@ import {
 } from '../utils/dateFormatter';
 import { generateUUID } from '../utils/uuid';
 import * as XLSX from 'xlsx';
-import { classifyNotaryDeed, ClassificationStatus, ClassificationAlternative } from '../utils/classifier';
-import { ensureDictionarySynced } from './dictionaryService';
+import { classifyNotaryDeed, ClassificationStatus, ClassificationAlternative, ClassificationResult } from '../utils/classifier';
+import { DICTIONARY_VERSION, ensureDictionarySynced } from './dictionaryService';
 import { DashboardGroup, OutOfScopeReason } from '../types/deedCat';
 
 export const STORAGE_KEY_AKTA = 'rekapta_deeds';
@@ -32,6 +32,10 @@ export interface PhysicalDeedMigrationRow {
   alternatives?: ClassificationAlternative[];
   dashboardGroup?: DashboardGroup | 'OTHER';
   matchedCategoryId?: string | null;
+  matchMethod?: ClassificationResult['matchMethod'];
+  confidence?: number;
+  isManualOverride?: boolean;
+  alasanKoreksi?: string | null;
   para_pihak: string;
   sifat_akta: string;
   status: 'AKTIF' | 'BATAL';
@@ -485,6 +489,10 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
       alternatives: !matchedFromExcel ? classResult.alternatives : [],
       dashboardGroup: resolvedGroup,
       matchedCategoryId: resolvedCategory?.id ?? null,
+      matchMethod: matchedFromExcel ? 'EXACT_CANONICAL' : classResult.matchMethod,
+      confidence: matchedFromExcel ? 100 : classResult.confidence,
+      isManualOverride: Boolean(matchedFromExcel),
+      alasanKoreksi: null,
       para_pihak: rawPihak,
       sifat_akta: rawSifat,
       status: rawStatus,
@@ -496,7 +504,7 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
   // Check sequence order & duplicates within the file for repertorium number
   const seenReps = new Set<number>();
   for (const row of rows) {
-    if (row.validationStatus === 'VALID') {
+    if (row.nomor_repertorium > 0 && row.validationStatus !== 'INVALID') {
       if (seenReps.has(row.nomor_repertorium)) {
         row.validationStatus = 'INVALID';
         row.validationMessage = `E-DUP-01: Duplikasi nomor repertorium R-${row.nomor_repertorium} di dalam file migrasi.`;
@@ -586,6 +594,7 @@ export async function commitPhysicalDeedMigration(
       // Pastikan semua waktu dinormalisasi (baik input titik 13.00 maupun titik dua 22:00)
       const sanitizedRowsForRpc = validRows.map((r) => {
         const cleanJam = String(r.jam_akta || '10:00').replace(/\./g, ':');
+        const isOverride = Boolean(r.isManualOverride);
         return {
           rowNo: r.rowNo,
           nomor_repertorium: r.nomor_repertorium,
@@ -597,6 +606,19 @@ export async function commitPhysicalDeedMigration(
           para_pihak: r.para_pihak,
           sifat_akta: r.sifat_akta || r.nama_akta,
           status: r.status,
+          classification: {
+            category_id: r.matchedCategoryId ?? null,
+            dashboard_group: r.dashboardGroup ?? 'OTHER',
+            jenis_akta_snapshot: r.jenis_akta || 'Lainnya / Umum',
+            status: isOverride ? 'MANUAL_OVERRIDE' : (r.classificationStatus ?? 'AUTO'),
+            match_method: isOverride ? 'MANUAL' : (r.matchMethod ?? 'SCORING_ENGINE'),
+            confidence: isOverride ? 100 : (r.confidence ?? 0),
+            dictionary_version: DICTIONARY_VERSION,
+            is_manual_override: isOverride,
+            alasan_koreksi: isOverride
+              ? (r.alasanKoreksi || 'Penyesuaian kategori saat migrasi data fisik')
+              : null,
+          },
         };
       });
 
@@ -661,6 +683,31 @@ export async function commitPhysicalDeedMigration(
           }));
           // await client.from('repertorium').upsert(repInserts, { onConflict: 'nomor_repertorium' });
           await client.from('repertorium').insert(repInserts);
+
+          // Fallback insert ke akta_klasifikasi jika RPC belum diperbarui
+          const rowByRep = new Map(validRows.map((r) => [r.nomor_repertorium, r]));
+          const klasifikasiInserts = insertedAkta.map((ak: any) => {
+            const src = rowByRep.get(Number(ak.nomor_repertorium));
+            const isOverride = Boolean(src?.isManualOverride);
+            return {
+              akta_id: ak.id,
+              category_id: src?.matchedCategoryId ?? null,
+              dashboard_group: src?.dashboardGroup ?? 'OTHER',
+              jenis_akta_snapshot: src?.jenis_akta || ak.jenis_akta || 'Lainnya / Umum',
+              status: isOverride ? 'MANUAL_OVERRIDE' : (src?.classificationStatus ?? 'AUTO'),
+              match_method: isOverride ? 'MANUAL' : (src?.matchMethod ?? 'SCORING_ENGINE'),
+              confidence: isOverride ? 100 : (src?.confidence ?? 0),
+              dictionary_version: DICTIONARY_VERSION,
+              is_manual_override: isOverride,
+              alasan_koreksi: isOverride
+                ? (src?.alasanKoreksi || 'Penyesuaian kategori saat migrasi data fisik')
+                : null,
+              classified_by: ak.created_by ?? null,
+              classified_by_name: actorName,
+            };
+          });
+
+          await client.from('akta_klasifikasi').insert(klasifikasiInserts);
         }
       }
 
@@ -796,7 +843,7 @@ export function generatePhysicalDeedTemplateBlob(): Blob {
       'Nomor Akta': 1,
       'Tanggal Akta (dd-mm-yyyy)': '01-09-2026',
       'Jam Akta (HH:mm / HH.mm)': '09:00',
-      'Nama Akta': 'Akta Jual Beli Tanah',
+      'Nama Akta': 'Perjanjian Pengikatan Jual Beli',
       'Para Pihak': 'Hendra Suwandi (Penjual) dan Bambang Prakoso (Pembeli)',
       'Sifat Akta': 'Peralihan Hak',
       'Status': 'AKTIF'

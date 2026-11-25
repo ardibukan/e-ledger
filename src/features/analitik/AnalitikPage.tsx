@@ -35,6 +35,9 @@ import { classifyNotaryDeed } from '../../utils/classifier';
 import { DashboardGroup } from '../../types/deedCat';
 import { formatDateIndo } from '../../utils/dateFormatter';
 import { Button } from '../../components/ui/Button';
+import { ClassificationDonutChart } from '../../components/chart/ClassificationDonutChart';
+import { MonthlyTrendChart } from '../../components/chart/MonthlyTrendChart';
+// import { generateOneYearDummyDeeds } from '../../utils/mockAnalyticsDeeds';
 
 type ActiveTab = 'overview' | 'heatmap' | 'growth' | 'portfolio' | 'classifier';
 
@@ -72,7 +75,6 @@ export const AnalitikPage: React.FC = () => {
   // Hover states for interactive charts
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
   const [hoveredHeatmapCell, setHoveredHeatmapCell] = useState<HeatmapCell | null>(null);
-  const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
 
   const loadData = async () => {
     setIsLoading(true);
@@ -89,6 +91,31 @@ export const AnalitikPage: React.FC = () => {
       setIsLoading(false);
     }
   };
+
+  // const loadData = async () => {
+  //   setIsLoading(true);
+  //   try {
+  //     // Gunakan data dummy 1 tahun untuk pengujian UI/Chart:
+  //     const dummyDeeds = generateOneYearDummyDeeds();
+  //     setDeeds(dummyDeeds);
+  //     setMetrics({
+  //       nomorRepertoriumTerakhir: dummyDeeds[dummyDeeds.length - 1]?.nomor_repertorium ?? 0,
+  //     } as LedgerMetrics);
+
+  //     /* Kembalikan ke kode produksi ini setelah selesai uji coba:
+  //     const [allMerged, m] = await Promise.all([
+  //       fetchMergedDeedsForReport(),
+  //       fetchLedgerMetrics()
+  //     ]);
+  //     setDeeds(allMerged);
+  //     setMetrics(m);
+  //     */
+  //   } catch (err) {
+  //     console.error('Gagal memuat data analitik:', err);
+  //   } finally {
+  //     setIsLoading(false);
+  //   }
+  // };
 
   useEffect(() => {
     loadData();
@@ -259,6 +286,12 @@ export const AnalitikPage: React.FC = () => {
 
     return { categoryAnalytics: groups, subCategoryAnalytics: subs };
   }, [filteredDeeds, groupColorMap]);
+
+  const topSubCategoryInDominantGroup = useMemo(() => {
+    const topGroup = categoryAnalytics[0];
+    if (!topGroup) return null;
+    return subCategoryAnalytics.find((s) => s.group === topGroup.code) || null;
+  }, [categoryAnalytics, subCategoryAnalytics]);
 
   // 3. Workload Heatmap Matrix (Day of Week × Time Slots)
   const heatmapData = useMemo<{
@@ -673,8 +706,18 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               </div>
             </div>
           </div>
-          <div className="mt-2 text-[10px] sm:text-[11px] leading-snug text-slate-500 dark:text-slate-400 line-clamp-2">
-            Rata-rata {categoryAnalytics[0]?.avgParties || '2.0'} pihak/akta.
+          <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] sm:text-[11px] leading-snug text-slate-600 dark:text-slate-400 truncate">
+            {topSubCategoryInDominantGroup ? (
+              <>
+                Terbanyak:{' '}
+                <strong className="font-semibold text-slate-800 dark:text-slate-200">
+                  {topSubCategoryInDominantGroup.name}
+                </strong>{' '}
+                ({topSubCategoryInDominantGroup.count})
+              </>
+            ) : (
+              'Belum ada dominasi sub-kategori'
+            )}
           </div>
         </div>
       </div>
@@ -904,147 +947,19 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               </p>
             </div>
 
-            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-sky-500" />
-                <span>Akta Baru</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-rose-400" />
-                <span>Akta Batal</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-1 bg-emerald-500 rounded-full" />
-                <span>Tren Kumulatif</span>
-              </div>
-            </div>
           </div>
 
           {/* SVG Multi-Series Interactive Chart */}
-          <div className="relative pt-2">
-            <div className="h-64 sm:h-72 w-full">
-              <svg className="w-full h-full overflow-visible" viewBox="0 0 800 240" preserveAspectRatio="none">
-                <defs>
-                  <linearGradient id="repGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#10b981" stopOpacity="0.25" />
-                    <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
-                  </linearGradient>
-                </defs>
-
-                {/* Horizontal reference grid lines */}
-                <line x1="40" y1="30" x2="780" y2="30" stroke="currentColor" className="text-slate-100 dark:text-slate-800" strokeDasharray="3 3" />
-                <line x1="40" y1="80" x2="780" y2="80" stroke="currentColor" className="text-slate-100 dark:text-slate-800" strokeDasharray="3 3" />
-                <line x1="40" y1="130" x2="780" y2="130" stroke="currentColor" className="text-slate-100 dark:text-slate-800" strokeDasharray="3 3" />
-                <line x1="40" y1="180" x2="780" y2="180" stroke="currentColor" className="text-slate-100 dark:text-slate-800" strokeDasharray="3 3" />
-
-                {/* Y-axis left labels (Volume) */}
-                <text x="35" y="34" textAnchor="end" className="text-[10px] fill-slate-400 font-mono">
-                  {Math.round(monthlyTrajectory.maxMonthlyVolume)}
-                </text>
-                <text x="35" y="109" textAnchor="end" className="text-[10px] fill-slate-400 font-mono">
-                  {Math.round(monthlyTrajectory.maxMonthlyVolume / 2)}
-                </text>
-                <text x="35" y="184" textAnchor="end" className="text-[10px] fill-slate-400 font-mono">0</text>
-
-                {/* Bars for monthly volumes */}
-                {monthlyTrajectory.sortedMonths.map((m, idx) => {
-                  const count = monthlyTrajectory.sortedMonths.length;
-                  const stepX = 720 / Math.max(count, 1);
-                  const x = 60 + idx * stepX + stepX * 0.2;
-                  const barWidth = Math.max(stepX * 0.55, 24);
-
-                  const maxVol = monthlyTrajectory.maxMonthlyVolume || 1;
-                  const activeHeight = (m.active / maxVol) * 150;
-                  const batalHeight = (m.batal / maxVol) * 150;
-                  const yBase = 180;
-
-                  return (
-                    <g
-                      key={m.month}
-                      onMouseEnter={() => setHoveredMonth(m.month)}
-                      onMouseLeave={() => setHoveredMonth(null)}
-                      className="cursor-pointer transition-opacity hover:opacity-80"
-                    >
-                      {/* Active deed bar */}
-                      <rect
-                        x={x}
-                        y={yBase - activeHeight - batalHeight}
-                        width={barWidth}
-                        height={Math.max(activeHeight, 2)}
-                        rx="4"
-                        className="fill-sky-500 dark:fill-sky-600 transition-all"
-                      />
-                      {/* Cancelled deed bar (stacked on top) */}
-                      {batalHeight > 0 && (
-                        <rect
-                          x={x}
-                          y={yBase - batalHeight}
-                          width={barWidth}
-                          height={Math.max(batalHeight, 2)}
-                          rx="2"
-                          className="fill-rose-400 dark:fill-rose-500"
-                        />
-                      )}
-
-                      {/* Month X label */}
-                      <text
-                        x={x + barWidth / 2}
-                        y={202}
-                        textAnchor="middle"
-                        className={`text-[11px] font-semibold ${hoveredMonth === m.month ? 'fill-sky-600 dark:fill-sky-400 font-bold' : 'fill-slate-500 dark:fill-slate-400'
-                          }`}
-                      >
-                        {m.label}
-                      </text>
-
-                      {/* Value label on top of bar */}
-                      <text
-                        x={x + barWidth / 2}
-                        y={yBase - activeHeight - batalHeight - 6}
-                        textAnchor="middle"
-                        className="text-[10px] font-mono fill-slate-700 dark:fill-slate-300 font-bold"
-                      >
-                        {m.total}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {/* Cumulative Line & Area Curve */}
-                {(() => {
-                  const months = monthlyTrajectory.sortedMonths;
-                  if (months.length === 0) return null;
-                  const stepX = 720 / Math.max(months.length, 1);
-                  const minRep = INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus - 50;
-                  const maxRep = Math.max(...months.map(m => m.lastRep), minRep + 200);
-
-                  const points = months.map((m, idx) => {
-                    const x = 60 + idx * stepX + (stepX * 0.55) / 2 + stepX * 0.2;
-                    const normalized = (m.lastRep - minRep) / Math.max(maxRep - minRep, 1);
-                    const y = 170 - normalized * 130;
-                    return { x, y, rep: m.lastRep, month: m.month };
-                  });
-
-                  const pathD = points.reduce((acc, pt, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`, '');
-                  const areaD = `${pathD} L ${points[points.length - 1].x} 180 L ${points[0].x} 180 Z`;
-
-                  return (
-                    <g>
-                      <path d={areaD} fill="url(#repGradient)" />
-                      <path d={pathD} fill="none" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" />
-                      {points.map((pt, i) => (
-                        <g key={i}>
-                          <circle cx={pt.x} cy={pt.y} r="4.5" fill="#10b981" className="stroke-white dark:stroke-slate-900" strokeWidth="2" />
-                          <text x={pt.x} y={pt.y - 10} textAnchor="middle" className="text-[10px] font-mono fill-emerald-600 dark:fill-emerald-400 font-bold">
-                            #{pt.rep}
-                          </text>
-                        </g>
-                      ))}
-                    </g>
-                  );
-                })()}
-              </svg>
-            </div>
+          {/* ECharts Multi-Series Interactive Chart */}
+          <div className="pt-2">
+            {isLoading ? (
+              <div className="h-64 sm:h-72 w-full rounded-xl bg-slate-100/70 dark:bg-slate-800/50 animate-pulse" />
+            ) : (
+              <MonthlyTrendChart
+                data={monthlyTrajectory.sortedMonths}
+                baselineRepertorium={INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus}
+              />
+            )}
           </div>
 
           {/* Monthly Trajectory Insights Card */}
@@ -1081,79 +996,17 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               </p>
             </div>
 
-            {/* SVG Donut */}
-            <div className="relative flex flex-col items-center justify-center py-2">
-              <svg className="w-52 h-52 transform -rotate-90" viewBox="0 0 200 200">
-                {/* Background Ring */}
-                <circle
-                  cx="100"
-                  cy="100"
-                  r="72"
-                  className="stroke-slate-100 dark:stroke-slate-800"
-                  strokeWidth="24"
-                  fill="none"
-                />
-
-                {/* Slices */}
-                {(() => {
-                  const circumference = 2 * Math.PI * 72; // ~452.39
-                  let accumulatedOffset = 0;
-
-                  return categoryAnalytics.map(cat => {
-                    const strokeDash = (cat.percentage / 100) * circumference;
-                    const offset = accumulatedOffset;
-                    accumulatedOffset += strokeDash;
-
-                    const isHovered = hoveredCategory === cat.name;
-
-                    return (
-                      <circle
-                        key={cat.name}
-                        cx="100"
-                        cy="100"
-                        r="72"
-                        stroke={cat.color.hex}
-                        strokeWidth={isHovered ? 28 : 24}
-                        strokeDasharray={`${strokeDash} ${circumference - strokeDash}`}
-                        strokeDashoffset={-offset}
-                        fill="none"
-                        onMouseEnter={() => setHoveredCategory(cat.name)}
-                        onMouseLeave={() => setHoveredCategory(null)}
-                        onClick={() => setSelectedGroup((prev) => (prev === cat.code ? 'ALL' : cat.code))}
-                        className="transition-all duration-300 cursor-pointer"
-                      />
-                    );
-                  });
-                })()}
-              </svg>
-
-              {/* Center KPI in Donut */}
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-                {hoveredCategory ? (
-                  <>
-                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider max-w-[120px] truncate">
-                      {hoveredCategory}
-                    </span>
-                    <span className="text-xl font-bold font-mono text-slate-900 dark:text-slate-100 tabular-nums">
-                      {categoryAnalytics.find(c => c.name === hoveredCategory)?.count || 0}
-                      <span className="text-[11px] font-display text-slate-500"> Akta</span>
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-500">
-                      {categoryAnalytics.find(c => c.name === hoveredCategory)?.percentage.toFixed(1)}%
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-                      Total
-                    </span>
-                    <span className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 tabular-nums">
-                      {stats.totalCount}
-                    </span>
-                    <span className="text-[11px] text-slate-500">Akta Valid</span>
-                  </>
-                )}
-              </div>
+            {/* ECharts Donut */}
+            <div className="w-full flex items-center justify-center py-1">
+              <ClassificationDonutChart
+                categories={categoryAnalytics}
+                totalCount={stats.totalCount}
+                hoveredCategory={hoveredCategory}
+                onHoverCategory={setHoveredCategory}
+                onSelectGroup={(code) =>
+                  setSelectedGroup((prev) => (prev === code ? 'ALL' : code))
+                }
+              />
             </div>
 
             {/* Quick mini-legend below */}

@@ -6,7 +6,7 @@ import { Modal } from '../../components/ui/Modal';
 import { AlertBanner } from '../../components/ui/AlertBanner';
 import { useAuth } from '../../context/AuthContext';
 import { fetchPaginatedDeeds, cancelAkta, correctAkta, deleteAkta } from '../../services/aktaService';
-import { Akta, BentukDokumen } from '../../types';
+import { Akta, AktaClassificationMeta, BentukDokumen, ROLE_PERMISSIONS } from '../../types';
 import { formatDateIndo } from '../../utils/dateFormatter';
 import {
   DASHBOARD_GROUP_LABELS,
@@ -15,6 +15,8 @@ import {
   getSubCategoryNamesByGroup,
   saveCustomDictionaryRule,
   resolveDashboardGroupFromJenisAkta,
+  getEffectiveDashboardGroup,
+  DICTIONARY_VERSION,
 } from '../../services/dictionaryService';
 import { DashboardGroup } from '../../types/deedCat';
 import { classifyNotaryDeed, ClassificationResult } from '../../utils/classifier';
@@ -42,6 +44,8 @@ import { formatDeedTitleCase } from '../../utils/textFormatter';
 
 export const RepertoriumPage: React.FC = () => {
   const { activeRole, currentUser } = useAuth();
+  const permissions = ROLE_PERMISSIONS[activeRole];
+
   const [deeds, setDeeds] = useState<Akta[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -92,6 +96,41 @@ export const RepertoriumPage: React.FC = () => {
     });
   }, []);
 
+  // Check whether current user is allowed to edit a specific deed row
+  const getEditPermissionState = (akta: Akta): { allowed: boolean; reason: string } => {
+    if (akta.status === 'BATAL') {
+      return {
+        allowed: false,
+        reason: 'Akta yang sudah dibatalkan tidak dapat dikoreksi',
+      };
+    }
+
+    if (permissions.canEditDeed === 'NONE') {
+      return {
+        allowed: false,
+        reason: 'Peran Anda tidak memiliki hak akses untuk mengoreksi data akta',
+      };
+    }
+
+    if (permissions.canEditDeed === 'OWN_ONLY') {
+      const isOwnerById = Boolean(akta.created_by && currentUser.id && akta.created_by === currentUser.id);
+      const isOwnerByName = Boolean(
+        akta.created_by_name &&
+        currentUser.name &&
+        akta.created_by_name.trim().toLowerCase() === currentUser.name.trim().toLowerCase()
+      );
+
+      if (!isOwnerById && !isOwnerByName) {
+        return {
+          allowed: false,
+          reason: `Hanya dapat mengoreksi akta milik sendiri (dicatat oleh ${akta.created_by_name || 'pengguna lain'})`,
+        };
+      }
+    }
+
+    return { allowed: true, reason: 'Edit Data Akta (Koreksi)' };
+  };
+
   // Modals - Cancel
   const [selectedAktaForCancel, setSelectedAktaForCancel] = useState<Akta | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -114,6 +153,9 @@ export const RepertoriumPage: React.FC = () => {
   const [isEditCreatingNewSub, setIsEditCreatingNewSub] = useState<boolean>(false);
   const [editNewSubCategoryName, setEditNewSubCategoryName] = useState<string>('');
   const [editSaveAsAlias, setEditSaveAsAlias] = useState<boolean>(false);
+  const [editAlasanKamus, setEditAlasanKamus] = useState<string>('');
+  const canManageDictionary = permissions.canManageDictionary;
+
   const [isInitialEditLoad, setIsInitialEditLoad] = useState<boolean>(false);
   const [editModalError, setEditModalError] = useState<string | null>(null);
 
@@ -186,7 +228,11 @@ export const RepertoriumPage: React.FC = () => {
   };
 
   const openEditModal = (akta: Akta) => {
-    if (akta.status === 'BATAL') return;
+    const editState = getEditPermissionState(akta);
+    if (!editState.allowed) {
+      ShowNotification.error(editState.reason, 'Akses Koreksi Dibatasi');
+      return;
+    }
 
     setSelectedAktaForEdit(akta);
     setEditNamaAkta(akta.nama_akta);
@@ -196,13 +242,17 @@ export const RepertoriumPage: React.FC = () => {
     setEditBentukDokumen(akta.bentuk_dokumen);
     // Sinkronkan group & categoryId awal berdasarkan jenis_akta yang tersimpan
     const activeDict = getActiveDictionarySync();
-    const existingCat = activeDict.find(
-      (c) => c.name.toLowerCase() === akta.jenis_akta.toLowerCase()
-    );
-    const groupCode = resolveDashboardGroupFromJenisAkta(akta.jenis_akta);
+    const existingCat =
+      (akta.classification?.category_id
+        ? activeDict.find((c) => c.id === akta.classification?.category_id)
+        : null) ??
+      activeDict.find((c) => c.name.toLowerCase() === akta.jenis_akta.toLowerCase());
+
+    const groupCode = getEffectiveDashboardGroup(akta);
 
     setEditSelectedGroup(existingCat ? existingCat.dashboardGroup : groupCode);
-    setEditSelectedCategoryId(existingCat ? existingCat.id : null);
+    setEditSelectedCategoryId(akta.classification?.category_id ?? existingCat?.id ?? null);
+    setEditAlasanKamus('');
     setEditClassification(null);
     setIsEditManualOverride(false);
     setIsEditCreatingNewSub(false);
@@ -332,6 +382,7 @@ export const RepertoriumPage: React.FC = () => {
     let resolvedJenisAkta = editJenisAkta;
     let resolvedGroup = editSelectedGroup;
     let resolvedTargetId = editSelectedCategoryId;
+    let createdCustomCategoryId: string | null = null;
 
     if (isEditCreatingNewSub && editNewSubCategoryName.trim()) {
       resolvedJenisAkta = editNewSubCategoryName.trim();
@@ -344,7 +395,7 @@ export const RepertoriumPage: React.FC = () => {
 
     setIsEditing(true);
 
-    if (resolvedGroup !== 'OTHER' && (isEditCreatingNewSub || editSaveAsAlias)) {
+    if (canManageDictionary && resolvedGroup !== 'OTHER' && (isEditCreatingNewSub || editSaveAsAlias)) {
       const dictRes = await saveCustomDictionaryRule({
         tipe_aturan: isEditCreatingNewSub ? 'SUB_KATEGORI_BARU' : 'ALIAS',
         dashboard_group: resolvedGroup,
@@ -352,6 +403,12 @@ export const RepertoriumPage: React.FC = () => {
         nama_sub_kategori: resolvedJenisAkta,
         frasa_kunci: [editNamaAkta.trim()],
         actor_name: currentUser.name,
+        alasan_perubahan:
+          editAlasanKamus.trim() ||
+          (isEditCreatingNewSub
+            ? `Penambahan sub-kategori baru saat koreksi akta "${editNamaAkta.trim()}"`
+            : `Penambahan alias untuk kategori ${resolvedJenisAkta}`),
+        contoh_judul_akta: editNamaAkta.trim(),
       });
 
       if (!dictRes.success) {
@@ -361,8 +418,40 @@ export const RepertoriumPage: React.FC = () => {
         ShowNotification.error(msg, 'Gagal Menyimpan Kamus');
         return;
       }
-      setDictionary(getActiveDictionarySync());
+
+      const updatedDict = getActiveDictionarySync();
+      setDictionary(updatedDict);
+
+      if (isEditCreatingNewSub) {
+        const createdCat = updatedDict.find(
+          (c) => c.id.startsWith('CUSTOM-') && c.name === resolvedJenisAkta
+        );
+        createdCustomCategoryId = createdCat?.id ?? null;
+      }
     }
+
+    const isCategoryChanged =
+      isEditManualOverride ||
+      resolvedJenisAkta !== selectedAktaForEdit.jenis_akta ||
+      editNamaAkta.trim() !== selectedAktaForEdit.nama_akta;
+
+    const finalCategoryId = isEditCreatingNewSub ? createdCustomCategoryId : resolvedTargetId;
+
+    const classificationMeta: AktaClassificationMeta | undefined = isCategoryChanged
+      ? {
+        category_id: finalCategoryId,
+        dashboard_group: resolvedGroup,
+        jenis_akta_snapshot: resolvedJenisAkta,
+        status: isEditManualOverride ? 'MANUAL_OVERRIDE' : latestResult.status,
+        match_method: isEditManualOverride ? 'MANUAL' : latestResult.matchMethod,
+        confidence: isEditManualOverride ? 100 : latestResult.confidence,
+        dictionary_version: DICTIONARY_VERSION,
+        is_manual_override: isEditManualOverride,
+        alasan_koreksi: isEditManualOverride
+          ? editAlasanKamus.trim() || 'Koreksi kategori manual pada buku repertorium'
+          : null,
+      }
+      : undefined;
 
     const res = await correctAkta(
       selectedAktaForEdit.id,
@@ -372,6 +461,8 @@ export const RepertoriumPage: React.FC = () => {
         para_pihak: editParaPihak.trim(),
         sifat_akta: editSifatAkta.trim() || editNamaAkta.trim(),
         bentuk_dokumen: editBentukDokumen,
+        classification: classificationMeta,
+        alasan_koreksi: classificationMeta?.alasan_koreksi ?? undefined,
       },
       currentUser.name,
       activeRole
@@ -712,23 +803,22 @@ export const RepertoriumPage: React.FC = () => {
                           </button>
 
                           {/* Edit Data Akta (Koreksi) */}
-                          {activeRole !== 'ADMIN' && (
-                            <button
-                              onClick={() => openEditModal(akta)}
-                              disabled={akta.status === 'BATAL'}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-slate-400"
-                              title={
-                                akta.status === 'BATAL'
-                                  ? "Akta yang sudah dibatalkan tidak dapat dikoreksi/diedit"
-                                  : "Edit Data Akta (Koreksi)"
-                              }
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                          )}
+                          {permissions.canEditDeed !== 'NONE' && (() => {
+                            const editState = getEditPermissionState(akta);
+                            return (
+                              <button
+                                onClick={() => openEditModal(akta)}
+                                disabled={!editState.allowed}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-slate-400"
+                                title={editState.reason}
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                            );
+                          })()}
 
                           {/* Cancel Akta (NOTARIS & ADMIN) */}
-                          {!isBatal && (activeRole === 'NOTARIS') && (
+                          {!isBatal && permissions.canCancelAkta && (
                             <button
                               onClick={() => openCancelModal(akta)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors cursor-pointer"
@@ -1226,7 +1316,9 @@ export const RepertoriumPage: React.FC = () => {
                                     {cat.name}
                                   </option>
                                 ))}
-                                <option value="__NEW__">+ Buat Sub-Kategori Baru...</option>
+                                {canManageDictionary && (
+                                  <option value="__NEW__">+ Buat Sub-Kategori Baru...</option>
+                                )}
                               </select>
                             )}
                           </div>
@@ -1243,8 +1335,9 @@ export const RepertoriumPage: React.FC = () => {
                             />
                           )}
 
-                          {/* Opsi simpan ke kamus */}
-                          {editSelectedGroup !== 'OTHER' &&
+                          {/* Opsi simpan ke kamus khusus NOTARIS / ADMIN */}
+                          {canManageDictionary &&
+                            editSelectedGroup !== 'OTHER' &&
                             !isEditCreatingNewSub &&
                             editSelectedCategoryId && (
                               <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none pt-0.5">
@@ -1256,12 +1349,21 @@ export const RepertoriumPage: React.FC = () => {
                                 />
                                 <span>
                                   Simpan judul akta ini sebagai alias otomatis untuk{' '}
-                                  <strong className="text-slate-800 dark:text-slate-200">
-                                    {editJenisAkta}
-                                  </strong>
+                                  <strong className="text-slate-800 dark:text-slate-200">{editJenisAkta}</strong>
                                 </span>
                               </label>
                             )}
+
+                          {/* Input alasan perubahan kamus / koreksi kategori */}
+                          {canManageDictionary && editSelectedGroup !== 'OTHER' && (isEditCreatingNewSub || editSaveAsAlias) && (
+                            <input
+                              type="text"
+                              value={editAlasanKamus}
+                              onChange={(e) => setEditAlasanKamus(e.target.value)}
+                              placeholder="Alasan penambahan aturan kamus (untuk riwayat audit)..."
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] focus:outline-none focus:border-sky-500"
+                            />
+                          )}
                         </div>
                       )}
                     </div>
@@ -1473,6 +1575,18 @@ export const RepertoriumPage: React.FC = () => {
               <div className="space-y-1.5">
                 <span className="text-slate-500 font-semibold">Para Pihak:</span>
                 <p className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-line font-mono">{detailAkta.para_pihak}</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-slate-500 font-semibold">Kategori dan Klasifikasi</span>
+                <div className="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-sky-700 dark:text-sky-300">{detailAkta.jenis_akta}</span>
+                  {detailAkta.classification && (
+                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                      {detailAkta.classification.status}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div>

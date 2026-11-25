@@ -17,6 +17,8 @@
     "@supabase/supabase-js": "^2.118.0",
     "@tailwindcss/vite": "^4.3.3",
     "dotenv": "^17.2.3",
+    "echarts": "^6.1.0",
+    "echarts-for-react": "^3.1.0",
     "exceljs": "^4.4.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",

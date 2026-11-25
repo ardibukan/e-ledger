@@ -2,6 +2,18 @@ export type AktaStatus = 'AKTIF' | 'BATAL';
 
 export type BentukDokumen = 'Minuta' | 'Grosse' | 'Salinan';
 
+export interface AktaClassificationMeta {
+  category_id: string | null;
+  dashboard_group: 'CORP' | 'FIN' | 'OBL' | 'PROP' | 'FAM' | 'LEGAL' | 'RELAAS' | 'OTHER';
+  jenis_akta_snapshot: string;
+  status: 'AUTO' | 'REVIEW' | 'OUT_OF_SCOPE' | 'UNKNOWN' | 'MANUAL_OVERRIDE';
+  match_method: 'EXACT_CANONICAL' | 'SCORING_ENGINE' | 'FUZZY_CANONICAL' | 'OUT_OF_SCOPE_RULE' | 'MANUAL' | 'NONE';
+  confidence: number;
+  dictionary_version: string;
+  is_manual_override: boolean;
+  alasan_koreksi?: string | null;
+}
+
 export interface Akta {
   id: string;
   nomor_akta: number;
@@ -12,6 +24,7 @@ export interface Akta {
   waktu_akta: string; // 'YYYY-MM-DDTHH:MM:SS'
   nama_akta: string;
   jenis_akta: string;
+  classification?: AktaClassificationMeta;
   para_pihak: string;
   sifat_akta: string;
   bentuk_dokumen: BentukDokumen;
@@ -36,6 +49,7 @@ export interface AktaInput {
   para_pihak: string;
   sifat_akta: string;
   bentuk_dokumen: BentukDokumen;
+  classification?: AktaClassificationMeta;
 }
 
 export interface AktaCorrectionInput {
@@ -44,6 +58,7 @@ export interface AktaCorrectionInput {
   para_pihak?: string;
   sifat_akta?: string;
   bentuk_dokumen?: BentukDokumen;
+  classification?: AktaClassificationMeta;
 }
 
 export interface AktaCancellationInput {
@@ -63,6 +78,7 @@ export interface AktaKhusus {
   jenis_akta: string;
   para_pihak: string;
   sifat_akta: string;
+  classification?: AktaClassificationMeta;
   bentuk_dokumen: BentukDokumen;
   status: AktaStatus;
   alasan_khusus: string;
@@ -81,6 +97,7 @@ export interface AktaKhususInput {
   jam_akta: string;
   nama_akta: string;
   jenis_akta: string;
+  classification?: AktaClassificationMeta;
   para_pihak: string;
   sifat_akta: string;
   bentuk_dokumen: BentukDokumen;

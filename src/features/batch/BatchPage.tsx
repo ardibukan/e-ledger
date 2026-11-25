@@ -12,7 +12,7 @@ import {
 } from '../../utils/excelParser';
 import { createBatchStaging, commitBatch, fetchBatchCommittedDeeds } from '../../services/batchService';
 import { getStoredCounterRepertorium } from '../../services/migrationService';
-import { AktaInput, BatchLog, BatchStagingRow, BatchCommitResult, BentukDokumen } from '../../types';
+import { AktaInput, BatchLog, BatchStagingRow, BatchCommitResult, BentukDokumen, BatchClassificationMeta } from '../../types';
 import {
   formatDateTimeWIB,
   getTodayDateString,
@@ -21,7 +21,7 @@ import {
   sanitizeTime,
   formatDateIndoFull
 } from '../../utils/dateFormatter';
-import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
+// import { DEFAULT_DEED_CATEGORIES } from '../../core/config/constants';
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -41,6 +41,8 @@ import {
   AlertCircle,
   ChevronDown,
 } from 'lucide-react';
+import { DASHBOARD_GROUP_LABELS, DICTIONARY_VERSION, ensureDictionarySynced, getActiveDictionarySync } from '../../services/dictionaryService';
+import { classifyNotaryDeed } from '../../utils/classifier';
 
 
 /**
@@ -97,15 +99,15 @@ function renderPartiesVertical(partiesText: string) {
   );
 }
 
-function autoClassify(nama: string): string {
-  const lower = (nama || '').toLowerCase();
-  for (const cat of DEFAULT_DEED_CATEGORIES) {
-    if (cat.keywords.some(k => lower.includes(k))) {
-      return cat.name;
-    }
-  }
-  return 'Lainnya / Umum';
-}
+// function autoClassify(nama: string): string {
+//   const lower = (nama || '').toLowerCase();
+//   for (const cat of DEFAULT_DEED_CATEGORIES) {
+//     if (cat.keywords.some(k => lower.includes(k))) {
+//       return cat.name;
+//     }
+//   }
+//   return 'Lainnya / Umum';
+// }
 
 /**
  * Inline Indonesian Date Input (dd-mm-yyyy) with strict calendar validation & sanitization
@@ -255,6 +257,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   const [batchFormat, setBatchFormat] = useState<'standard' | 'fidusia'>('fidusia');
 
   const [expandedErrorRows, setExpandedErrorRows] = useState<Set<string>>(new Set());
+  const [editingRowNo, setEditingRowNo] = useState<number | null>(null);
 
   const toggleErrorRow = (rowId: string) => {
     setExpandedErrorRows(prev => {
@@ -310,6 +313,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
 
   useEffect(() => {
     refreshLastTime();
+    ensureDictionarySynced();
   }, []);
 
   // Upload handler
@@ -319,6 +323,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
 
     setIsProcessing(true);
     setCommitResult(null);
+    setEditingRowNo(null);
 
     try {
       let parsedRows: AktaInput[] = [];
@@ -335,14 +340,17 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       }
 
       // Ensure all rows have auto-classified category and minuta document type
-      const normalizedRows = parsedRows.map(row => ({
-        ...row,
-        jenis_akta: row.jenis_akta || (batchFormat === 'fidusia' ? 'Jaminan Fidusia' : autoClassify(row.nama_akta)),
-        bentuk_dokumen: (row.bentuk_dokumen || 'Minuta') as BentukDokumen,
-        sifat_akta: row.sifat_akta || row.nama_akta
-      }));
-
       const isFidusia = batchFormat === 'fidusia';
+      const normalizedRows = parsedRows.map((row) => {
+        const cls = buildRowClassification(row.nama_akta, isFidusia);
+        return {
+          ...row,
+          jenis_akta: cls.jenis_akta,
+          classification: cls.classification,
+          bentuk_dokumen: (row.bentuk_dokumen || 'Minuta') as BentukDokumen,
+          sifat_akta: row.sifat_akta || row.nama_akta,
+        };
+      });
       const staging = createBatchStaging(
         file.name,
         normalizedRows,
@@ -372,16 +380,21 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   const handleStageInlineRows = () => {
     setIsProcessing(true);
     setCommitResult(null);
+    setEditingRowNo(null);
 
     // Auto classify category from title and default to Minuta
-    const preparedRows: AktaInput[] = inlineRows.map(row => ({
-      ...row,
-      jenis_akta: autoClassify(row.nama_akta),
-      bentuk_dokumen: 'Minuta',
-      sifat_akta: (row.sifat_akta || row.nama_akta).trim()
-    }));
-
     const isFidusia = batchFormat === 'fidusia';
+    const preparedRows: AktaInput[] = inlineRows.map((row) => {
+      const cls = buildRowClassification(row.nama_akta, isFidusia);
+      return {
+        ...row,
+        jenis_akta: cls.jenis_akta,
+        classification: cls.classification,
+        bentuk_dokumen: 'Minuta',
+        sifat_akta: (row.sifat_akta || row.nama_akta).trim(),
+      };
+    });
+
     const staging = createBatchStaging(
       'Entri_Langsung_Grid.xlsx',
       preparedRows,
@@ -406,6 +419,17 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   // Commit batch atomic
   const handleCommit = async () => {
     if (!currentBatchLog || !stagingRows.length) return;
+
+    const outOfScopeRows = stagingRows.filter(
+      (r) => r.data.classification?.status === 'OUT_OF_SCOPE'
+    );
+    if (outOfScopeRows.length > 0) {
+      alert(
+        `Commit ditolak: Terdapat ${outOfScopeRows.length} baris di luar kewenangan Notaris (Akta PPAT / Layanan Non-Akta). Silakan pilih kategori akta yang sah pada kolom Kategori sebelum commit.`
+      );
+      return;
+    }
+
     setIsProcessing(true);
 
     const logToCommit = currentBatchLog;
@@ -450,7 +474,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
         tanggal_akta: lastRow?.tanggal_akta || getTodayDateString(),
         jam_akta: nextJam,
         nama_akta: '',
-        jenis_akta: DEFAULT_DEED_CATEGORIES[0].name,
+        jenis_akta: '',
         para_pihak: '',
         sifat_akta: '',
         bentuk_dokumen: 'Minuta'
@@ -470,6 +494,91 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       updated[index].sifat_akta = value;
     }
     setInlineRows(updated);
+  };
+
+  const buildRowClassification = (
+    namaAkta: string,
+    isFidusiaMode: boolean
+  ): { jenis_akta: string; classification: BatchClassificationMeta } => {
+    const dict = getActiveDictionarySync();
+    const res = classifyNotaryDeed(
+      isFidusiaMode ? 'Akta Jaminan Fidusia' : namaAkta,
+      dict
+    );
+
+    const resolvedJenis = res.category
+      ? res.category.name
+      : res.status === 'OUT_OF_SCOPE'
+        ? res.outOfScopeReason === 'PPAT'
+          ? 'Di Luar Kewenangan (Akta PPAT)'
+          : 'Layanan Non-Akta'
+        : 'Lainnya / Umum';
+
+    return {
+      jenis_akta: resolvedJenis,
+      classification: {
+        category_id: res.category?.id ?? null,
+        dashboard_group: res.category?.dashboardGroup ?? 'OTHER',
+        jenis_akta_snapshot: resolvedJenis,
+        status: isFidusiaMode && res.category ? 'AUTO' : res.status,
+        match_method: res.matchMethod,
+        confidence: isFidusiaMode && res.category ? 100 : res.confidence,
+        is_manual_override: false,
+        alasan_koreksi: null,
+        dictionary_version: DICTIONARY_VERSION
+      },
+    };
+  };
+
+  const handleStagingCategoryChange = (rowId: string, newCategoryName: string) => {
+    const dict = getActiveDictionarySync();
+    const matchedCat = dict.find((c) => c.name === newCategoryName);
+
+    setStagingRows((prev) =>
+      prev.map((row) => {
+        if (row.id !== rowId) return row;
+        return {
+          ...row,
+          data: {
+            ...row.data,
+            jenis_akta: newCategoryName,
+            classification: {
+              category_id: matchedCat?.id ?? null,
+              dashboard_group: matchedCat ? matchedCat.dashboardGroup : 'OTHER',
+              jenis_akta_snapshot: newCategoryName,
+              status: 'MANUAL_OVERRIDE',
+              match_method: 'MANUAL',
+              confidence: 100,
+              dictionary_version: DICTIONARY_VERSION,
+              is_manual_override: true,
+              alasan_koreksi: 'Penyesuaian kategori manual pada pratinjau batch',
+            },
+          },
+        };
+      })
+    );
+    setEditingRowNo(null);
+  };
+
+  // Mengembalikan kategori baris pratinjau ke hasil klasifikasi otomatis awal
+  const handleResetStagingCategoryToAuto = (rowId: string) => {
+    const isFidusiaMode = batchFormat === 'fidusia';
+
+    setStagingRows((prev) =>
+      prev.map((row) => {
+        if (row.id !== rowId) return row;
+        const autoCls = buildRowClassification(row.data.nama_akta, isFidusiaMode);
+        return {
+          ...row,
+          data: {
+            ...row.data,
+            jenis_akta: autoCls.jenis_akta,
+            classification: autoCls.classification,
+          },
+        };
+      })
+    );
+    setEditingRowNo(null);
   };
 
   return (
@@ -525,7 +634,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       )}
 
       {/* Title & Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           {/* Subtitle adaptif sesuai tab/format batch yang aktif */}
           <h2 className="text-2xl font-medium mb-3 transition-colors flex items-center gap-1.5">
@@ -544,7 +653,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {batchFormat === 'fidusia' ? (
             <Button
               size="sm"
@@ -703,7 +812,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                         : 'bg-amber-200/80 text-amber-900 dark:bg-amber-900 dark:text-amber-200'
                         }`}
                     >
-                      {commitResult.persistedTo === 'SUPABASE' ? 'Supabase Cloud' : 'Engine Lokal'}
+                      {commitResult.persistedTo === 'SUPABASE' ? 'E-Ledger Database' : 'Engine Lokal'}
                     </span>
                   )}
                 </div>
@@ -1005,6 +1114,15 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
           const previewStartIndex = (currentPreviewPage - 1) * previewPageSize;
           const previewEndIndex = Math.min(previewStartIndex + previewPageSize, totalPreviewRows);
           const paginatedStagingRows = stagingRows.slice(previewStartIndex, previewEndIndex);
+          const outOfScopeCount = stagingRows.filter(
+            (r) => r.data.classification?.status === 'OUT_OF_SCOPE'
+          ).length;
+          const reviewCategoryCount = stagingRows.filter(
+            (r) =>
+              r.data.classification?.status === 'REVIEW' ||
+              r.data.classification?.status === 'UNKNOWN'
+          ).length;
+          const canCommitBatch = isAllValid && outOfScopeCount === 0;
 
           return (
             <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden space-y-4 p-5 sm:p-6">
@@ -1034,6 +1152,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                     variant="outline"
                     onClick={() => {
                       setCurrentBatchLog(null);
+                      setEditingRowNo(null);
                       setStagingRows([]);
                       setPreviewPage(1);
                     }}
@@ -1045,13 +1164,29 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                     variant="gradient"
                     onClick={handleCommit}
                     isLoading={isProcessing}
-                    disabled={!isAllValid}
+                    disabled={!canCommitBatch}
                     icon={<CheckCircle2 className="w-4 h-4" />}
                   >
                     Commit Batch ({stagingRows.length} Akta)
                   </Button>
                 </div>
               </div>
+
+              {outOfScopeCount > 0 && (
+                <AlertBanner
+                  type="error"
+                  title="Terdapat Dokumen Di Luar Kewenangan Notaris"
+                  message={`${outOfScopeCount} baris terdeteksi sebagai Akta PPAT atau Layanan Non-Akta (Pasal 58 UUJN). Sesuaikan kategori pada tabel pratinjau sebelum melakukan commit.`}
+                />
+              )}
+
+              {outOfScopeCount === 0 && reviewCategoryCount > 0 && (
+                <AlertBanner
+                  type="warning"
+                  title="Konfirmasi Klasifikasi Kategori"
+                  message={`${reviewCategoryCount} baris berstatus "Perlu Tinjauan" atau "Tidak Dikenali". Pastikan kategori sudah sesuai atau klik badge kategori untuk mengubahnya sebelum commit.`}
+                />
+              )}
 
               {!isAllValid && (
                 <AlertBanner
@@ -1069,6 +1204,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                       <th className="p-3.5 w-28 min-w-[110px]">Status</th>
                       <th className="p-3.5 w-44 min-w-[160px]">Tanggal dan Jam</th>
                       <th className="p-3.5 min-w-[200px]">Nama Akta</th>
+                      <th className="p-3.5 min-w-[200px]">Kategori</th>
                       <th className="p-3.5 min-w-[240px]">Para Pihak</th>
                       <th className="p-3.5 min-w-[190px] max-w-[280px]">Keterangan Validasi</th>
                     </tr>
@@ -1109,6 +1245,115 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                         <td className="p-3.5 font-medium text-slate-900 dark:text-slate-100">
                           {row.data.nama_akta}
                         </td>
+                        <td className="p-3.5 align-middle text-center">
+                          {(() => {
+                            const cls = row.data.classification;
+                            const status = cls?.status ?? 'AUTO';
+                            const isManual = Boolean(cls?.is_manual_override);
+                            const isResolvedBadge =
+                              (status === 'AUTO' || status === 'MANUAL_OVERRIDE') &&
+                              editingRowNo !== row.row_no;
+
+                            if (isResolvedBadge) {
+                              return (
+                                <div className="flex flex-col items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingRowNo(row.row_no)}
+                                    title="Klik untuk mengoreksi kategori"
+                                    className={`text-[11px] font-semibold px-2 py-0.5 rounded border cursor-pointer transition-colors ${isManual
+                                      ? 'text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200/70 dark:border-indigo-800/60 hover:bg-indigo-100/70'
+                                      : 'text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 border-sky-200/60 dark:border-sky-800/60 hover:bg-sky-100/70'
+                                      }`}
+                                  >
+                                    {row.data.jenis_akta}
+                                  </button>
+
+                                  {cls?.dashboard_group && cls.dashboard_group !== 'OTHER' && (
+                                    <span className="text-[10px] text-slate-400">
+                                      {DASHBOARD_GROUP_LABELS[cls.dashboard_group]}
+                                    </span>
+                                  )}
+
+                                  {isManual && (
+                                    <div className="flex items-center justify-center gap-1 text-[10px]">
+                                      <span className="text-indigo-500 dark:text-indigo-400 font-medium">
+                                        Manual
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleResetStagingCategoryToAuto(row.id)}
+                                        className="text-sky-600 dark:text-sky-400 hover:underline font-medium cursor-pointer"
+                                      >
+                                        (Reset Auto)
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div className="space-y-1">
+                                <select
+                                  value={row.data.jenis_akta}
+                                  autoFocus={editingRowNo === row.row_no}
+                                  onChange={(e) => handleStagingCategoryChange(row.id, e.target.value)}
+                                  className={`w-full px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer focus:outline-none ${status === 'OUT_OF_SCOPE'
+                                    ? 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200'
+                                    : status === 'REVIEW' || status === 'UNKNOWN'
+                                      ? 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+                                      : 'border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200'
+                                    }`}
+                                >
+                                  {status === 'OUT_OF_SCOPE' && (
+                                    <option value={row.data.jenis_akta} disabled>
+                                      {row.data.jenis_akta} (Pilih Kategori Sah)
+                                    </option>
+                                  )}
+                                  <option value="Lainnya / Umum">Lainnya / Umum (Manual)</option>
+                                  {getActiveDictionarySync()
+                                    .filter((c) => c.isActive)
+                                    .map((cat) => (
+                                      <option key={cat.id} value={cat.name}>
+                                        {cat.name}
+                                      </option>
+                                    ))}
+                                </select>
+
+                                <div className="flex items-center justify-center gap-2">
+                                  <p className="text-[10px] text-amber-600 dark:text-amber-400 text-center">
+                                    {editingRowNo === row.row_no && (status === 'AUTO' || status === 'MANUAL_OVERRIDE')
+                                      ? 'Pilih kategori pengganti'
+                                      : status === 'REVIEW'
+                                        ? 'Perlu tinjauan'
+                                        : status === 'OUT_OF_SCOPE'
+                                          ? 'Di luar kewenangan'
+                                          : 'Tidak dikenali'}
+                                  </p>
+                                  {isManual && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleResetStagingCategoryToAuto(row.id)}
+                                      className="text-[10px] text-sky-600 dark:text-sky-400 hover:underline font-medium cursor-pointer"
+                                    >
+                                      Reset Auto
+                                    </button>
+                                  )}
+                                  {editingRowNo === row.row_no && (status === 'AUTO' || status === 'MANUAL_OVERRIDE') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingRowNo(null)}
+                                      className="text-[10px] text-slate-500 hover:text-slate-700 dark:text-slate-400 underline cursor-pointer"
+                                    >
+                                      Batal
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </td>
                         <td className="p-3.5 text-slate-700 dark:text-slate-300 align-top text-left">
                           {renderPartiesVertical(row.data.para_pihak)}
                         </td>
@@ -1136,8 +1381,8 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
 
                               <div
                                 className={`grid transition-all duration-300 ease-in-out ${expandedErrorRows.has(String(row.id))
-                                    ? 'grid-rows-[1fr] opacity-100 mt-2'
-                                    : 'grid-rows-[0fr] opacity-0'
+                                  ? 'grid-rows-[1fr] opacity-100 mt-2'
+                                  : 'grid-rows-[0fr] opacity-0'
                                   }`}
                               >
                                 <div className="overflow-hidden">

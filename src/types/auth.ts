@@ -24,6 +24,7 @@ export interface RolePermission {
   canExportReports: boolean; // Staf Input & Notaris
   canImportMigration: boolean; // Only Admin (write-only, cannot view parties)
   canManageBackups: boolean;
+  canManageDictionary: boolean; 
 }
 
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
@@ -38,6 +39,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
     canExportReports: false,
     canImportMigration: false,
     canManageBackups: false,
+    canManageDictionary: false,
   },
   NOTARIS: {
     canRecordSingle: true,
@@ -50,6 +52,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
     canExportReports: true,
     canImportMigration: false,
     canManageBackups: false,
+    canManageDictionary: true,
   },
   ADMIN: {
     canRecordSingle: false,
@@ -62,5 +65,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
     canExportReports: false,
     canImportMigration: true,
     canManageBackups: true,
+    canManageDictionary: true,
   },
 };

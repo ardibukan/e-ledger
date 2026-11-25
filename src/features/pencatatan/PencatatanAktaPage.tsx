@@ -24,12 +24,14 @@ import {
 import { classifyNotaryDeed, ClassificationResult } from '../../utils/classifier';
 import {
   DASHBOARD_GROUP_LABELS,
+  DICTIONARY_VERSION,
   ensureDictionarySynced,
   getActiveDictionarySync,
   saveCustomDictionaryRule,
 } from '../../services/dictionaryService';
 import { DashboardGroup } from '../../types/deedCat';
-import { Akta, BentukDokumen } from '../../types';
+import { Akta, AktaClassificationMeta, BentukDokumen, ROLE_PERMISSIONS } from '../../types';
+
 import {
   Clock,
   CheckCircle2,
@@ -85,6 +87,8 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
   const [isCreatingNewSub, setIsCreatingNewSub] = useState<boolean>(false);
   const [newSubCategoryName, setNewSubCategoryName] = useState<string>('');
   const [saveAsAlias, setSaveAsAlias] = useState<boolean>(false);
+  const [alasanKamus, setAlasanKamus] = useState<string>('');
+  const canManageDictionary = activeRole ? ROLE_PERMISSIONS[activeRole].canManageDictionary : false;
   const [bentukDokumen] = useState<BentukDokumen>('Minuta');
 
   // Iterative Parties with multiple members/persetujuan and QQ at the end
@@ -365,6 +369,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     let resolvedJenisAkta = jenisAkta;
     let resolvedGroup = selectedGroup;
     let resolvedTargetId = selectedCategoryId;
+    let createdCustomCategoryId: string | null = null;
 
     if (isCreatingNewSub && newSubCategoryName.trim()) {
       resolvedJenisAkta = newSubCategoryName.trim();
@@ -387,23 +392,51 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     }
 
     // Sifat Akta diambil otomatis dari Nama / Judul Akta untuk rekap
-    // Simpan aturan ke kamus_kategori_akta secara non-blocking jika diminta pengguna
-    if (resolvedGroup !== 'OTHER' && (isCreatingNewSub || saveAsAlias)) {
+    // Simpan aturan ke kamus_kategori_akta secara non-blocking hanya jika berwenang & diminta pengguna
+    if (canManageDictionary && resolvedGroup !== 'OTHER' && (isCreatingNewSub || saveAsAlias)) {
       const dictRes = await saveCustomDictionaryRule({
         tipe_aturan: isCreatingNewSub ? 'SUB_KATEGORI_BARU' : 'ALIAS',
         dashboard_group: resolvedGroup,
         target_category_id: isCreatingNewSub ? null : resolvedTargetId,
         nama_sub_kategori: resolvedJenisAkta,
         frasa_kunci: [namaAkta.trim()],
-        actor_name: currentUser.name
+        actor_name: currentUser.name,
+        alasan_perubahan:
+          alasanKamus.trim() ||
+          (isCreatingNewSub
+            ? `Penambahan sub-kategori baru untuk judul "${namaAkta.trim()}"`
+            : `Penambahan alias untuk kategori ${resolvedJenisAkta}`),
+        contoh_judul_akta: namaAkta.trim(),
       });
+
       if (!dictRes.success) {
         setIsLoading(false);
         setDictionaryError(dictRes.error || 'Aturan kamus ditolak.');
         console.error('Gagal menyimpan aturan kamus:', dictRes.error);
         return;
       }
+
+      if (isCreatingNewSub) {
+        const createdCat = getActiveDictionarySync().find(
+          (c) => c.id.startsWith('CUSTOM-') && c.name === resolvedJenisAkta
+        );
+        createdCustomCategoryId = createdCat?.id ?? null;
+      }
     }
+
+    // Bangun snapshot klasifikasi permanen agar category_id & status override tidak hilang
+    const finalCategoryId = isCreatingNewSub ? createdCustomCategoryId : resolvedTargetId;
+    const classificationMeta: AktaClassificationMeta = {
+      category_id: finalCategoryId,
+      dashboard_group: resolvedGroup,
+      jenis_akta_snapshot: resolvedJenisAkta,
+      status: isManualOverride ? 'MANUAL_OVERRIDE' : latestResult.status,
+      match_method: isManualOverride ? 'MANUAL' : latestResult.matchMethod,
+      confidence: isManualOverride ? 100 : latestResult.confidence,
+      dictionary_version: DICTIONARY_VERSION,
+      is_manual_override: isManualOverride,
+      alasan_koreksi: isManualOverride ? (alasanKamus.trim() || 'Pilihan kategori manual saat pencatatan') : null,
+    };
 
     const res = await recordSingleAkta(
       {
@@ -414,7 +447,8 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
         jenis_akta: resolvedJenisAkta,
         para_pihak: compiledParties,
         sifat_akta: namaAkta.trim(),
-        bentuk_dokumen: bentukDokumen
+        bentuk_dokumen: bentukDokumen,
+        classification: classificationMeta
       },
       currentUser.name,
       activeRole
@@ -942,7 +976,9 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                                   {cat.name}
                                 </option>
                               ))}
-                              <option value="__NEW__">+ Buat Sub-Kategori Baru...</option>
+                              {canManageDictionary && (
+                                <option value="__NEW__">+ Buat Sub-Kategori Baru...</option>
+                              )}
                             </select>
                           )}
                         </div>
@@ -960,7 +996,8 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                         )}
 
                         {/* Opsi simpan ke kamus */}
-                        {selectedGroup !== 'OTHER' && !isCreatingNewSub && selectedCategoryId && (
+                        {/* Opsi tata kelola kamus khusus NOTARIS / ADMIN */}
+                        {canManageDictionary && selectedGroup !== 'OTHER' && !isCreatingNewSub && selectedCategoryId && (
                           <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none pt-0.5">
                             <input
                               type="checkbox"
@@ -973,6 +1010,17 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                               <strong className="text-slate-800 dark:text-slate-200">{jenisAkta}</strong>
                             </span>
                           </label>
+                        )}
+
+                        {/* Input alasan perubahan kamus untuk jejak audit (muncul jika menyimpan alias/sub-kategori baru) */}
+                        {canManageDictionary && selectedGroup !== 'OTHER' && (isCreatingNewSub || saveAsAlias) && (
+                          <input
+                            type="text"
+                            value={alasanKamus}
+                            onChange={(e) => setAlasanKamus(e.target.value)}
+                            placeholder="Alasan penambahan aturan kamus (opsional, untuk riwayat audit)..."
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] focus:outline-none focus:border-sky-500"
+                          />
                         )}
                       </div>
                     )}
