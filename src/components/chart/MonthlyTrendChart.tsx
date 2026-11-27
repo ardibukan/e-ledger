@@ -24,6 +24,8 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
   baselineRepertorium,
 }) => {
   const [rangePreset, setRangePreset] = useState<RangePreset>('ALL');
+  const [hiddenSeries, setHiddenSeries] = useState<Record<string, boolean>>({});
+
   const visibleData = useMemo(() => {
     if (data.length === 0 || rangePreset === 'ALL') return data;
 
@@ -40,6 +42,59 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
     return data;
   }, [data, rangePreset]);
 
+  // Instance khusus Legend bawaan ECharts (-o-) agar tetap diam saat chart di-scroll
+  const legendOption: EChartsOption = useMemo(
+    () => ({
+      animation: false,
+      legend: {
+        show: true,
+        top: 'middle',
+        left: 'center',
+        itemWidth: 12,
+        itemHeight: 10,
+        itemGap: 16,
+        selected: {
+          'Akta Baru': !hiddenSeries['Akta Baru'],
+          'Akta Batal': !hiddenSeries['Akta Batal'],
+          'Tren Kumulatif': !hiddenSeries['Tren Kumulatif'],
+        },
+        textStyle: {
+          color: '#64748b',
+          fontSize: 11,
+          fontWeight: 500,
+          fontFamily: 'inherit',
+        },
+      },
+      xAxis: { show: false, data: [] },
+      yAxis: { show: false },
+      series: [
+        {
+          name: 'Akta Baru',
+          type: 'bar',
+          data: [],
+          itemStyle: { color: '#0ea5e9' },
+        },
+        {
+          name: 'Akta Batal',
+          type: 'bar',
+          data: [],
+          itemStyle: { color: '#fb7185' },
+        },
+        {
+          name: 'Tren Kumulatif',
+          type: 'line',
+          symbol: 'circle',
+          symbolSize: 8,
+          data: [],
+          lineStyle: { color: '#10b981', width: 2.5 },
+          itemStyle: { color: '#10b981', borderColor: '#ffffff', borderWidth: 2 },
+        },
+      ],
+    }),
+    [hiddenSeries]
+  );
+
+  // Instance Chart Utama (tanpa legend internal karena sudah di atas)
   const option: EChartsOption = useMemo(() => {
     const labels = visibleData.map((d) => d.label);
     const activeData = visibleData.map((d) => d.active);
@@ -51,24 +106,20 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
     const minRep = Math.max(0, Math.min(baselineRepertorium, firstRepInView) - 50);
     const maxRep = Math.max(...visibleData.map((m) => m.lastRep), minRep + 200);
 
+    const isBatalHidden = !!hiddenSeries['Akta Batal'];
+    const isActiveHidden = !!hiddenSeries['Akta Baru'];
+
     return {
       animation: true,
       animationDuration: 650,
       animationEasing: 'cubicOut',
       legend: {
-        show: true,
-        top: 0,
-        left: 8,
-        itemWidth: 12,
-        itemHeight: 8,
-        itemGap: 14,
-        textStyle: {
-          color: '#64748b',
-          fontSize: 11,
-          fontWeight: 500,
-          fontFamily: 'inherit',
+        show: false,
+        selected: {
+          'Akta Baru': !hiddenSeries['Akta Baru'],
+          'Akta Batal': !hiddenSeries['Akta Batal'],
+          'Tren Kumulatif': !hiddenSeries['Tren Kumulatif'],
         },
-        data: ['Akta Baru', 'Akta Batal', 'Tren Kumulatif'],
       },
       tooltip: {
         trigger: 'axis',
@@ -116,7 +167,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
         },
       },
       grid: {
-        top: 56,
+        top: 28,
         right: 16,
         bottom: 26,
         left: 38,
@@ -156,23 +207,10 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
           type: 'value',
           min: minRep,
           max: maxRep,
-          show: false, // Sembunyikan sumbu kanan seperti SVG lama karena nilai #rep sudah tertulis di titik
+          show: false,
         },
       ],
       series: [
-        {
-          name: 'Akta Baru',
-          type: 'bar',
-          stack: 'volume',
-          yAxisIndex: 0,
-          barWidth: '45%',
-          barMaxWidth: 80,
-          data: activeData,
-          itemStyle: {
-            color: '#0ea5e9',
-            borderRadius: [0, 0, 4, 4],
-          },
-        },
         {
           name: 'Akta Batal',
           type: 'bar',
@@ -183,7 +221,32 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
           data: batalData,
           itemStyle: {
             color: '#fb7185',
-            borderRadius: [4, 4, 0, 0],
+            // Jika Akta Baru dimatikan (atau nilai active = 0), sudut atas ikut membulat
+            borderRadius: isActiveHidden ? [4, 4, 4, 4] : [0, 0, 4, 4],
+          },
+          label: {
+            show: isActiveHidden, // Muncul menggantikan label Akta Baru hanya saat Akta Baru dimatikan
+            position: 'top',
+            distance: 4,
+            fontSize: 10,
+            fontWeight: 700,
+            fontFamily: 'monospace',
+            color: '#64748b',
+            formatter: (params: any) => `${visibleData[params.dataIndex]?.batal ?? ''}`,
+          },
+        },
+        {
+          name: 'Akta Baru',
+          type: 'bar',
+          stack: 'volume',
+          yAxisIndex: 0,
+          barWidth: '45%',
+          barMaxWidth: 80,
+          data: activeData,
+          itemStyle: {
+            color: '#0ea5e9',
+            // Jika Akta Batal dimatikan (atau nilai batal = 0), sudut bawah ikut membulat
+            borderRadius: isBatalHidden ? [4, 4, 4, 4] : [4, 4, 0, 0],
           },
           label: {
             show: true,
@@ -193,7 +256,12 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
             fontWeight: 700,
             fontFamily: 'monospace',
             color: '#64748b',
-            formatter: (params: any) => `${visibleData[params.dataIndex]?.total ?? ''}`,
+            formatter: (params: any) => {
+              const item = visibleData[params.dataIndex];
+              if (!item) return '';
+              // Jika Akta Batal dimatikan tampilkan active saja, jika aktif tampilkan total
+              return `${isBatalHidden ? item.active : item.total}`;
+            },
           },
         },
         {
@@ -201,7 +269,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
           type: 'line',
           yAxisIndex: 1,
           z: 10,
-          smooth: false, // Garis lurus akurat titik-ke-titik seperti SVG lama
+          smooth: false,
           symbol: 'circle',
           symbolSize: 8,
           data: cumulativeData,
@@ -221,7 +289,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
             fontSize: 10,
             fontWeight: 700,
             fontFamily: 'monospace',
-            color: '#065f46', // Hijau tua kontras tinggi di atas latar terang
+            color: '#065f46',
             backgroundColor: 'rgba(255, 255, 255, 0.94)',
             borderColor: '#10b981',
             borderWidth: 0.5,
@@ -233,7 +301,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
             formatter: (params: any) => `#${params.value}`,
           },
           labelLayout: {
-            hideOverlap: true, // Sembunyikan otomatis jika label antar-bulan bertumpuk
+            hideOverlap: true,
           },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
@@ -244,7 +312,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
         },
       ],
     };
-  }, [visibleData, baselineRepertorium]);
+  }, [visibleData, baselineRepertorium, hiddenSeries]);
 
   const needsMobileScroll = visibleData.length >= 6;
 
@@ -257,8 +325,8 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Bar Tombol Preset Rentang Waktu (seperti chart indeks saham) */}
+    <div className="space-y-4">
+      {/* Bar Tombol Preset Rentang Waktu (Center di mobile, sejajar di desktop) */}
       {data.length > 3 && (
         <div className="flex flex-col items-center text-center sm:flex-row sm:justify-between sm:text-left gap-2">
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -285,6 +353,25 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
           </div>
         </div>
       )}
+
+      {/* Legend Bawaan ECharts (-o-) Diam di Luar Kontainer Scroll */}
+      <div className="w-full h-8">
+        <ReactECharts
+          option={legendOption}
+          style={{ height: '100%', width: '100%' }}
+          opts={{ renderer: 'svg' }}
+          onEvents={{
+            legendselectchanged: (params: any) => {
+              const selectedMap: Record<string, boolean> = params?.selected ?? {};
+              setHiddenSeries({
+                'Akta Baru': !selectedMap['Akta Baru'],
+                'Akta Batal': !selectedMap['Akta Batal'],
+                'Tren Kumulatif': !selectedMap['Tren Kumulatif'],
+              });
+            },
+          }}
+        />
+      </div>
 
       {/* Chart Container dengan Scroll Horizontal di Mobile saat >= 6 bulan */}
       <div className="w-full overflow-x-auto pb-1">

@@ -3,6 +3,7 @@
 
 import { getSupabaseClient } from '../core/supabase/client';
 import { DashboardGroup, DeedCategory, NOTARY_DEED_DICTIONARY } from '../types/deedCat';
+import { normalizeDictKey } from '../utils/textMatch';
 
 export type CustomRuleType = 'ALIAS' | 'SUB_KATEGORI_BARU';
 
@@ -76,8 +77,15 @@ export function mergeRulesWithBaseDictionary(
   const categoryMap = new Map<string, DeedCategory>(clonedBase.map((cat) => [cat.id, cat]));
   const baseReservedKeys = new Set<string>();
   for (const baseCat of clonedBase) {
-    for (const p of [...baseCat.canonicalNames, ...baseCat.uniqueIdentifiers]) {
-      baseReservedKeys.add(p.toLowerCase().trim());
+    for (const p of [
+      ...baseCat.canonicalNames,
+      ...baseCat.uniqueIdentifiers,
+      ...baseCat.exactAbbreviations,
+    ]) {
+      const normalized = normalizeDictKey(p);
+      if (normalized) {
+        baseReservedKeys.add(normalized);
+      }
     }
   }
 
@@ -86,9 +94,18 @@ export function mergeRulesWithBaseDictionary(
 
     const cleanedPhrases = Array.from(
       new Set(rule.frasa_kunci.map(sanitizePhrase).filter(Boolean))
-    ).filter((phrase) => !baseReservedKeys.has(phrase.toLowerCase().trim())
-    );
+    ).filter((phrase) => {
+      const normalized = normalizeDictKey(phrase);
+      return normalized ? !baseReservedKeys.has(normalized) : false;
+    });
     if (cleanedPhrases.length === 0) continue;
+
+    for (const phrase of cleanedPhrases) {
+      const normalized = normalizeDictKey(phrase);
+      if (normalized) {
+        baseReservedKeys.add(normalized);
+      }
+    }
 
     if (rule.tipe_aturan === 'ALIAS' && rule.target_category_id) {
       const target = categoryMap.get(rule.target_category_id);

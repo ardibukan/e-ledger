@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { Akta, AktaInput, BentukDokumen, MonthlyReportMetadata, MonthlyReportRow } from '../types';
+import { Akta, AktaInput, BatchClassificationMeta, BentukDokumen, MonthlyReportMetadata, MonthlyReportRow } from '../types';
 import {
   formatDateToId,
   parseExcelDateToIso,
@@ -7,6 +7,69 @@ import {
   parseExcelTimeToFormat
 } from './dateFormatter';
 import { extractCellValue } from '../services/migrationService';
+
+// Helper untuk menyelaraskan kategori & metadata klasifikasi dengan kamus aktif
+function buildExcelRowClassification(
+  namaAkta: string,
+  rawJenisColumn?: string,
+  isFidusiaMode = false
+): { jenis_akta: string; classification: BatchClassificationMeta } {
+  const dict = getActiveDictionarySync();
+  const cleanJenisCol = (rawJenisColumn || '').trim();
+
+  // Jika kolom Jenis Akta/Kategori di Excel diisi eksplisit dan cocok dengan kamus
+  if (cleanJenisCol && !isFidusiaMode) {
+    const matchedManual = dict.find(
+      (c) => c.isActive && c.name.toLowerCase() === cleanJenisCol.toLowerCase()
+    );
+    if (matchedManual || cleanJenisCol.toLowerCase() === 'lainnya / umum') {
+      const resolvedName = matchedManual ? matchedManual.name : 'Lainnya / Umum';
+      return {
+        jenis_akta: resolvedName,
+        classification: {
+          category_id: matchedManual?.id ?? null,
+          dashboard_group: matchedManual ? matchedManual.dashboardGroup : 'OTHER',
+          jenis_akta_snapshot: resolvedName,
+          status: 'MANUAL_OVERRIDE',
+          match_method: 'MANUAL',
+          confidence: 100,
+          dictionary_version: DICTIONARY_VERSION,
+          is_manual_override: true,
+          alasan_koreksi: 'Diisi dari kolom kategori berkas Excel/CSV',
+        },
+      };
+    }
+  }
+
+  // Klasifikasi otomatis menggunakan classifier deterministic
+  const res = classifyNotaryDeed(
+    isFidusiaMode ? 'Jaminan Fidusia' : namaAkta,
+    dict
+  );
+
+  const resolvedJenis = res.category
+    ? res.category.name
+    : res.status === 'OUT_OF_SCOPE'
+      ? res.outOfScopeReason === 'PPAT'
+        ? 'Di Luar Kewenangan (Akta PPAT)'
+        : 'Layanan Non-Akta'
+      : 'Lainnya / Umum';
+
+  return {
+    jenis_akta: resolvedJenis,
+    classification: {
+      category_id: res.category?.id ?? null,
+      dashboard_group: res.category?.dashboardGroup ?? 'OTHER',
+      jenis_akta_snapshot: resolvedJenis,
+      status: isFidusiaMode && res.category ? 'AUTO' : res.status,
+      match_method: res.matchMethod,
+      confidence: isFidusiaMode && res.category ? 100 : res.confidence,
+      dictionary_version: DICTIONARY_VERSION,
+      is_manual_override: false,
+      alasan_koreksi: null,
+    },
+  };
+}
 
 export { parseExcelDateToIso, parseExcelDateToId, parseExcelTimeToFormat, formatDateToId };
 
@@ -52,20 +115,32 @@ export function parseExcelOrCsv(file: File): Promise<AktaInput[]> {
           ).trim();
           if (!jenis) {
             // Auto-classify from nama akta keywords
-            const lowerNama = nama.toLowerCase();
-            if (lowerNama.includes('jual beli') || lowerNama.includes('hibah') || lowerNama.includes('apht') || lowerNama.includes('skmht') || lowerNama.includes('tanah')) {
-              jenis = 'Peralihan Hak/Pertanahan';
-            } else if (lowerNama.includes('pt') || lowerNama.includes('cv') || lowerNama.includes('yayasan') || lowerNama.includes('anggaran dasar') || lowerNama.includes('badan')) {
-              jenis = 'Badan Usaha/Organisasi';
-            } else if (lowerNama.includes('fidusia') || lowerNama.includes('gadai') || lowerNama.includes('hutang') || lowerNama.includes('bank') || lowerNama.includes('jaminan')) {
-              jenis = 'Jaminan/Perbankan';
-            } else if (lowerNama.includes('kuasa') || lowerNama.includes('perjanjian') || lowerNama.includes('sewa')) {
-              jenis = 'Perjanjian & Kuasa';
-            } else if (lowerNama.includes('kawin') || lowerNama.includes('wasiat') || lowerNama.includes('waris')) {
-              jenis = 'Keluarga & Lainnya';
-            } else {
-              jenis = 'Lainnya / Umum';
+            const nama = String(
+              extractCellValue(row, 'nama_akta', 'judul_akta', 'nama', 'judul', 'judulakta') ?? ''
+            ).trim();
+            const rawJenis = String(
+              extractCellValue(row, 'jenis_akta', 'kategori', 'jenis') ?? ''
+            ).trim();
+
+            const cls = buildExcelRowClassification(nama, rawJenis, false);
+
+            const pihak = String(row['Para Pihak'] || row['para_pihak'] || row['pihak'] || '').trim();
+            const sifat = String(row['Sifat Akta'] || row['sifat_akta'] || nama).trim();
+            let bentuk = String(row['Bentuk Dokumen'] || row['bentuk_dokumen'] || 'Minuta').trim();
+            if (!['Minuta', 'Grosse', 'Salinan'].includes(bentuk)) {
+              bentuk = 'Minuta';
             }
+
+            return {
+              tanggal_akta: tanggal,
+              jam_akta: jam,
+              nama_akta: nama,
+              jenis_akta: cls.jenis_akta,
+              classification: cls.classification,
+              para_pihak: pihak,
+              sifat_akta: sifat,
+              bentuk_dokumen: bentuk as BentukDokumen
+            };
           }
 
           const pihak = String(row['Para Pihak'] || row['para_pihak'] || row['pihak'] || '').trim();
@@ -286,6 +361,7 @@ export function parseFidusiaExcel(file: File): Promise<AktaInput[]> {
 
           // Judul fidusia -> Jaminan Fidusia (tanpa akta)
           const namaAkta = 'Jaminan Fidusia';
+          const fidusiaCls = buildExcelRowClassification(namaAkta, undefined, true);
           // Sifat dalam database = judul sehingga tidak diperlukan untuk fidusia ganti dengan financeLabel
           // const financeLabel = (qqFinance || 'Lembaga Pembiayaan').trim().replace(/^q\.?q\.?\s*/i, '');
           // const sifatAkta = financeLabel;
@@ -294,7 +370,8 @@ export function parseFidusiaExcel(file: File): Promise<AktaInput[]> {
             tanggal_akta: tanggalIso,
             jam_akta: jamFormat,
             nama_akta: namaAkta,
-            jenis_akta: 'Jaminan/Perbankan',
+            jenis_akta: fidusiaCls.jenis_akta,
+            classification: fidusiaCls.classification,
             sifat_akta: '',
             para_pihak: paraPihak,
             bentuk_dokumen: 'Minuta' as BentukDokumen
@@ -467,6 +544,8 @@ export function exportBatchDeedsToExcel(
 }
 
 import { generateStyledReportExcel } from './excelReportGenerator';
+import { DICTIONARY_VERSION, getActiveDictionarySync } from '../services/dictionaryService';
+import { classifyNotaryDeed } from './classifier';
 
 export async function exportReportToExcel(metadata: MonthlyReportMetadata, rows: MonthlyReportRow[]): Promise<void> {
   return generateStyledReportExcel(metadata, rows);

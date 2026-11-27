@@ -30,7 +30,7 @@ export const OUT_OF_SCOPE_RULES: OutOfScopeRule[] = [
     ],
     // Menangkap judul polos "Akta Jual Beli" tanpa memblokir "Akta Jual Beli Saham"
     exactStrippedTitles: ['jual beli'],
-    excludeIfContains: ['pengikatan', 'ppjb', 'membebankan'],
+    excludeIfContains: ['pengikatan', 'ppjb', 'membebankan', 'membebakan', 'skmht'],
   },
   {
     reason: 'NON_AKTA',
@@ -66,7 +66,7 @@ export interface DeedCategory {
   supportingKeywords: string[];
 }
 
-// Helper ringkas untuk menjaga keterbacaan 140 entri tanpa mengurangi ketatnya tipe data
+// Helper ringkas untuk menjaga keterbacaan 150 entri tanpa mengurangi ketatnya tipe data
 const d = (
   id: string,
   dashboardGroup: DashboardGroup,
@@ -751,7 +751,7 @@ export const NOTARY_DEED_DICTIONARY: DeedCategory[] = [
     ['perjanjian jual beli'],
     ['barang', 'mesin', 'kendaraan', 'kapal', 'peralatan', 'aset bergerak'],
     [],
-    ['tanah', 'bangunan', 'rumah', 'hak milik', 'hak guna bangunan', 'saham', 'pengikatan', 'ppjb', 'sewa beli']
+    ['tanah', 'bangunan', 'rumah', 'hak milik', 'hak guna bangunan', 'saham', 'pengikatan', 'ppjb', 'sewa beli', 'rusun', 'rumah susun', 'kavling', 'apartemen', 'ruko', 'gudang']
   ),
   d(
     'OBL_PPJB_SAHAM_BERGERAK',

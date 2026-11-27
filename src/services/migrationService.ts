@@ -502,15 +502,35 @@ export async function parsePhysicalDeedFile(file: File): Promise<MigrationParseR
   }
 
   // Check sequence order & duplicates within the file for repertorium number
+  // Check duplicates within the file for repertorium number & monthly nomor_akta
   const seenReps = new Set<number>();
+  const seenPeriodAkta = new Set<string>();
+
   for (const row of rows) {
-    if (row.nomor_repertorium > 0 && row.validationStatus !== 'INVALID') {
+    const dupIssues: string[] = [];
+
+    if (row.nomor_repertorium > 0) {
       if (seenReps.has(row.nomor_repertorium)) {
-        row.validationStatus = 'INVALID';
-        row.validationMessage = `E-DUP-01: Duplikasi nomor repertorium R-${row.nomor_repertorium} di dalam file migrasi.`;
+        dupIssues.push(`E-DUP-01: Duplikasi nomor repertorium R-${row.nomor_repertorium} di dalam file migrasi.`);
       } else {
         seenReps.add(row.nomor_repertorium);
       }
+    }
+
+    if (row.nomor_akta > 0 && row.tanggal_akta.length >= 7) {
+      const periodeKey = `${row.tanggal_akta.substring(0, 7)}|${row.nomor_akta}`;
+      if (seenPeriodAkta.has(periodeKey)) {
+        dupIssues.push(`E-DUP-02: Duplikasi Nomor Akta ${row.nomor_akta} pada periode ${row.tanggal_akta.substring(0, 7)} di dalam file migrasi.`);
+      } else {
+        seenPeriodAkta.add(periodeKey);
+      }
+    }
+
+    if (dupIssues.length > 0) {
+      row.validationStatus = 'INVALID';
+      row.validationMessage = row.validationMessage
+        ? `${row.validationMessage}; ${dupIssues.join('; ')}`
+        : dupIssues.join('; ');
     }
   }
 

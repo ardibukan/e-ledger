@@ -36,8 +36,7 @@ import { DateRangeFilterInput } from '../../components/ui/DateRangeFilter';
 import {
   DASHBOARD_GROUP_LABELS,
   ensureDictionarySynced,
-  getSubCategoryNamesByGroup,
-  resolveDashboardGroupFromJenisAkta
+  getEffectiveDashboardGroup
 } from '../../services/dictionaryService';
 import { DashboardGroup } from '../../types/deedCat';
 import { Modal } from '../../components/ui/Modal';
@@ -99,7 +98,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     const isGroupFilter = categoryFilter.startsWith('GROUP:');
     const targetGroup = isGroupFilter
       ? (categoryFilter.replace('GROUP:', '') as DashboardGroup)
-      : null;
+      : undefined;
 
     setIsSearching(true);
 
@@ -108,7 +107,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         page: searchPage,
         pageSize: searchPageSize,
         searchQuery: debouncedSearch,
-        jenisAktaList: targetGroup ? getSubCategoryNamesByGroup(targetGroup) : undefined,
+        dashboardGroup: targetGroup,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
         userRole: activeRole
@@ -190,16 +189,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     }
   }, [activeRole]);
 
-  useEffect(() => {
-    loadData();
+  // useEffect(() => {
+  //   loadData();
 
-    // Auto-refresh interval setiap 2 menit
-    const timer = setInterval(() => {
-      loadData();
-    }, 120000);
+  //   // Auto-refresh interval setiap 5 menit
+  //   const timer = setInterval(() => {
+  //     loadData();
+  //   }, 300000);
 
-    return () => clearInterval(timer);
-  }, [loadData]);
+  //   return () => clearInterval(timer);
+  // }, [loadData]);
 
   const growthStats = React.useMemo(() => {
     const now = new Date();
@@ -277,7 +276,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
     targetDeeds.forEach((deed) => {
       const subName = (deed.jenis_akta || 'Lainnya / Umum').trim();
-      const group = resolveDashboardGroupFromJenisAkta(subName) || 'OTHER';
+      const group = getEffectiveDashboardGroup(deed) || 'OTHER';
 
       groupCounts[group] = (groupCounts[group] || 0) + 1;
       subCategoryCounts[subName] = (subCategoryCounts[subName] || 0) + 1;
@@ -855,7 +854,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                         </div>
                         {/* Baris 3: Jenis Akta */}
                         {(() => {
-                          const groupCode = resolveDashboardGroupFromJenisAkta(d.jenis_akta);
+                          const groupCode = getEffectiveDashboardGroup(d);
                           const groupLabel =
                             groupCode !== 'OTHER' ? DASHBOARD_GROUP_LABELS[groupCode] : null;
                           const isLegacyGroupOnly =

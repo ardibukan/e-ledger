@@ -2,19 +2,30 @@
 import { describe, it, expect } from 'vitest';
 import { classifyNotaryDeed } from './classifier';
 import { DeedCategory, NOTARY_DEED_DICTIONARY } from '../types/deedCat';
+import { lintDictionary } from '../services/dictionaryService';
+import { mergeRulesWithBaseDictionary } from '../services/dictionaryStore';
 
 describe('NOTARY_DEED_DICTIONARY & classifyNotaryDeed Production Suite', () => {
   // =========================================================================
-  // 1. AUDIT INTEGRITAS STRUKTURAL KAMUS (150 ENTRI)
+  // 1. AUDIT INTEGRITAS STRUKTURAL & KONSISTENSI KAMUS
   // =========================================================================
   describe('1. Dictionary Structural & Integrity Audits', () => {
-    it('should contain exactly 150 entries (147 active and 3 inactive candidates)', () => {
+    it('should satisfy dictionary structural invariants without hardcoded entry counts', () => {
+      const validGroups = new Set(['CORP', 'FIN', 'OBL', 'PROP', 'FAM', 'LEGAL', 'RELAAS']);
       const activeEntries = NOTARY_DEED_DICTIONARY.filter((cat) => cat.isActive);
-      const inactiveEntries = NOTARY_DEED_DICTIONARY.filter((cat) => !cat.isActive);
 
-      expect(NOTARY_DEED_DICTIONARY).toHaveLength(150);
-      expect(activeEntries).toHaveLength(147);
-      expect(inactiveEntries).toHaveLength(3);
+      expect(NOTARY_DEED_DICTIONARY.length).toBeGreaterThan(0);
+      expect(activeEntries.length).toBeGreaterThan(0);
+
+      for (const cat of NOTARY_DEED_DICTIONARY) {
+        expect(validGroups.has(cat.dashboardGroup), `Invalid group in ${cat.id}`).toBe(true);
+        expect(cat.name.trim().length, `Empty name in ${cat.id}`).toBeGreaterThan(0);
+      }
+
+      const lintErrors = lintDictionary(NOTARY_DEED_DICTIONARY, []).filter(
+        (issue) => issue.severity === 'ERROR'
+      );
+      expect(lintErrors).toEqual([]);
     });
 
     it('should have strictly unique category IDs across all 150 entries', () => {
@@ -532,6 +543,55 @@ describe('NOTARY_DEED_DICTIONARY & classifyNotaryDeed Production Suite', () => {
       const a = classifyNotaryDeed('zzz');
       const b = classifyNotaryDeed('yyy');
       expect(a.alternatives).not.toBe(b.alternatives);
+    });
+  });
+
+  // =========================================================================
+  // 11. INTEGRASI KAMUS KUSTOM (ALIAS & SUB_KATEGORI_BARU)
+  // =========================================================================
+  describe('11. Custom Dictionary Rules Integration', () => {
+    it('should classify titles matching active ALIAS and SUB_KATEGORI_BARU rules, and ignore inactive ones', () => {
+      const mergedDict = mergeRulesWithBaseDictionary([
+        {
+          id: 'rule-alias-1',
+          tipe_aturan: 'ALIAS',
+          dashboard_group: 'CORP',
+          target_category_id: 'CORP_PT_PENDIRIAN',
+          nama_sub_kategori: 'Pendirian Perseroan Terbatas (PT)',
+          frasa_kunci: ['Pendirian PT PMA Khusus'],
+          is_active: true,
+        },
+        {
+          id: 'rule-sub-1',
+          tipe_aturan: 'SUB_KATEGORI_BARU',
+          dashboard_group: 'OBL',
+          target_category_id: null,
+          nama_sub_kategori: 'Perjanjian Konsorsium Riset Antariksa',
+          frasa_kunci: ['Konsorsium Riset Antariksa'],
+          is_active: true,
+        },
+        {
+          id: 'rule-inactive-1',
+          tipe_aturan: 'SUB_KATEGORI_BARU',
+          dashboard_group: 'RELAAS',
+          target_category_id: null,
+          nama_sub_kategori: 'Kategori Nonaktif',
+          frasa_kunci: ['Frasa Nonaktif Unik'],
+          is_active: false,
+        },
+      ]);
+
+      const aliasRes = classifyNotaryDeed('Akta Pendirian PT PMA Khusus', mergedDict);
+      expect(aliasRes.status).toBe('AUTO');
+      expect(aliasRes.category?.id).toBe('CORP_PT_PENDIRIAN');
+
+      const subRes = classifyNotaryDeed('Akta Perjanjian Konsorsium Riset Antariksa', mergedDict);
+      expect(subRes.status).toBe('AUTO');
+      expect(subRes.category?.id).toBe('CUSTOM-rule-sub-1');
+      expect(subRes.category?.dashboardGroup).toBe('OBL');
+
+      const inactiveRes = classifyNotaryDeed('Akta Frasa Nonaktif Unik', mergedDict);
+      expect(inactiveRes.status).toBe('UNKNOWN');
     });
   });
 });

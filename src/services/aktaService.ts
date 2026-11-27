@@ -13,11 +13,12 @@ import {
   saveStoredMonthlyCounters
 } from './migrationService';
 import { classifyNotaryDeed } from '../utils/classifier';
-import { DICTIONARY_VERSION, resolveDashboardGroupFromJenisAkta } from './dictionaryService';
+import { DICTIONARY_VERSION, getActiveDictionarySync, resolveDashboardGroupFromJenisAkta } from './dictionaryService';
 
 export interface LedgerFilterOptions {
   searchQuery?: string;
   status?: 'ALL' | 'AKTIF' | 'BATAL';
+  dashboardGroup?: string;
   jenisAkta?: string;
   jenisAktaList?: string[];
   startDate?: string;
@@ -70,19 +71,22 @@ export async function fetchPaginatedDeeds(
 
   if (client) {
     try {
+      const hasGroupFilter = Boolean(options.dashboardGroup && options.dashboardGroup !== 'ALL');
       let query = client
         .from('akta')
-        .select('*, akta_klasifikasi(*)', { count: 'exact' });
+        .select(
+          hasGroupFilter ? '*, akta_klasifikasi!inner(*)' : '*, akta_klasifikasi(*)',
+          { count: 'exact' }
+        );
+
+      if (hasGroupFilter) {
+        query = query.eq('akta_klasifikasi.dashboard_group', options.dashboardGroup!);
+      }
 
       if (status && status !== 'ALL') {
         query = query.eq('status', status);
       }
       if (jenisAkta && jenisAkta !== 'ALL') {
-        query = query.eq('jenis_akta', jenisAkta);
-      }
-      if (jenisAktaList && jenisAktaList.length > 0) {
-        query = query.in('jenis_akta', jenisAktaList);
-      } else if (jenisAkta && jenisAkta !== 'ALL') {
         query = query.eq('jenis_akta', jenisAkta);
       }
       if (startDate) {
@@ -228,58 +232,107 @@ export async function fetchPaginatedDeeds(
   };
 }
 
+
 export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[]> {
   const client = getSupabaseClient();
   let deeds: Akta[] = [];
 
   if (client) {
     try {
-      let query = client
-        .from('akta')
-        .select('*, akta_klasifikasi(*)')
-        .order('nomor_repertorium', { ascending: false });
+      const buildQuery = () => {
+        let query = client
+          .from('akta')
+          .select('*, akta_klasifikasi(*)')
+          .order('nomor_repertorium', { ascending: false });
 
-      if (filter?.status && filter.status !== 'ALL') {
-        query = query.eq('status', filter.status);
-      }
-      if (filter?.jenisAkta && filter.jenisAkta !== 'ALL') {
-        query = query.eq('jenis_akta', filter.jenisAkta);
-      }
-      if (filter?.startDate) {
-        query = query.gte('tanggal_akta', filter.startDate);
-      }
-      if (filter?.endDate) {
-        query = query.lte('tanggal_akta', filter.endDate);
+        if (filter?.status && filter.status !== 'ALL') {
+          query = query.eq('status', filter.status);
+        }
+        if (filter?.jenisAkta && filter.jenisAkta !== 'ALL') {
+          query = query.eq('jenis_akta', filter.jenisAkta);
+        }
+        if (filter?.startDate) {
+          query = query.gte('tanggal_akta', filter.startDate);
+        }
+        if (filter?.endDate) {
+          query = query.lte('tanggal_akta', filter.endDate);
+        }
+
+        return query;
+      };
+
+      // Pagination: menghindari batas maksimum 1.000 baris PostgREST.
+      const PAGE_SIZE = 1000;
+      const allRows: any[] = [];
+
+      let offset = 0;
+      let fetchError = false;
+
+      while (true) {
+        const { data: chunk, error } = await buildQuery()
+          .range(offset, offset + PAGE_SIZE - 1);
+
+        if (error || !chunk) {
+          fetchError = true;
+          break;
+        }
+
+        allRows.push(...chunk);
+
+        if (chunk.length < PAGE_SIZE) {
+          break;
+        }
+
+        offset += PAGE_SIZE;
       }
 
-      const { data, error } = await query;
-      if (!error && data) {
-        deeds = (data as any[]).map((d) => ({
-          ...d,
-          jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
-          waktu_akta: d.waktu_akta
-            ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
-            : `${d.tanggal_akta}T${d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'}`
-        })) as Akta[];
+      if (!fetchError) {
+        deeds = allRows.map((d) => {
+          const rawMeta = Array.isArray(d.akta_klasifikasi)
+            ? d.akta_klasifikasi[0]
+            : d.akta_klasifikasi;
+
+          const { akta_klasifikasi: _omit, ...rest } = d;
+
+          return {
+            ...rest,
+            classification: rawMeta ?? undefined,
+            jam_akta: d.jam_akta
+              ? String(d.jam_akta).substring(0, 5)
+              : '09:00',
+            waktu_akta: d.waktu_akta
+              ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
+              : `${d.tanggal_akta}T${d.jam_akta
+                  ? String(d.jam_akta).substring(0, 5)
+                  : '09:00'}`
+          };
+        }) as Akta[];
+
         if (!filter || Object.keys(filter).length === 0) {
           saveStoredDeeds(deeds);
         }
       } else {
         deeds = getStoredDeeds().map((d) => ({
           ...d,
-          jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'
+          jam_akta: d.jam_akta
+            ? String(d.jam_akta).substring(0, 5)
+            : '09:00'
         }));
       }
     } catch {
       deeds = getStoredDeeds().map((d) => ({
         ...d,
-        jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'
+        jam_akta: d.jam_akta
+          ? String(d.jam_akta).substring(0, 5)
+          : '09:00'
       }));
     }
   } else {
     deeds = getStoredDeeds().map((d) => ({
       ...d,
-      jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'
+      jam_akta: d.jam_akta
+        ? String(d.jam_akta).substring(0, 5)
+        : '09:00'
     }));
   }
 
@@ -288,6 +341,7 @@ export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[
 
   if (filter?.searchQuery) {
     const q = filter.searchQuery.toLowerCase();
+
     filtered = filtered.filter(
       d =>
         d.nama_akta.toLowerCase().includes(q) ||
@@ -315,7 +369,9 @@ export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[
   }
 
   if (filter?.periodeMonth) {
-    filtered = filtered.filter(d => d.tanggal_akta.startsWith(filter.periodeMonth!));
+    filtered = filtered.filter(d =>
+      d.tanggal_akta.startsWith(filter.periodeMonth!)
+    );
   }
 
   // BR-16: Admin cannot read data para pihak
@@ -779,11 +835,16 @@ export async function correctAkta(
         };
       }
 
+      let appliedOverrideMeta: AktaClassificationMeta | undefined;
+
       if (updates.classification || updates.jenis_akta) {
         const nextJenis = updates.jenis_akta || target?.jenis_akta || 'Lainnya / Umum';
-        const overrideMeta: AktaClassificationMeta = updates.classification ?? {
-          category_id: target?.classification?.category_id ?? null,
-          dashboard_group: resolveDashboardGroupFromJenisAkta(nextJenis),
+        const matchedCat = getActiveDictionarySync().find(
+          (cat) => cat.name.toLowerCase() === nextJenis.trim().toLowerCase()
+        );
+        appliedOverrideMeta = updates.classification ?? {
+          category_id: matchedCat?.id ?? null,
+          dashboard_group: matchedCat?.dashboardGroup ?? resolveDashboardGroupFromJenisAkta(nextJenis),
           jenis_akta_snapshot: nextJenis,
           status: 'MANUAL_OVERRIDE',
           match_method: 'MANUAL',
@@ -793,19 +854,23 @@ export async function correctAkta(
           alasan_koreksi: updates.alasan_koreksi ?? 'Koreksi kategori akta',
         };
 
-        await client.rpc('simpan_klasifikasi_akta', {
+        const { error: klsError } = await client.rpc('simpan_klasifikasi_akta', {
           p_akta_id: aktaId,
-          p_category_id: overrideMeta.category_id,
-          p_dashboard_group: overrideMeta.dashboard_group,
-          p_jenis_akta_snapshot: overrideMeta.jenis_akta_snapshot,
-          p_status: overrideMeta.status,
-          p_match_method: overrideMeta.match_method,
-          p_confidence: overrideMeta.confidence,
-          p_dictionary_version: overrideMeta.dictionary_version,
-          p_is_manual_override: overrideMeta.is_manual_override,
-          p_alasan_koreksi: overrideMeta.alasan_koreksi ?? null,
+          p_category_id: appliedOverrideMeta.category_id,
+          p_dashboard_group: appliedOverrideMeta.dashboard_group,
+          p_jenis_akta_snapshot: appliedOverrideMeta.jenis_akta_snapshot,
+          p_status: appliedOverrideMeta.status,
+          p_match_method: appliedOverrideMeta.match_method,
+          p_confidence: appliedOverrideMeta.confidence,
+          p_dictionary_version: appliedOverrideMeta.dictionary_version,
+          p_is_manual_override: appliedOverrideMeta.is_manual_override,
+          p_alasan_koreksi: appliedOverrideMeta.alasan_koreksi ?? null,
           p_actor_name: actorName,
         });
+        if (klsError) {
+          console.warn('Koreksi tersimpan, snapshot klasifikasi gagal diperbarui:', klsError.message);
+          appliedOverrideMeta = undefined; // cermin lokal tetap sama dengan database
+        }
       }
 
       // 2. Sync local storage mirror secara instan untuk UI
@@ -814,6 +879,7 @@ export async function correctAkta(
           ...target,
           nama_akta: updates.nama_akta !== undefined ? updates.nama_akta.trim() : target.nama_akta,
           jenis_akta: updates.jenis_akta || target.jenis_akta,
+          classification: appliedOverrideMeta ?? target.classification,
           para_pihak: updates.para_pihak !== undefined ? updates.para_pihak.trim() : target.para_pihak,
           sifat_akta: updates.sifat_akta !== undefined ? updates.sifat_akta.trim() : target.sifat_akta,
           bentuk_dokumen: updates.bentuk_dokumen || target.bentuk_dokumen,

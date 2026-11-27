@@ -12,9 +12,8 @@ import {
   DASHBOARD_GROUP_LABELS,
   ensureDictionarySynced,
   getActiveDictionarySync,
-  getSubCategoryNamesByGroup,
   saveCustomDictionaryRule,
-  resolveDashboardGroupFromJenisAkta,
+
   getEffectiveDashboardGroup,
   DICTIONARY_VERSION,
 } from '../../services/dictionaryService';
@@ -75,7 +74,8 @@ export const RepertoriumPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'AKTIF' | 'BATAL'>('ALL');
-  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [groupFilter, setGroupFilter] = useState<DashboardGroup | 'OTHER' | 'ALL'>('ALL');
+  const [subCategoryFilter, setSubCategoryFilter] = useState<string>('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -95,6 +95,13 @@ export const RepertoriumPage: React.FC = () => {
       setDictionary(merged);
     });
   }, []);
+
+  const availableSubCategories = React.useMemo(() => {
+    if (groupFilter === 'OTHER') return [];
+    return dictionary.filter(
+      (c) => c.isActive && (groupFilter === 'ALL' || c.dashboardGroup === groupFilter)
+    );
+  }, [dictionary, groupFilter]);
 
   // Check whether current user is allowed to edit a specific deed row
   const getEditPermissionState = (akta: Akta): { allowed: boolean; reason: string } => {
@@ -169,22 +176,16 @@ export const RepertoriumPage: React.FC = () => {
   const loadDeeds = async () => {
     setIsLoading(true);
     try {
-
-      const isGroupFilter = categoryFilter.startsWith('GROUP:');
-      const targetGroup = isGroupFilter
-        ? (categoryFilter.replace('GROUP:', '') as DashboardGroup)
-        : null;
-
       const result = await fetchPaginatedDeeds({
         page,
         pageSize,
         searchQuery: debouncedSearch,
         status: statusFilter,
-        jenisAkta: !isGroupFilter ? categoryFilter : undefined,
-        jenisAktaList: targetGroup ? getSubCategoryNamesByGroup(targetGroup) : undefined,
+        dashboardGroup: groupFilter !== 'ALL' ? groupFilter : undefined,
+        jenisAkta: subCategoryFilter !== 'ALL' ? subCategoryFilter : undefined,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
-        userRole: activeRole
+        userRole: activeRole,
       });
       setDeeds(result.data);
       setTotalCount(result.totalCount);
@@ -196,7 +197,7 @@ export const RepertoriumPage: React.FC = () => {
 
   useEffect(() => {
     loadDeeds();
-  }, [page, pageSize, debouncedSearch, statusFilter, categoryFilter, startDate, endDate, activeRole]);
+  }, [page, pageSize, debouncedSearch, statusFilter, groupFilter, subCategoryFilter, startDate, endDate, activeRole]);
 
   // Pagination page numbers generator with ellipsis
   const getPageNumbers = () => {
@@ -562,7 +563,7 @@ export const RepertoriumPage: React.FC = () => {
       <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
           {/* Search Input */}
-          <div className="lg:col-span-6">
+          <div className="lg:col-span-4">
             <Input
               placeholder="Cari nomor akta, repertorium, judul, atau para pihak..."
               value={searchQuery}
@@ -578,45 +579,73 @@ export const RepertoriumPage: React.FC = () => {
             />
           </div>
 
-          {/* Status Filter */}
+          {/* Dropdown 1: Kelompok Makro */}
           <div className="lg:col-span-3">
-            <Select className="text-xs"
-              value={statusFilter}
+            <Select
+              className="text-xs"
+              value={groupFilter}
               onChange={(e) => {
-                setStatusFilter(e.target.value as any);
+                const nextGroup = e.target.value as DashboardGroup | 'OTHER' | 'ALL';
+                setGroupFilter(nextGroup);
+                setSubCategoryFilter(nextGroup === 'OTHER' ? 'Lainnya / Umum' : 'ALL');
                 setPage(1);
               }}
               options={[
-                { value: 'ALL', label: 'Semua Status (Aktif dan Batal)' },
-                { value: 'AKTIF', label: 'Hanya Akta Aktif' },
-                { value: 'BATAL', label: 'Hanya Akta Batal' }
+                { value: 'ALL', label: 'Semua Kelompok Kategori' },
+                ...(Object.entries(DASHBOARD_GROUP_LABELS) as [DashboardGroup, string][]).map(
+                  ([code, label]) => ({
+                    value: code,
+                    label,
+                  })
+                ),
+                { value: 'OTHER', label: 'Lainnya / Umum' },
               ]}
             />
           </div>
 
-          {/* Category Filter */}
+          {/* Dropdown 2: Sub-Kategori Spesifik */}
           <div className="lg:col-span-3">
-            <Select className="text-xs"
-              value={categoryFilter}
+            <Select
+              className="text-xs"
+              value={subCategoryFilter}
+              disabled={groupFilter === 'OTHER'}
               onChange={(e) => {
-                setCategoryFilter(e.target.value);
+                setSubCategoryFilter(e.target.value);
+                setPage(1);
+              }}
+              options={
+                groupFilter === 'OTHER'
+                  ? [{ value: 'Lainnya / Umum', label: 'Lainnya / Umum' }]
+                  : [
+                    {
+                      value: 'ALL',
+                      label:
+                        groupFilter === 'ALL'
+                          ? 'Semua Jenis Akta'
+                          : `Semua di ${DASHBOARD_GROUP_LABELS[groupFilter]}`,
+                    },
+                    ...availableSubCategories.map((c) => ({
+                      value: c.name,
+                      label: c.name,
+                    })),
+                  ]
+              }
+            />
+          </div>
+
+          {/* Status Filter */}
+          <div className="lg:col-span-2">
+            <Select
+              className="text-xs"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as 'ALL' | 'AKTIF' | 'BATAL');
                 setPage(1);
               }}
               options={[
-                { value: 'ALL', label: 'Semua Kategori Akta' },
-                ...(Object.entries(DASHBOARD_GROUP_LABELS) as [DashboardGroup, string][]).map(
-                  ([code, label]) => ({
-                    value: `GROUP:${code}`,
-                    label: `[Grup] ${label}`,
-                  })
-                ),
-                ...dictionary
-                  .filter((c) => c.isActive)
-                  .map((c) => ({
-                    value: c.name,
-                    label: c.name,
-                  })),
-                { value: 'Lainnya / Umum', label: 'Lainnya / Umum' },
+                { value: 'ALL', label: 'Semua Status' },
+                { value: 'AKTIF', label: 'Akta Aktif' },
+                { value: 'BATAL', label: 'Akta Batal' },
               ]}
             />
           </div>
@@ -637,22 +666,28 @@ export const RepertoriumPage: React.FC = () => {
               }}
             />
           </div>
-          {(searchQuery || statusFilter !== 'ALL' || categoryFilter !== 'ALL' || startDate || endDate) && (
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setDebouncedSearch('');
-                setStatusFilter('ALL');
-                setCategoryFilter('ALL');
-                setStartDate('');
-                setEndDate('');
-                setPage(1);
-              }}
-              className="text-xs text-rose-600 hover:text-rose-700 font-medium ml-auto cursor-pointer"
-            >
-              Reset Seluruh Filter
-            </button>
-          )}
+          {(searchQuery ||
+            statusFilter !== 'ALL' ||
+            groupFilter !== 'ALL' ||
+            subCategoryFilter !== 'ALL' ||
+            startDate ||
+            endDate) && (
+              <button
+                onClick={() => {
+                  setSearchQuery('');
+                  setDebouncedSearch('');
+                  setStatusFilter('ALL');
+                  setGroupFilter('ALL');
+                  setSubCategoryFilter('ALL');
+                  setStartDate('');
+                  setEndDate('');
+                  setPage(1);
+                }}
+                className="text-xs text-rose-600 hover:text-rose-700 font-medium ml-auto cursor-pointer"
+              >
+                Reset Seluruh Filter
+              </button>
+            )}
         </div>
       </div>
 
@@ -741,7 +776,7 @@ export const RepertoriumPage: React.FC = () => {
 
                           {/* Baris 3: Jenis Akta */}
                           {(() => {
-                            const groupCode = resolveDashboardGroupFromJenisAkta(akta.jenis_akta);
+                            const groupCode = getEffectiveDashboardGroup(akta);
                             const groupLabel =
                               groupCode !== 'OTHER' ? DASHBOARD_GROUP_LABELS[groupCode] : null;
                             const isLegacyGroupOnly =

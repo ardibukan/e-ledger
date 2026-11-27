@@ -342,7 +342,9 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       // Ensure all rows have auto-classified category and minuta document type
       const isFidusia = batchFormat === 'fidusia';
       const normalizedRows = parsedRows.map((row) => {
-        const cls = buildRowClassification(row.nama_akta, isFidusia);
+        const cls = row.classification
+          ? { jenis_akta: row.jenis_akta, classification: row.classification }
+          : buildRowClassification(row.nama_akta, isFidusia);
         return {
           ...row,
           jenis_akta: cls.jenis_akta,
@@ -435,7 +437,6 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
     const logToCommit = currentBatchLog;
     const result = await commitBatch(currentBatchLog, stagingRows, currentUser.name, activeRole);
     setIsProcessing(false);
-    setCommitResult(result);
 
     if (result.success) {
       // Pastikan data akta lengkap dari database
@@ -1123,6 +1124,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
               r.data.classification?.status === 'UNKNOWN'
           ).length;
           const canCommitBatch = isAllValid && outOfScopeCount === 0;
+          const activeCategories = getActiveDictionarySync().filter((c) => c.isActive);
 
           return (
             <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden space-y-4 p-5 sm:p-6">
@@ -1312,13 +1314,11 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                                     </option>
                                   )}
                                   <option value="Lainnya / Umum">Lainnya / Umum (Manual)</option>
-                                  {getActiveDictionarySync()
-                                    .filter((c) => c.isActive)
-                                    .map((cat) => (
-                                      <option key={cat.id} value={cat.name}>
-                                        {cat.name}
-                                      </option>
-                                    ))}
+                                  {activeCategories.map((cat) => (
+                                    <option key={cat.id} value={cat.name}>
+                                      {cat.name}
+                                    </option>
+                                  ))}
                                 </select>
 
                                 <div className="flex items-center justify-center gap-2">

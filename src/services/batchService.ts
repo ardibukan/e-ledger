@@ -338,14 +338,16 @@ export async function commitBatch(
       const now = new Date().toISOString();
 
       const committedSupabaseDeeds: Akta[] = await Promise.all(
-        rpcResult.results.map(async (item: any) => {
-          const data = item.data || {};
-          const fallbackEval = !data.classification ? classifyNotaryDeed(data.nama_akta || '') : null;
-          const resolvedGroup = data.classification?.dashboard_group
+        rpcResult.results.map(async (item: any, idx: number) => {
+          const stagedData = sortedStaging[idx]?.data || {};
+          const data = { ...stagedData, ...(item.data || {}) };
+          const classification = data.classification ?? stagedData.classification;
+          const fallbackEval = !classification ? classifyNotaryDeed(data.nama_akta || '') : null;
+          const resolvedGroup = classification?.dashboard_group
             ?? fallbackEval?.category?.dashboardGroup
             ?? resolveDashboardGroupFromJenisAkta(data.jenis_akta || 'Lainnya / Umum');
 
-          const meta: AktaClassificationMeta = data.classification ?? {
+          const meta: AktaClassificationMeta = classification ?? {
             category_id: fallbackEval?.category?.id ?? null,
             dashboard_group: resolvedGroup,
             jenis_akta_snapshot: data.jenis_akta || 'Lainnya / Umum',
@@ -595,18 +597,26 @@ export async function fetchBatchCommittedDeeds(batchId: string): Promise<Akta[]>
     try {
       const { data, error } = await client
         .from('akta')
-        .select('*')
+        .select('*, akta_klasifikasi(*)')
         .eq('batch_id', batchId)
         .order('nomor_repertorium', { ascending: true });
 
       if (!error && data && data.length > 0) {
-        return (data as any[]).map((d) => ({
-          ...d,
-          jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
-          waktu_akta: d.waktu_akta
-            ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
-            : `${d.tanggal_akta}T${d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'}`
-        })) as Akta[];
+        return (data as any[]).map((d) => {
+          const rawMeta = Array.isArray(d.akta_klasifikasi)
+            ? d.akta_klasifikasi[0]
+            : d.akta_klasifikasi;
+          const { akta_klasifikasi: _omit, ...rest } = d;
+
+          return {
+            ...rest,
+            classification: rawMeta ?? undefined,
+            jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
+            waktu_akta: d.waktu_akta
+              ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
+              : `${d.tanggal_akta}T${d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00'}`
+          };
+        }) as Akta[];
       }
     } catch (err) {
       console.warn('Gagal fetchBatchCommittedDeeds dari Supabase:', err);
