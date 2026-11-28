@@ -385,6 +385,29 @@ export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[
   return filtered;
 }
 
+export async function fetchDeedCount(): Promise<number> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return getStoredDeeds().length;
+  }
+
+  try {
+    const { count, error } = await client
+      .from('akta')
+      .select('id', { count: 'exact', head: true });
+
+    if (error) {
+      console.warn('Database deed count query failed, falling back to local storage:', error);
+      return getStoredDeeds().length;
+    }
+
+    return count ?? 0;
+  } catch (error) {
+    console.warn('Database deed count request failed, falling back to local storage:', error);
+    return getStoredDeeds().length;
+  }
+}
+
 export function getLastCommittedDeed(): Akta | null {
   const deeds = getStoredDeeds();
   if (!deeds.length) return null;

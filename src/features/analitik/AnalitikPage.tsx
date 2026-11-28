@@ -22,8 +22,8 @@ import {
   HelpCircle
 } from 'lucide-react';
 import { Input } from '../../components/ui/Input';
-import { fetchMergedDeedsForReport, UnifiedDeed } from '../../services/aktaKhususService';
-import { fetchLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
+import { AnalyticDeed, fetchAnalyticDeeds } from '../../services/aktaKhususService';
+import { fetchTrueCounterRepertorium } from '../../services/migrationService';
 import { NOTARY_OFFICE_CONFIG, INITIAL_MIGRATION_BASELINE } from '../../core/config/constants';
 import {
   DASHBOARD_GROUP_LABELS,
@@ -48,12 +48,12 @@ interface HeatmapCell {
   slotIndex: number;
   slotLabel: string;
   count: number;
-  deeds: UnifiedDeed[];
+  deeds: AnalyticDeed[];
 }
 
 export const AnalitikPage: React.FC = () => {
-  const [deeds, setDeeds] = useState<UnifiedDeed[]>([]);
-  const [metrics, setMetrics] = useState<LedgerMetrics | null>(null);
+  const [deeds, setDeeds] = useState<AnalyticDeed[]>([]);
+  const [lastRepertoriumNumber, setLastRepertoriumNumber] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedPeriod, setSelectedPeriod] = useState<string>('ALL'); // 'ALL' or 'YYYY-MM'
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
@@ -80,12 +80,12 @@ export const AnalitikPage: React.FC = () => {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [allMerged, m] = await Promise.all([
-        fetchMergedDeedsForReport(),
-        fetchLedgerMetrics()
+      const [allMerged, counter] = await Promise.all([
+        fetchAnalyticDeeds(),
+        fetchTrueCounterRepertorium()
       ]);
       setDeeds(allMerged);
-      setMetrics(m);
+      setLastRepertoriumNumber(counter.last_number);
     } catch (err) {
       console.error('Gagal memuat data analitik:', err);
     } finally {
@@ -378,7 +378,7 @@ export const AnalitikPage: React.FC = () => {
       label: 'Agu 2026',
       active: INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus,
       batal: 0,
-      total: INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus + 3,
+      total: INITIAL_MIGRATION_BASELINE.lastNumberAktaAgustus,
       lastRep: INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus
     };
 
@@ -993,7 +993,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <span className="font-medium text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
-                No Urut Terkini: #{metrics?.nomorRepertoriumTerakhir || INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus}
+                No Urut Terkini: #{lastRepertoriumNumber || INITIAL_MIGRATION_BASELINE.lastNumberRepertoriumAgustus}
               </span>
             </div>
           </div>

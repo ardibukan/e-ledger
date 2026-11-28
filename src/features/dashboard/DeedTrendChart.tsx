@@ -7,11 +7,11 @@ import {
   Minus,
   Info
 } from 'lucide-react';
-import { Akta } from '../../types';
-import { BULAN_INDO, parseDateIdToIso } from '../../utils/dateFormatter';
+import { DashboardDailyCount } from '../../services/repertoriumService';
+import { BULAN_INDO } from '../../utils/dateFormatter';
 
 interface DeedTrendChartProps {
-  deeds: Akta[];
+  dailyCounts: DashboardDailyCount[];
   isLoading?: boolean;
 }
 
@@ -49,7 +49,7 @@ const formatDateRange = (start: Date, end: Date): string => {
 };
 
 export const DeedTrendChart: React.FC<DeedTrendChartProps> = ({
-  deeds,
+  dailyCounts,
   isLoading = false
 }) => {
   const [rangeMode, setRangeMode] = useState<TrendRangeMode>('7D');
@@ -64,21 +64,11 @@ export const DeedTrendChart: React.FC<DeedTrendChartProps> = ({
     const now = new Date();
     const points: TrendPoint[] = [];
 
-    // Agregasi seluruh akta hanya satu kali.
-    // Format tanggal diseragamkan menjadi YYYY-MM-DD.
+    // Data sudah diagregasi per tanggal di database.
     const countsByDay = new Map<string, number>();
-
-    deeds.forEach((item) => {
-      if (!item.tanggal_akta) return;
-
-      const iso = parseDateIdToIso(item.tanggal_akta);
-
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
-
-      countsByDay.set(
-        iso,
-        (countsByDay.get(iso) || 0) + 1
-      );
+    dailyCounts.forEach((item) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(item.date)) return;
+      countsByDay.set(item.date, item.count);
     });
 
     // Agregasi bulanan dari data harian.
@@ -225,7 +215,7 @@ export const DeedTrendChart: React.FC<DeedTrendChartProps> = ({
       growthDelta,
       growthPct
     };
-  }, [deeds, rangeMode]);
+  }, [dailyCounts, rangeMode]);
 
   // Reset pilihan titik ketika rentang waktu berubah.
   const handleRangeChange = (mode: TrendRangeMode) => {

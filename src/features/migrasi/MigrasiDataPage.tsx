@@ -17,7 +17,7 @@ import {
   PhysicalDeedMigrationRow,
   MigrationParseResult
 } from '../../services/migrationService';
-import { fetchAllDeeds } from '../../services/aktaService';
+import { fetchDeedCount } from '../../services/aktaService';
 import { getSupabaseClient } from '../../core/supabase/client';
 import { formatDateTimeWIB, formatDateToId } from '../../utils/dateFormatter';
 import {
@@ -271,8 +271,8 @@ export const MigrasiDataPage: React.FC = () => {
     setRepCounter(counter);
     const monthly = await fetchTrueMonthlyCounters();
     setMonthlyCounters(monthly);
-    const deeds = await fetchAllDeeds();
-    setDeedsCount(deeds.length);
+    const deedCount = await fetchDeedCount();
+    setDeedsCount(deedCount);
   };
 
   useEffect(() => {

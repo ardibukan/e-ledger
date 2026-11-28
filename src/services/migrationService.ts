@@ -129,7 +129,7 @@ export async function fetchTrueCounterRepertorium(): Promise<CounterRepertorium>
     try {
       const { data, error } = await client
         .from('counter_repertorium')
-        .select('*')
+        .select('id, last_number, last_waktu_akta, updated_at')
         .eq('id', 1)
         .maybeSingle();
 

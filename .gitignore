@@ -13,6 +13,8 @@ dist-ssr
 *.local
 
 eval-output/
+/supabase/
+/migrations/
 
 .env
 .env.*

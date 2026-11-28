@@ -1,7 +1,7 @@
 // src/services/dictionaryStore.ts
 // Penyimpanan & sinkronisasi kamus. TIDAK BOLEH mengimpor classifier atau dictionaryService.
 
-import { getSupabaseClient } from '../core/supabase/client';
+import { getSavedSupabaseConfig, getSupabaseClient } from '../core/supabase/client';
 import { DashboardGroup, DeedCategory, NOTARY_DEED_DICTIONARY } from '../types/deedCat';
 import { normalizeDictKey } from '../utils/textMatch';
 
@@ -34,10 +34,21 @@ export const DASHBOARD_GROUP_LABELS: Record<DashboardGroup, string> = {
 };
 
 const STORAGE_KEY = 'notary_kamus_kategori_akta_v1';
+const STORAGE_SYNCED_AT_KEY = `${STORAGE_KEY}_synced_at`;
+const STORAGE_SYNCED_PROJECT_KEY = `${STORAGE_KEY}_synced_project`;
+const STORAGE_ATTEMPTED_AT_KEY = `${STORAGE_KEY}_attempted_at`;
+const STORAGE_ATTEMPTED_PROJECT_KEY = `${STORAGE_ATTEMPTED_AT_KEY}_project`;
+const SYNC_CACHE_TTL_MS = 5 * 60 * 1000;
+const SYNC_RETRY_DELAY_MS = 30 * 1000;
 
 let inMemoryMergedDictionary: DeedCategory[] | null = null;
 let isRemoteSynced = false;
+let lastSuccessfulSyncAt = 0;
+let lastSyncedProjectUrl = '';
+let lastSyncAttemptAt = 0;
+let lastSyncAttemptProjectUrl = '';
 let inFlightSyncPromise: Promise<DeedCategory[]> | null = null;
+let queuedForceRefreshPromise: Promise<DeedCategory[]> | null = null;
 
 export function readLocalRules(): CustomDictionaryRule[] {
   try {
@@ -55,6 +66,41 @@ export function writeLocalRules(rules: CustomDictionaryRule[]): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(rules));
   } catch (err) {
     console.warn('Gagal menyimpan cache kamus kategori akta ke localStorage:', err);
+  }
+}
+
+function readTimestamp(key: string): number {
+  try {
+    const timestamp = Number(localStorage.getItem(key));
+    return Number.isFinite(timestamp) && timestamp > 0 ? timestamp : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeTimestamp(key: string, timestamp: number): void {
+  try {
+    localStorage.setItem(key, String(timestamp));
+  } catch (err) {
+    console.warn('Gagal menyimpan waktu sinkronisasi kamus kategori akta:', err);
+  }
+}
+
+function isCacheForProject(projectUrl: string): boolean {
+  if (!projectUrl) return false;
+  try {
+    return localStorage.getItem(STORAGE_SYNCED_PROJECT_KEY) === projectUrl;
+  } catch {
+    return false;
+  }
+}
+
+function wasAttemptedForProject(projectUrl: string): boolean {
+  if (!projectUrl) return false;
+  try {
+    return localStorage.getItem(STORAGE_ATTEMPTED_PROJECT_KEY) === projectUrl;
+  } catch {
+    return false;
   }
 }
 
@@ -144,35 +190,44 @@ export function applyRulesToMemory(rules: CustomDictionaryRule[]): DeedCategory[
   return inMemoryMergedDictionary;
 }
 
-/**
- * Idempoten: Panggil pada useEffect modul yang melakukan klasifikasi (Satuan, Batch, Migrasi, Akta Khusus).
- * Jika sudah tersinkronisasi, tidak melakukan request jaringan ulang.
- */
-export async function ensureDictionarySynced(forceRefresh = false): Promise<DeedCategory[]> {
-  if (isRemoteSynced && inMemoryMergedDictionary && !forceRefresh) {
-    return inMemoryMergedDictionary;
-  }
-
-  if (inFlightSyncPromise && !forceRefresh) {
-    return inFlightSyncPromise;
-  }
-
-  inFlightSyncPromise = (async () => {
+function startDictionarySync(): Promise<DeedCategory[]> {
+  const syncPromise = Promise.resolve().then(async () => {
     try {
       const client = getSupabaseClient();
       let rules = readLocalRules();
 
       if (client) {
+        lastSyncAttemptAt = Date.now();
+        lastSyncAttemptProjectUrl = getSavedSupabaseConfig().url;
+        writeTimestamp(STORAGE_ATTEMPTED_AT_KEY, lastSyncAttemptAt);
+        try {
+          localStorage.setItem(STORAGE_ATTEMPTED_PROJECT_KEY, lastSyncAttemptProjectUrl);
+        } catch (err) {
+          console.warn('Gagal menyimpan project percobaan sinkronisasi kamus:', err);
+        }
+
         try {
           const { data, error } = await client
             .from('kamus_kategori_akta')
-            .select('*')
+            .select(
+              'id, tipe_aturan, dashboard_group, target_category_id, nama_sub_kategori, frasa_kunci, supporting_keywords, is_active'
+            )
             .eq('is_active', true)
             .order('created_at', { ascending: true });
 
-          if (!error && data) {
+          if (error) {
+            console.warn('Gagal menyinkronkan kamus_kategori_akta, menggunakan cache lokal:', error);
+          } else if (data) {
             rules = data as CustomDictionaryRule[];
             writeLocalRules(rules);
+            lastSuccessfulSyncAt = Date.now();
+            writeTimestamp(STORAGE_SYNCED_AT_KEY, lastSuccessfulSyncAt);
+            lastSyncedProjectUrl = lastSyncAttemptProjectUrl;
+            try {
+              localStorage.setItem(STORAGE_SYNCED_PROJECT_KEY, lastSyncedProjectUrl);
+            } catch (err) {
+              console.warn('Gagal menyimpan project kamus kategori akta:', err);
+            }
             isRemoteSynced = true;
           }
         } catch (err) {
@@ -183,11 +238,80 @@ export async function ensureDictionarySynced(forceRefresh = false): Promise<Deed
       inMemoryMergedDictionary = mergeRulesWithBaseDictionary(rules);
       return inMemoryMergedDictionary;
     } finally {
-      inFlightSyncPromise = null; // selalu dilepas, juga saat terjadi kesalahan
+      if (inFlightSyncPromise === syncPromise) {
+        inFlightSyncPromise = null;
+      }
     }
-  })();
+  });
 
-  return inFlightSyncPromise;
+  inFlightSyncPromise = syncPromise;
+  return syncPromise;
+}
+
+/**
+ * Memakai cache per-project selama lima menit agar navigasi dan pembukaan ulang tab tidak mengunduh ulang kamus.
+ */
+export async function ensureDictionarySynced(forceRefresh = false): Promise<DeedCategory[]> {
+  if (forceRefresh && queuedForceRefreshPromise) {
+    return queuedForceRefreshPromise;
+  }
+
+  if (inFlightSyncPromise && !forceRefresh) {
+    return inFlightSyncPromise;
+  }
+
+  if (inFlightSyncPromise && forceRefresh) {
+    const activeSync = inFlightSyncPromise;
+    queuedForceRefreshPromise = activeSync
+      .then(startDictionarySync, startDictionarySync)
+      .finally(() => {
+        queuedForceRefreshPromise = null;
+      });
+    return queuedForceRefreshPromise;
+  }
+
+  if (!forceRefresh) {
+    const now = Date.now();
+    const projectUrl = getSavedSupabaseConfig().url;
+    if (
+      isRemoteSynced &&
+      inMemoryMergedDictionary &&
+      projectUrl &&
+      lastSyncedProjectUrl === projectUrl &&
+      now - lastSuccessfulSyncAt < SYNC_CACHE_TTL_MS
+    ) {
+      return inMemoryMergedDictionary;
+    }
+
+    const cachedAt = readTimestamp(STORAGE_SYNCED_AT_KEY);
+    if (
+      isCacheForProject(projectUrl) &&
+      cachedAt &&
+      now >= cachedAt &&
+      now - cachedAt < SYNC_CACHE_TTL_MS
+    ) {
+      inMemoryMergedDictionary = mergeRulesWithBaseDictionary(readLocalRules());
+      isRemoteSynced = true;
+      lastSuccessfulSyncAt = cachedAt;
+      lastSyncedProjectUrl = projectUrl;
+      return inMemoryMergedDictionary;
+    }
+
+    const sameProjectAttempt =
+      lastSyncAttemptProjectUrl === projectUrl || wasAttemptedForProject(projectUrl);
+    const attemptedAt = sameProjectAttempt
+      ? Math.max(
+          lastSyncAttemptProjectUrl === projectUrl ? lastSyncAttemptAt : 0,
+          readTimestamp(STORAGE_ATTEMPTED_AT_KEY)
+        )
+      : 0;
+    if (attemptedAt && now >= attemptedAt && now - attemptedAt < SYNC_RETRY_DELAY_MS) {
+      inMemoryMergedDictionary ??= mergeRulesWithBaseDictionary(readLocalRules());
+      return inMemoryMergedDictionary;
+    }
+  }
+
+  return startDictionarySync();
 }
 
 /**

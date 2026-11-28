@@ -23,8 +23,12 @@ import {
   ArrowUpRight,
   PieChart,
 } from 'lucide-react';
-import { fetchLedgerMetrics, LedgerMetrics } from '../../services/repertoriumService';
-import { fetchAllDeeds, fetchPaginatedDeeds } from '../../services/aktaService';
+import {
+  DashboardSummary,
+  fetchDashboardSummary,
+  LedgerMetrics
+} from '../../services/repertoriumService';
+import { fetchPaginatedDeeds } from '../../services/aktaService';
 import { Akta } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateIndo, formatDateTimeWIB } from '../../utils/dateFormatter';
@@ -54,7 +58,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
-  const [allDeeds, setAllDeeds] = useState<Akta[]>([]);
+  const [dashboardSummary, setDashboardSummary] = useState<DashboardSummary | null>(null);
 
   // Quick Search State
   const [searchQuery, setSearchQuery] = useState('');
@@ -167,38 +171,50 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     setSearchPage(1);
   };
 
-  // Fungsi pemuat data tersinkronisasi
+  const requestDashboardData = useCallback(async () => {
+    const [summary, recent] = await Promise.all([
+      fetchDashboardSummary(),
+      fetchPaginatedDeeds({ page: 1, pageSize: 6, userRole: activeRole })
+    ]);
+    return { summary, recent: recent.data };
+  }, [activeRole]);
+
+  const applyDashboardData = useCallback(({ summary, recent }: Awaited<ReturnType<typeof requestDashboardData>>) => {
+    setDashboardSummary(summary);
+    setMetrics(summary.metrics);
+    setTotalAllDeeds(summary.totalCount);
+    setRecentDeeds(recent);
+  }, []);
+
   const loadData = useCallback(async (showRefreshingSpinner = false) => {
     if (showRefreshingSpinner) setIsRefreshing(true);
     try {
-      const [m, deeds] = await Promise.all([
-        fetchLedgerMetrics(),
-        fetchAllDeeds({ userRole: activeRole })
-      ]);
-      setMetrics(m);
-      setTotalAllDeeds(deeds.length);
-      setAllDeeds(deeds);
-
-      const sorted = [...deeds].sort((a, b) => b.nomor_repertorium - a.nomor_repertorium);
-      setRecentDeeds(sorted.slice(0, 6));
+      applyDashboardData(await requestDashboardData());
     } catch (err) {
       console.error('Gagal memuat data dashboard:', err);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [activeRole]);
+  }, [applyDashboardData, requestDashboardData]);
 
-  // useEffect(() => {
-  //   loadData();
+  useEffect(() => {
+    let cancelled = false;
+    requestDashboardData()
+      .then(data => {
+        if (!cancelled) applyDashboardData(data);
+      })
+      .catch(error => {
+        console.error('Gagal memuat data dashboard:', error);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
 
-  //   // Auto-refresh interval setiap 5 menit
-  //   const timer = setInterval(() => {
-  //     loadData();
-  //   }, 300000);
-
-  //   return () => clearInterval(timer);
-  // }, [loadData]);
+    return () => {
+      cancelled = true;
+    };
+  }, [applyDashboardData, requestDashboardData]);
 
   const growthStats = React.useMemo(() => {
     const now = new Date();
@@ -207,15 +223,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     const elapsedDays = now.getDate();
 
     const countByDate = (targetYear: number, targetMonth: number, maxDay: number) =>
-      allDeeds.filter(d => {
-        const date = new Date(`${d.tanggal_akta}T00:00:00`);
-
-        return (
-          date.getFullYear() === targetYear &&
+      (dashboardSummary?.dailyCounts ?? []).reduce((total, item) => {
+        const date = new Date(`${item.date}T00:00:00`);
+        return date.getFullYear() === targetYear &&
           date.getMonth() === targetMonth &&
           date.getDate() <= maxDay
-        );
-      }).length;
+          ? total + item.count
+          : total;
+      }, 0);
 
     const previousDate = new Date(year, month - 1, 1);
     const previousMaxDay = Math.min(
@@ -244,7 +259,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       dailyTotals,
       previousTotal,
     };
-  }, [allDeeds]);
+  }, [dashboardSummary]);
 
   const growthPercentage = growthStats.percentage;
 
@@ -255,35 +270,37 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   }, []);
 
   const categoryStats = React.useMemo(() => {
-    const now = new Date();
-    const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const summary = dashboardSummary;
+    if (!summary) {
+      return { topSubCategory: null, topCategory: null, isAllTimeFallback: false };
+    }
 
-    // Safe YYYY-MM prefix match
-    const currentMonthDeeds = allDeeds.filter((deed) =>
-      String(deed.tanggal_akta || '').startsWith(currentYearMonth)
-    );
-
-    // Fallback to all-time deeds if current month has 0 deeds
-    const targetDeeds = currentMonthDeeds.length > 0 ? currentMonthDeeds : allDeeds;
-    const isAllTimeFallback = currentMonthDeeds.length === 0 && allDeeds.length > 0;
-
-    if (targetDeeds.length === 0) {
+    const currentTotal = summary.categoryCountsThisMonth.reduce((sum, item) => sum + item.count, 0);
+    const isAllTimeFallback = currentTotal === 0 && summary.totalCount > 0;
+    const targetCategories = isAllTimeFallback
+      ? summary.categoryCountsAllTime
+      : summary.categoryCountsThisMonth;
+    const targetTotal = targetCategories.reduce((sum, item) => sum + item.count, 0);
+    if (targetTotal === 0) {
       return { topSubCategory: null, topCategory: null, isAllTimeFallback: false };
     }
 
     const groupCounts: Record<string, number> = {};
     const subCategoryCounts: Record<string, number> = {};
 
-    targetDeeds.forEach((deed) => {
-      const subName = (deed.jenis_akta || 'Lainnya / Umum').trim();
-      const group = getEffectiveDashboardGroup(deed) || 'OTHER';
+    targetCategories.forEach((category) => {
+      const subName = (category.jenis_akta || 'Lainnya / Umum').trim();
+      const group = category.dashboard_group ||
+        getEffectiveDashboardGroup({ jenis_akta: subName }) ||
+        'OTHER';
 
-      groupCounts[group] = (groupCounts[group] || 0) + 1;
-      subCategoryCounts[subName] = (subCategoryCounts[subName] || 0) + 1;
+      groupCounts[group] = (groupCounts[group] || 0) + category.count;
+      subCategoryCounts[subName] = (subCategoryCounts[subName] || 0) + category.count;
     });
 
     // Sort main category groups
-    const [topCode, topGroupCount] = Object.entries(groupCounts).sort((a, b) => b[1] - a[1])[0];
+    const [topCode, topGroupCount] = Object.entries(groupCounts)
+      .sort((a, b) => b[1] - a[1])[0];
     const topGroupLabel =
       topCode === 'OTHER'
         ? 'Lainnya / Umum'
@@ -297,16 +314,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       topSubCategory: {
         name: topSubName,
         count: topSubCount,
-        percentage: Number(((topSubCount / targetDeeds.length) * 100).toFixed(1)),
+        percentage: Number(((topSubCount / targetTotal) * 100).toFixed(1)),
       },
       topCategory: {
         code: topCode,
         groupName: topGroupLabel,
         count: topGroupCount,
-        percentage: Number(((topGroupCount / targetDeeds.length) * 100).toFixed(1)),
+        percentage: Number(((topGroupCount / targetTotal) * 100).toFixed(1)),
       },
     };
-  }, [allDeeds, isDictReady]);
+  }, [dashboardSummary, isDictReady]);
 
   return (
     <div className="space-y-6">
@@ -645,7 +662,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Diagram Garis Tren Pembuatan Akta */}
-      <DeedTrendChart deeds={allDeeds} isLoading={isLoading} />
+      <DeedTrendChart
+        dailyCounts={dashboardSummary?.dailyCounts ?? []}
+        isLoading={isLoading}
+      />
 
       {/* Pencarian Cepat & Recent Deeds Section */}
       <div className="space-y-4">

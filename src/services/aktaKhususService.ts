@@ -4,6 +4,7 @@ import { saveAuditLog } from './auditService';
 import { generateUUID } from '../utils/uuid';
 import { sanitizeTime, sanitizeAndValidateDate, getPeriodeMonth } from '../utils/dateFormatter';
 import { fetchAllDeeds } from './aktaService';
+import { getStoredDeeds } from './migrationService';
 import { DICTIONARY_VERSION } from './dictionaryService';
 
 export const STORAGE_KEY_AKTA_KHUSUS = 'rekapta_deeds_khusus';
@@ -327,6 +328,148 @@ export type UnifiedDeed = {
   created_by_name?: string;
   classification?: AktaClassificationMeta;
 };
+
+export type AnalyticDeed = Pick<
+  UnifiedDeed,
+  | 'id'
+  | 'nomor_akta'
+  | 'nomor_repertorium'
+  | 'tanggal_akta'
+  | 'jam_akta'
+  | 'nama_akta'
+  | 'jenis_akta'
+  | 'bentuk_dokumen'
+  | 'status'
+  | 'is_khusus'
+> & {
+  classification?: Pick<AktaClassificationMeta, 'dashboard_group'>;
+};
+
+type AnalyticQueryRow = Omit<AnalyticDeed, 'is_khusus' | 'classification'> & {
+  akta_klasifikasi?: Pick<AktaClassificationMeta, 'dashboard_group'> | Pick<AktaClassificationMeta, 'dashboard_group'>[] | null;
+  classification?: Pick<AktaClassificationMeta, 'dashboard_group'> | null;
+};
+
+const toAnalyticDeed = (
+  deed: Omit<AnalyticDeed, 'is_khusus'>,
+  isKhusus: boolean
+): AnalyticDeed => ({
+  id: deed.id,
+  nomor_akta: deed.nomor_akta,
+  nomor_repertorium: deed.nomor_repertorium,
+  tanggal_akta: deed.tanggal_akta,
+  jam_akta: deed.jam_akta ? String(deed.jam_akta).substring(0, 5) : '09:00',
+  nama_akta: deed.nama_akta,
+  jenis_akta: deed.jenis_akta,
+  bentuk_dokumen: deed.bentuk_dokumen,
+  status: deed.status,
+  is_khusus: isKhusus,
+  classification: deed.classification
+    ? { dashboard_group: deed.classification.dashboard_group }
+    : undefined
+});
+
+export async function fetchAnalyticDeeds(): Promise<AnalyticDeed[]> {
+  const client = getSupabaseClient();
+  let regularDeeds: AnalyticDeed[];
+  let anomalyDeeds: AnalyticDeed[];
+
+  if (!client) {
+    regularDeeds = getStoredDeeds().map(deed => toAnalyticDeed(deed, false));
+    anomalyDeeds = getStoredAnomalyDeeds().map(deed => toAnalyticDeed(deed, true));
+  } else {
+    const pageSize = 1000;
+    try {
+      const regularRows: AnalyticQueryRow[] = [];
+      let offset = 0;
+      while (true) {
+        const { data, error } = await client
+          .from('akta')
+          .select('id, nomor_akta, nomor_repertorium, tanggal_akta, jam_akta, nama_akta, jenis_akta, bentuk_dokumen, status, akta_klasifikasi(dashboard_group)')
+          .order('nomor_repertorium', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+
+        if (error) throw error;
+        const chunk = data ?? [];
+        regularRows.push(...chunk);
+        if (chunk.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      regularDeeds = regularRows.map(row => {
+        const rawClassification = Array.isArray(row.akta_klasifikasi)
+          ? row.akta_klasifikasi[0]
+          : row.akta_klasifikasi;
+        return toAnalyticDeed({
+          id: row.id,
+          nomor_akta: row.nomor_akta,
+          nomor_repertorium: row.nomor_repertorium,
+          tanggal_akta: row.tanggal_akta,
+          jam_akta: row.jam_akta,
+          nama_akta: row.nama_akta,
+          jenis_akta: row.jenis_akta,
+          bentuk_dokumen: row.bentuk_dokumen,
+          status: row.status,
+          classification: rawClassification?.dashboard_group
+            ? { dashboard_group: rawClassification.dashboard_group }
+            : undefined
+        }, false);
+      });
+    } catch (error) {
+      console.warn('Gagal memuat data akta analitik dari Supabase, menggunakan cache lokal:', error);
+      regularDeeds = getStoredDeeds().map(deed => toAnalyticDeed(deed, false));
+    }
+
+    try {
+      const anomalyRows: AnalyticQueryRow[] = [];
+      let offset = 0;
+      while (true) {
+        const { data, error } = await client
+          .from('akta_khusus')
+          .select('id, nomor_akta, nomor_repertorium, tanggal_akta, jam_akta, nama_akta, jenis_akta, bentuk_dokumen, status, classification')
+          .order('nomor_repertorium', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+
+        if (error) throw error;
+        const chunk = data ?? [];
+        anomalyRows.push(...chunk);
+        if (chunk.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      anomalyDeeds = anomalyRows.map(row => {
+        return toAnalyticDeed({
+          id: row.id,
+          nomor_akta: row.nomor_akta,
+          nomor_repertorium: row.nomor_repertorium,
+          tanggal_akta: row.tanggal_akta,
+          jam_akta: row.jam_akta,
+          nama_akta: row.nama_akta,
+          jenis_akta: row.jenis_akta,
+          bentuk_dokumen: row.bentuk_dokumen,
+          status: row.status,
+          classification: row.classification?.dashboard_group
+            ? { dashboard_group: row.classification.dashboard_group }
+            : undefined
+        }, true);
+      });
+    } catch (error) {
+      console.warn('Gagal memuat data akta khusus analitik dari Supabase, menggunakan cache lokal:', error);
+      anomalyDeeds = getStoredAnomalyDeeds().map(deed => toAnalyticDeed(deed, true));
+    }
+  }
+
+  return [...regularDeeds, ...anomalyDeeds].sort((a, b) => {
+    if (a.tanggal_akta !== b.tanggal_akta) {
+      return a.tanggal_akta.localeCompare(b.tanggal_akta);
+    }
+    const repertoriumCompare = naturalCompare(a.nomor_repertorium, b.nomor_repertorium);
+    if (repertoriumCompare !== 0) return repertoriumCompare;
+    return naturalCompare(a.nomor_akta, b.nomor_akta);
+  });
+}
 
 /**
  * Merges regular deeds and anomaly deeds for report generation without distinct badges.

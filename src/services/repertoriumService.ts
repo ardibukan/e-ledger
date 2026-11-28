@@ -1,7 +1,7 @@
-import { RepertoriumRecord, UserRole, Akta } from '../types';
+import { RepertoriumRecord, UserRole } from '../types';
+import { DashboardGroup } from '../types/deedCat';
 import {
   getStoredDeeds,
-  saveStoredDeeds,
   getStoredCounterRepertorium,
   saveStoredCounterRepertorium,
   getStoredMonthlyCounters,
@@ -24,6 +24,25 @@ export interface LedgerMetrics {
   namaBulanLalu: string;
 }
 
+export interface DashboardDailyCount {
+  date: string;
+  count: number;
+}
+
+export interface DashboardCategoryCount {
+  jenis_akta: string;
+  dashboard_group: DashboardGroup | 'OTHER' | null;
+  count: number;
+}
+
+export interface DashboardSummary {
+  metrics: LedgerMetrics;
+  totalCount: number;
+  dailyCounts: DashboardDailyCount[];
+  categoryCountsThisMonth: DashboardCategoryCount[];
+  categoryCountsAllTime: DashboardCategoryCount[];
+}
+
 function getPreviousMonthInfo(currentMonthStr: string): { prevMonthPrefix: string; prevMonthName: string } {
   const [year, month] = currentMonthStr.split('-').map(Number);
   const date = new Date(year, month - 1, 1);
@@ -37,135 +56,153 @@ function getPreviousMonthInfo(currentMonthStr: string): { prevMonthPrefix: strin
   return { prevMonthPrefix, prevMonthName };
 }
 
-/**
- * Single Source of Truth (SOT) Asynchronous Ledger Metrics
- * Queries live Supabase PostgreSQL tables:
- * - counter_repertorium
- * - counter_akta_bulanan
- * - akta
- * Accurately handles clean-slate (0 / empty database) without inserting fake defaults.
- */
-export async function fetchLedgerMetrics(targetMonthPrefix?: string): Promise<LedgerMetrics> {
+function localDateString(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseCount(value: unknown): number {
+  const count = Number(value);
+  return Number.isFinite(count) ? count : 0;
+}
+
+function parseCategoryCounts(value: unknown): DashboardCategoryCount[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap((item): DashboardCategoryCount[] => {
+    if (!isRecord(item) || typeof item.jenis_akta !== 'string') return [];
+    const group = typeof item.dashboard_group === 'string'
+      ? item.dashboard_group as DashboardGroup | 'OTHER'
+      : null;
+
+    return [{
+      jenis_akta: item.jenis_akta,
+      dashboard_group: group,
+      count: parseCount(item.count)
+    }];
+  });
+}
+
+function buildLocalDashboardSummary(asOfDate: string): DashboardSummary {
+  const deeds = getStoredDeeds();
+  const currentMonth = asOfDate.substring(0, 7);
+  const metrics = calculateLedgerMetrics(currentMonth);
+  const trendStart = new Date(`${currentMonth}-01T00:00:00`);
+  trendStart.setMonth(trendStart.getMonth() - 5);
+  const trendStartDate = localDateString(trendStart);
+
+  const countCategories = (items: typeof deeds): DashboardCategoryCount[] => {
+    const counts = new Map<string, DashboardCategoryCount>();
+    items.forEach((deed) => {
+      const kind = deed.jenis_akta?.trim() || 'Lainnya / Umum';
+      const group = deed.classification?.dashboard_group ?? null;
+      const key = `${kind}\u0000${group ?? ''}`;
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(key, { jenis_akta: kind, dashboard_group: group, count: 1 });
+      }
+    });
+    return Array.from(counts.values());
+  };
+
+  const dailyCounts = new Map<string, number>();
+  deeds.forEach((deed) => {
+    if (deed.tanggal_akta < trendStartDate || deed.tanggal_akta > asOfDate) return;
+    dailyCounts.set(deed.tanggal_akta, (dailyCounts.get(deed.tanggal_akta) || 0) + 1);
+  });
+
+  return {
+    metrics,
+    totalCount: deeds.length,
+    dailyCounts: Array.from(dailyCounts, ([date, count]) => ({ date, count }))
+      .sort((a, b) => a.date.localeCompare(b.date)),
+    categoryCountsThisMonth: countCategories(
+      deeds.filter(deed => deed.tanggal_akta.startsWith(currentMonth))
+    ),
+    categoryCountsAllTime: countCategories(deeds)
+  };
+}
+
+export async function fetchDashboardSummary(asOfDate = localDateString(new Date())): Promise<DashboardSummary> {
   const client = getSupabaseClient();
-  const currentMonthStr = targetMonthPrefix || new Date().toISOString().substring(0, 7); // 'YYYY-MM'
-  const { prevMonthPrefix, prevMonthName } = getPreviousMonthInfo(currentMonthStr);
-
-  if (client) {
-    try {
-      // 1. Ambil counter repertorium kumulatif dari tabel counter_repertorium
-      const { data: repRow, error: repErr } = await client
-        .from('counter_repertorium')
-        .select('*')
-        .eq('id', 1)
-        .maybeSingle();
-
-      const nomorRep = !repErr && repRow ? Number(repRow.last_number) || 0 : 0;
-      let waktuAkta: string | null = (!repErr && repRow?.last_waktu_akta) ? repRow.last_waktu_akta : null;
-
-      // 2. Ambil data akta dari tabel akta untuk menghitung metrik & kontinuitas
-      const { data: deedsData } = await client
-        .from('akta')
-        .select('id, nomor_akta, nomor_repertorium, tanggal_akta, jam_akta, waktu_akta, status, created_at, committed_at')
-        .order('nomor_repertorium', { ascending: true });
-
-      const deeds: Akta[] = (deedsData as any[]) || [];
-      // Simpan ke mirror lokal agar responsif saat offline
-      saveStoredDeeds(deeds);
-
-      // Jika waktuAkta di tabel counter masih null tetapi sudah ada akta yang commit, ambil dari akta terakhir
-      if (!waktuAkta && deeds.length > 0) {
-        const sortedDesc = [...deeds].sort((a, b) => b.nomor_repertorium - a.nomor_repertorium);
-        waktuAkta = sortedDesc[0].committed_at || sortedDesc[0].waktu_akta || `${sortedDesc[0].tanggal_akta}T${sortedDesc[0].jam_akta}:00`;
-      }
-
-      // 3. Ambil counter akta bulanan dari counter_akta_bulanan (SOT Supabase)
-      const { data: allMonthRows } = await client
-        .from('counter_akta_bulanan')
-        .select('periode, last_number');
-
-      const monthlyMap: Record<string, number> = {};
-      if (allMonthRows) {
-        for (const row of allMonthRows) {
-          monthlyMap[row.periode] = Number(row.last_number) || 0;
-        }
-      }
-
-      // Sinkronkan juga dari penyimpanan lokal jika ada nilai
-      const storedMonthly = getStoredMonthlyCounters();
-      for (const [k, v] of Object.entries(storedMonthly)) {
-        if (monthlyMap[k] === undefined) {
-          monthlyMap[k] = v;
-        }
-      }
-      saveStoredMonthlyCounters(monthlyMap);
-
-      const deedsInMonth = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith(currentMonthStr));
-      const totalAktif = deedsInMonth.filter(d => d.status === 'AKTIF').length;
-      const totalBatal = deedsInMonth.filter(d => d.status === 'BATAL').length;
-
-      let maxAktaMonth = monthlyMap[`${currentMonthStr}-01`] || 0;
-      if (maxAktaMonth === 0 && deedsInMonth.length > 0) {
-        const nums = deedsInMonth.map(d => d.nomor_akta);
-        maxAktaMonth = Math.max(...nums);
-      }
-
-      let counterAktaBulanLalu = monthlyMap[`${prevMonthPrefix}-01`] || 0;
-      if (counterAktaBulanLalu === 0) {
-        const deedsInPrevMonth = deeds.filter(d => d.tanggal_akta && d.tanggal_akta.startsWith(prevMonthPrefix));
-        if (deedsInPrevMonth.length > 0) {
-          counterAktaBulanLalu = Math.max(...deedsInPrevMonth.map(d => d.nomor_akta));
-        }
-      }
-
-      // 4. Periksa kontinuitas nomor repertorium
-      const sortedRep = [...deeds].sort((a, b) => a.nomor_repertorium - b.nomor_repertorium);
-      let duplicateCount = 0;
-      let gapCount = 0;
-      const seenReps = new Set<number>();
-      for (let i = 0; i < sortedRep.length; i++) {
-        const num = sortedRep[i].nomor_repertorium;
-        if (seenReps.has(num)) {
-          duplicateCount++;
-        }
-        seenReps.add(num);
-        if (i > 0) {
-          const prev = sortedRep[i - 1].nomor_repertorium;
-          if (num - prev > 1) {
-            gapCount += (num - prev - 1);
-          }
-        }
-      }
-
-      const metrics: LedgerMetrics = {
-        totalAktaBulanIni: deedsInMonth.length,
-        nomorAktaTerakhirBulanIni: maxAktaMonth,
-        nomorRepertoriumTerakhir: nomorRep,
-        waktuAktaTerakhir: waktuAkta,
-        totalAktif,
-        totalBatal,
-        isContinuous: duplicateCount === 0 && gapCount === 0,
-        duplicateCount,
-        gapCount,
-        counterAktaBulanLalu,
-        namaBulanLalu: prevMonthName
-      };
-
-      // Sinkronkan state counter ke penyimpanan lokal
-      saveStoredCounterRepertorium({
-        id: 1,
-        last_number: nomorRep,
-        last_waktu_akta: waktuAkta,
-        updated_at: new Date().toISOString()
-      });
-
-      return metrics;
-    } catch (err) {
-      console.warn('Gagal membaca metrik ledger dari Supabase, beralih ke cache lokal:', err);
-    }
+  if (!client) {
+    return buildLocalDashboardSummary(asOfDate);
   }
 
-  // Fallback lokal jika belum terhubung
-  return calculateLedgerMetrics(targetMonthPrefix);
+  try {
+    const { data, error } = await client.rpc('get_dashboard_summary', {
+      p_as_of_date: asOfDate
+    });
+    if (error) throw error;
+    if (!isRecord(data) || !isRecord(data.metrics)) {
+      throw new Error('RPC get_dashboard_summary mengembalikan bentuk data yang tidak valid.');
+    }
+
+    const rawMetrics = data.metrics;
+    const currentMonth = asOfDate.substring(0, 7);
+    const { prevMonthPrefix, prevMonthName } = getPreviousMonthInfo(currentMonth);
+    const metrics: LedgerMetrics = {
+      totalAktaBulanIni: parseCount(rawMetrics.totalAktaBulanIni),
+      nomorAktaTerakhirBulanIni: parseCount(rawMetrics.nomorAktaTerakhirBulanIni),
+      nomorRepertoriumTerakhir: parseCount(rawMetrics.nomorRepertoriumTerakhir),
+      waktuAktaTerakhir: typeof rawMetrics.waktuAktaTerakhir === 'string'
+        ? rawMetrics.waktuAktaTerakhir
+        : null,
+      totalAktif: parseCount(rawMetrics.totalAktif),
+      totalBatal: parseCount(rawMetrics.totalBatal),
+      isContinuous: rawMetrics.isContinuous === true,
+      duplicateCount: parseCount(rawMetrics.duplicateCount),
+      gapCount: parseCount(rawMetrics.gapCount),
+      counterAktaBulanLalu: parseCount(rawMetrics.counterAktaBulanLalu),
+      namaBulanLalu: prevMonthName
+    };
+
+    saveStoredCounterRepertorium({
+      id: 1,
+      last_number: metrics.nomorRepertoriumTerakhir,
+      last_waktu_akta: metrics.waktuAktaTerakhir,
+      updated_at: new Date().toISOString()
+    });
+    saveStoredMonthlyCounters({
+      ...getStoredMonthlyCounters(),
+      [`${currentMonth}-01`]: metrics.nomorAktaTerakhirBulanIni,
+      [`${prevMonthPrefix}-01`]: metrics.counterAktaBulanLalu
+    });
+
+    const dailyCounts = Array.isArray(data.dailyCounts)
+      ? data.dailyCounts.flatMap((item): DashboardDailyCount[] => {
+          if (!isRecord(item) || typeof item.date !== 'string') return [];
+          return [{ date: item.date, count: parseCount(item.count) }];
+        })
+      : [];
+
+    return {
+      metrics,
+      totalCount: parseCount(data.totalCount),
+      dailyCounts,
+      categoryCountsThisMonth: parseCategoryCounts(data.categoryCountsThisMonth),
+      categoryCountsAllTime: parseCategoryCounts(data.categoryCountsAllTime)
+    };
+  } catch (error) {
+    console.warn('Gagal membaca agregat dashboard dari Supabase, menggunakan cache lokal:', error);
+    return buildLocalDashboardSummary(asOfDate);
+  }
+}
+
+export async function fetchLedgerMetrics(targetMonthPrefix?: string): Promise<LedgerMetrics> {
+  const asOfDate = targetMonthPrefix
+    ? `${targetMonthPrefix}-01`
+    : localDateString(new Date());
+  const summary = await fetchDashboardSummary(asOfDate);
+  return summary.metrics;
 }
 
 export function calculateLedgerMetrics(targetMonthPrefix?: string): LedgerMetrics {

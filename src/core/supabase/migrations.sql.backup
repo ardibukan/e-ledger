@@ -1080,6 +1080,188 @@ GRANT EXECUTE ON FUNCTION public.reset_database_to_zero() TO authenticated, serv
 GRANT EXECUTE ON FUNCTION public.set_repertorium_baseline(BIGINT, TIMESTAMP, DATE, BIGINT) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.resolve_email_from_username(TEXT) TO anon, authenticated, service_role;
 
+-- Aggregat dashboard dihitung di PostgreSQL; hanya ringkasan kecil yang dikirim ke klien.
+CREATE OR REPLACE FUNCTION public.get_dashboard_summary(p_as_of_date DATE DEFAULT CURRENT_DATE)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $$
+  WITH parameters AS (
+    SELECT
+      COALESCE(p_as_of_date, CURRENT_DATE) AS as_of_date,
+      date_trunc('month', COALESCE(p_as_of_date, CURRENT_DATE))::DATE AS current_month_start,
+      (date_trunc('month', COALESCE(p_as_of_date, CURRENT_DATE)) - INTERVAL '1 month')::DATE AS previous_month_start,
+      (date_trunc('month', COALESCE(p_as_of_date, CURRENT_DATE)) + INTERVAL '1 month')::DATE AS next_month_start,
+      (date_trunc('month', COALESCE(p_as_of_date, CURRENT_DATE)) - INTERVAL '5 months')::DATE AS trend_start
+  ),
+  deed_metrics AS (
+    SELECT
+      COUNT(*) AS total_count,
+      COUNT(*) FILTER (
+        WHERE a.tanggal_akta >= p.current_month_start
+          AND a.tanggal_akta < p.next_month_start
+      ) AS total_month,
+      COUNT(*) FILTER (
+        WHERE a.tanggal_akta >= p.current_month_start
+          AND a.tanggal_akta < p.next_month_start
+          AND a.status = 'AKTIF'
+      ) AS active_month,
+      COUNT(*) FILTER (
+        WHERE a.tanggal_akta >= p.current_month_start
+          AND a.tanggal_akta < p.next_month_start
+          AND a.status = 'BATAL'
+      ) AS cancelled_month
+    FROM public.akta a
+    CROSS JOIN parameters p
+  ),
+  counter_metrics AS (
+    SELECT
+      COALESCE(
+        (SELECT c.last_number FROM public.counter_repertorium c WHERE c.id = 1),
+        0
+      ) AS last_repertorium,
+      COALESCE(
+        (SELECT c.last_waktu_akta FROM public.counter_repertorium c WHERE c.id = 1),
+        (
+          SELECT COALESCE(a.committed_at, a.waktu_akta)::TIMESTAMP
+          FROM public.akta a
+          ORDER BY a.nomor_repertorium DESC
+          LIMIT 1
+        )
+      ) AS last_deed_time,
+      COALESCE(
+        NULLIF(
+          (SELECT c.last_number FROM public.counter_akta_bulanan c CROSS JOIN parameters p
+           WHERE c.periode = p.current_month_start),
+          0
+        ),
+        (SELECT COALESCE(MAX(a.nomor_akta), 0)::BIGINT FROM public.akta a CROSS JOIN parameters p
+         WHERE a.tanggal_akta >= p.current_month_start AND a.tanggal_akta < p.next_month_start),
+        0
+      ) AS current_month_number,
+      COALESCE(
+        NULLIF(
+          (SELECT c.last_number FROM public.counter_akta_bulanan c CROSS JOIN parameters p
+           WHERE c.periode = p.previous_month_start),
+          0
+        ),
+        (SELECT COALESCE(MAX(a.nomor_akta), 0)::BIGINT FROM public.akta a CROSS JOIN parameters p
+         WHERE a.tanggal_akta >= p.previous_month_start AND a.tanggal_akta < p.current_month_start),
+        0
+      ) AS previous_month_number
+  ),
+  ordered_repertorium AS (
+    SELECT
+      a.nomor_repertorium,
+      LAG(a.nomor_repertorium) OVER (ORDER BY a.nomor_repertorium) AS previous_number
+    FROM public.akta a
+  ),
+  integrity_metrics AS (
+    SELECT
+      COALESCE(
+        (SELECT COUNT(*) - COUNT(DISTINCT a.nomor_repertorium) FROM public.akta a),
+        0
+      ) AS duplicate_count,
+      COALESCE(
+        (SELECT SUM(GREATEST(o.nomor_repertorium - o.previous_number - 1, 0::BIGINT))
+         FROM ordered_repertorium o
+         WHERE o.previous_number IS NOT NULL),
+        0
+      ) AS gap_count
+  ),
+  daily_counts AS (
+    SELECT a.tanggal_akta AS deed_date, COUNT(*) AS deed_count
+    FROM public.akta a
+    CROSS JOIN parameters p
+    WHERE a.tanggal_akta >= p.trend_start
+      AND a.tanggal_akta <= p.as_of_date
+    GROUP BY a.tanggal_akta
+  ),
+  category_counts_all AS (
+    SELECT
+      COALESCE(NULLIF(BTRIM(a.jenis_akta), ''), 'Lainnya / Umum') AS jenis_akta,
+      classification.dashboard_group,
+      COUNT(*) AS deed_count
+    FROM public.akta a
+    LEFT JOIN LATERAL (
+      SELECT k.dashboard_group
+      FROM public.akta_klasifikasi k
+      WHERE k.akta_id = a.id
+      LIMIT 1
+    ) classification ON TRUE
+    GROUP BY 1, 2
+  ),
+  category_counts_month AS (
+    SELECT
+      COALESCE(NULLIF(BTRIM(a.jenis_akta), ''), 'Lainnya / Umum') AS jenis_akta,
+      classification.dashboard_group,
+      COUNT(*) AS deed_count
+    FROM public.akta a
+    CROSS JOIN parameters p
+    LEFT JOIN LATERAL (
+      SELECT k.dashboard_group
+      FROM public.akta_klasifikasi k
+      WHERE k.akta_id = a.id
+      LIMIT 1
+    ) classification ON TRUE
+    WHERE a.tanggal_akta >= p.current_month_start
+      AND a.tanggal_akta < p.next_month_start
+    GROUP BY 1, 2
+  )
+  SELECT jsonb_build_object(
+    'metrics', jsonb_build_object(
+      'totalAktaBulanIni', dm.total_month,
+      'nomorAktaTerakhirBulanIni', cm.current_month_number,
+      'nomorRepertoriumTerakhir', cm.last_repertorium,
+      'waktuAktaTerakhir', cm.last_deed_time,
+      'totalAktif', dm.active_month,
+      'totalBatal', dm.cancelled_month,
+      'isContinuous', im.duplicate_count = 0 AND im.gap_count = 0,
+      'duplicateCount', im.duplicate_count,
+      'gapCount', im.gap_count,
+      'counterAktaBulanLalu', cm.previous_month_number
+    ),
+    'totalCount', dm.total_count,
+    'dailyCounts', COALESCE(
+      (SELECT jsonb_agg(
+        jsonb_build_object('date', d.deed_date, 'count', d.deed_count)
+        ORDER BY d.deed_date
+      ) FROM daily_counts d),
+      '[]'::JSONB
+    ),
+    'categoryCountsThisMonth', COALESCE(
+      (SELECT jsonb_agg(
+        jsonb_build_object(
+          'jenis_akta', c.jenis_akta,
+          'dashboard_group', c.dashboard_group,
+          'count', c.deed_count
+        )
+        ORDER BY c.deed_count DESC, c.jenis_akta
+      ) FROM category_counts_month c),
+      '[]'::JSONB
+    ),
+    'categoryCountsAllTime', COALESCE(
+      (SELECT jsonb_agg(
+        jsonb_build_object(
+          'jenis_akta', c.jenis_akta,
+          'dashboard_group', c.dashboard_group,
+          'count', c.deed_count
+        )
+        ORDER BY c.deed_count DESC, c.jenis_akta
+      ) FROM category_counts_all c),
+      '[]'::JSONB
+    )
+  )
+  FROM deed_metrics dm
+  CROSS JOIN counter_metrics cm
+  CROSS JOIN integrity_metrics im;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_dashboard_summary(DATE) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_dashboard_summary(DATE) TO authenticated;
+
 -- Segarkan cache schema PostgREST agar fungsi langsung terbaca seketika
 NOTIFY pgrst, 'reload schema';
 

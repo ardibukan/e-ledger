@@ -363,7 +363,17 @@ export async function toggleCustomDictionaryRuleStatus(
     };
   }
 
-  await ensureDictionarySynced(true);
+  const cachedRules = readLocalRules();
+  if (cachedRules.some((rule) => rule.id === ruleId)) {
+    const updatedRules = cachedRules.map((rule) =>
+      rule.id === ruleId ? { ...rule, is_active: isActive } : rule
+    );
+    writeLocalRules(updatedRules);
+    applyRulesToMemory(updatedRules);
+  } else {
+    await ensureDictionarySynced(true);
+  }
+
   return { success: true };
 }
 
