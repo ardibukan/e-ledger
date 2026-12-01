@@ -42,6 +42,73 @@ export interface PaginatedDeedsResult {
   totalPages: number;
 }
 
+export type LatestCommittedDeed = Pick<
+  Akta,
+  'nomor_akta' | 'nomor_repertorium' | 'tanggal_akta' | 'nama_akta' | 'para_pihak' | 'created_by_name'
+>;
+
+export async function fetchLatestCommittedDeed(
+  userRole?: UserRole
+): Promise<LatestCommittedDeed | null> {
+  const client = getSupabaseClient();
+
+  if (client) {
+    try {
+      if (userRole === 'ADMIN') {
+        const { data, error } = await client
+          .from('akta')
+          .select('nomor_akta, nomor_repertorium, tanggal_akta, nama_akta, created_by_name')
+          .order('nomor_repertorium', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (error) {
+          console.warn('Latest deed query failed, falling back to local storage:', error);
+        } else if (data) {
+          return {
+            ...data,
+            para_pihak: '*** DIRAHASIAKAN DARI ADMIN (BR-16) ***',
+          };
+        } else {
+          return null;
+        }
+      } else {
+        const { data, error } = await client
+          .from('akta')
+          .select('nomor_akta, nomor_repertorium, tanggal_akta, nama_akta, para_pihak, created_by_name')
+          .order('nomor_repertorium', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (error) {
+          console.warn('Latest deed query failed, falling back to local storage:', error);
+        } else if (data) {
+          return data;
+        } else {
+          return null;
+        }
+      }
+    } catch (error) {
+      console.warn('Latest deed request failed, falling back to local storage:', error);
+    }
+  }
+
+  const cachedDeed = getLastCommittedDeed();
+  if (!cachedDeed) return null;
+
+  const latestDeed: LatestCommittedDeed = {
+    nomor_akta: cachedDeed.nomor_akta,
+    nomor_repertorium: cachedDeed.nomor_repertorium,
+    tanggal_akta: cachedDeed.tanggal_akta,
+    nama_akta: cachedDeed.nama_akta,
+    para_pihak: cachedDeed.para_pihak,
+    created_by_name: cachedDeed.created_by_name,
+  };
+  return userRole === 'ADMIN'
+    ? { ...latestDeed, para_pihak: '*** DIRAHASIAKAN DARI ADMIN (BR-16) ***' }
+    : latestDeed;
+}
+
 export async function fetchPaginatedDeeds(
   options: LedgerPaginationOptions = {}
 ): Promise<PaginatedDeedsResult> {
@@ -264,11 +331,9 @@ export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[
       // Pagination: menghindari batas maksimum 1.000 baris PostgREST.
       const PAGE_SIZE = 1000;
       const allRows: any[] = [];
-
-      let offset = 0;
       let fetchError = false;
 
-      while (true) {
+      for (let offset = 0; ; offset += PAGE_SIZE) {
         const { data: chunk, error } = await buildQuery()
           .range(offset, offset + PAGE_SIZE - 1);
 
@@ -282,31 +347,20 @@ export async function fetchAllDeeds(filter?: LedgerFilterOptions): Promise<Akta[
         if (chunk.length < PAGE_SIZE) {
           break;
         }
-
-        offset += PAGE_SIZE;
       }
 
       if (!fetchError) {
-        deeds = allRows.map((d) => {
-          const rawMeta = Array.isArray(d.akta_klasifikasi)
-            ? d.akta_klasifikasi[0]
-            : d.akta_klasifikasi;
-
-          const { akta_klasifikasi: _omit, ...rest } = d;
-
-          return {
-            ...rest,
-            classification: rawMeta ?? undefined,
-            jam_akta: d.jam_akta
+        deeds = allRows.map((d) => ({
+          ...d,
+          jam_akta: d.jam_akta
+            ? String(d.jam_akta).substring(0, 5)
+            : '09:00',
+          waktu_akta: d.waktu_akta
+            ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
+            : `${d.tanggal_akta}T${d.jam_akta
               ? String(d.jam_akta).substring(0, 5)
-              : '09:00',
-            waktu_akta: d.waktu_akta
-              ? String(d.waktu_akta).replace(' ', 'T').substring(0, 16)
-              : `${d.tanggal_akta}T${d.jam_akta
-                  ? String(d.jam_akta).substring(0, 5)
-                  : '09:00'}`
-          };
-        }) as Akta[];
+              : '09:00'}`
+        })) as Akta[];
 
         if (!filter || Object.keys(filter).length === 0) {
           saveStoredDeeds(deeds);

@@ -2,7 +2,7 @@ import { AktaClassificationMeta, AktaKhusus, AktaKhususInput, UserRole } from '.
 import { getSupabaseClient } from '../core/supabase/client';
 import { saveAuditLog } from './auditService';
 import { generateUUID } from '../utils/uuid';
-import { sanitizeTime, sanitizeAndValidateDate, getPeriodeMonth } from '../utils/dateFormatter';
+import { sanitizeTime, sanitizeAndValidateDate, getPeriodeMonth, parseDateIdToIso } from '../utils/dateFormatter';
 import { fetchAllDeeds } from './aktaService';
 import { getStoredDeeds } from './migrationService';
 import { DICTIONARY_VERSION } from './dictionaryService';
@@ -329,6 +329,71 @@ export type UnifiedDeed = {
   classification?: AktaClassificationMeta;
 };
 
+export type ReportPeriodSummary = {
+  periode: string;
+  jumlah_akta: number;
+};
+
+type ReportQueryRow = Omit<UnifiedDeed, 'is_khusus' | 'classification'>;
+
+function getReportMonthRange(periodeMonth: string): { start: string; end: string } {
+  const match = /^(\d{4})-(\d{2})$/.exec(periodeMonth);
+  if (!match) {
+    throw new Error(`Periode laporan tidak valid: ${periodeMonth}`);
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) {
+    throw new Error(`Periode laporan tidak valid: ${periodeMonth}`);
+  }
+
+  const nextMonth = month === 12
+    ? `${year + 1}-01`
+    : `${year}-${String(month + 1).padStart(2, '0')}`;
+
+  return {
+    start: `${periodeMonth}-01`,
+    end: `${nextMonth}-01`
+  };
+}
+
+export async function fetchReportPeriodSummary(): Promise<ReportPeriodSummary[]> {
+  const client = getSupabaseClient();
+  if (client) {
+    const { data, error } = await client.rpc('get_report_period_summary');
+    if (error) {
+      throw new Error(`Gagal memuat ringkasan periode laporan: ${error.message}`);
+    }
+
+    const rows = (data ?? []) as Array<{ periode: string; jumlah_akta: number | string }>;
+    return rows
+      .map(row => ({
+        periode: String(row.periode),
+        jumlah_akta: Number(row.jumlah_akta)
+      }))
+      .sort((a, b) => b.periode.localeCompare(a.periode));
+  }
+
+  const counts = new Map<string, number>();
+  const addMonth = (tanggalAkta?: string, periode?: string) => {
+    const isoDate = tanggalAkta ? parseDateIdToIso(tanggalAkta) : '';
+    const month = isoDate && isoDate.length >= 7
+      ? isoDate.substring(0, 7)
+      : (periode || '').substring(0, 7);
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      counts.set(month, (counts.get(month) ?? 0) + 1);
+    }
+  };
+
+  getStoredDeeds().forEach(deed => addMonth(deed.tanggal_akta, deed.periode));
+  getStoredAnomalyDeeds().forEach(deed => addMonth(deed.tanggal_akta, deed.periode));
+
+  return [...counts.entries()]
+    .map(([periode, jumlah_akta]) => ({ periode, jumlah_akta }))
+    .sort((a, b) => b.periode.localeCompare(a.periode));
+}
+
 export type AnalyticDeed = Pick<
   UnifiedDeed,
   | 'id'
@@ -475,64 +540,150 @@ export async function fetchAnalyticDeeds(): Promise<AnalyticDeed[]> {
  * Merges regular deeds and anomaly deeds for report generation without distinct badges.
  * Natural sort orders entries smoothly (e.g. 102, 102a, 103).
  */
-export async function fetchMergedDeedsForReport(periodeMonth?: string): Promise<UnifiedDeed[]> {
-  const [regularDeeds, anomalyDeeds] = await Promise.all([
-    fetchAllDeeds({ periodeMonth }),
-    fetchAllAnomalyDeeds({ periodeMonth })
-  ]);
+export async function fetchMergedDeedsForReport(periodeMonth: string): Promise<UnifiedDeed[]> {
+  const { start, end } = getReportMonthRange(periodeMonth);
+  const client = getSupabaseClient();
+  let regularDeeds: UnifiedDeed[];
+  let anomalyDeeds: UnifiedDeed[];
 
-  const regularUnified: UnifiedDeed[] = regularDeeds.map(d => ({
-    id: d.id,
-    nomor_akta: d.nomor_akta,
-    periode: d.periode,
-    nomor_repertorium: d.nomor_repertorium,
-    tanggal_akta: d.tanggal_akta,
-    jam_akta: d.jam_akta,
-    waktu_akta: d.waktu_akta,
-    nama_akta: d.nama_akta,
-    jenis_akta: d.jenis_akta,
-    para_pihak: d.para_pihak,
-    sifat_akta: d.sifat_akta,
-    bentuk_dokumen: d.bentuk_dokumen,
-    status: d.status,
-    alasan_pembatalan: d.alasan_pembatalan,
-    is_khusus: false,
-    created_by_name: d.created_by_name,
-    classification: d.classification,
-  }));
+  if (client) {
+    const pageSize = 1000;
+    const monthFilter = `and(tanggal_akta.gte.${start},tanggal_akta.lt.${end}),and(periode.gte.${start},periode.lt.${end})`;
+    const regularRows: ReportQueryRow[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await client
+        .from('akta')
+        .select('id, nomor_akta, periode, nomor_repertorium, tanggal_akta, jam_akta, waktu_akta, nama_akta, jenis_akta, para_pihak, sifat_akta, bentuk_dokumen, status, alasan_pembatalan, created_by_name')
+        .or(monthFilter)
+        .order('tanggal_akta', { ascending: true })
+        .order('nomor_repertorium', { ascending: true })
+        .range(offset, offset + pageSize - 1);
 
-  const anomalyUnified: UnifiedDeed[] = anomalyDeeds.map(d => ({
-    id: d.id,
-    nomor_akta: d.nomor_akta,
-    periode: d.periode,
-    nomor_repertorium: d.nomor_repertorium,
-    tanggal_akta: d.tanggal_akta,
-    jam_akta: d.jam_akta,
-    waktu_akta: d.waktu_akta,
-    nama_akta: d.nama_akta,
-    jenis_akta: d.jenis_akta,
-    para_pihak: d.para_pihak,
-    sifat_akta: d.sifat_akta,
-    bentuk_dokumen: d.bentuk_dokumen,
-    status: d.status,
-    is_khusus: true,
-    alasan_khusus: d.alasan_khusus,
-    created_by_name: d.created_by_name,
-    classification: d.classification,
-  }));
+      if (error) {
+        throw new Error(`Gagal memuat akta laporan ${periodeMonth}: ${error.message}`);
+      }
 
-  const combined = [...regularUnified, ...anomalyUnified];
+      const chunk = (data ?? []) as ReportQueryRow[];
+      regularRows.push(...chunk);
+      if (chunk.length < pageSize) break;
+    }
 
-  // Natural sort: first by date, then by time, then natural sort on repertorium number
+    const anomalyRows: ReportQueryRow[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await client
+        .from('akta_khusus')
+        .select('id, nomor_akta, periode, nomor_repertorium, tanggal_akta, jam_akta, waktu_akta, nama_akta, jenis_akta, para_pihak, sifat_akta, bentuk_dokumen, status, alasan_khusus, created_by_name')
+        .or(monthFilter)
+        .order('tanggal_akta', { ascending: true })
+        .order('nomor_repertorium', { ascending: true })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) {
+        throw new Error(`Gagal memuat akta khusus laporan ${periodeMonth}: ${error.message}`);
+      }
+
+      const chunk = (data ?? []) as ReportQueryRow[];
+      anomalyRows.push(...chunk);
+      if (chunk.length < pageSize) break;
+    }
+
+    regularDeeds = regularRows.map(d => ({
+      id: d.id,
+      nomor_akta: d.nomor_akta,
+      periode: d.periode,
+      nomor_repertorium: d.nomor_repertorium,
+      tanggal_akta: d.tanggal_akta,
+      jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
+      waktu_akta: d.waktu_akta,
+      nama_akta: d.nama_akta,
+      jenis_akta: d.jenis_akta,
+      para_pihak: d.para_pihak,
+      sifat_akta: d.sifat_akta,
+      bentuk_dokumen: d.bentuk_dokumen,
+      status: d.status,
+      alasan_pembatalan: d.alasan_pembatalan,
+      is_khusus: false,
+      created_by_name: d.created_by_name
+    }));
+
+    anomalyDeeds = anomalyRows.map(d => ({
+      id: d.id,
+      nomor_akta: d.nomor_akta,
+      periode: d.periode,
+      nomor_repertorium: d.nomor_repertorium,
+      tanggal_akta: d.tanggal_akta,
+      jam_akta: d.jam_akta ? String(d.jam_akta).substring(0, 5) : '09:00',
+      waktu_akta: d.waktu_akta,
+      nama_akta: d.nama_akta,
+      jenis_akta: d.jenis_akta,
+      para_pihak: d.para_pihak,
+      sifat_akta: d.sifat_akta,
+      bentuk_dokumen: d.bentuk_dokumen,
+      status: d.status,
+      is_khusus: true,
+      alasan_khusus: d.alasan_khusus,
+      created_by_name: d.created_by_name
+    }));
+  } else {
+    const [regularRows, anomalyRows] = await Promise.all([
+      fetchAllDeeds(),
+      fetchAllAnomalyDeeds()
+    ]);
+
+    regularDeeds = regularRows.map(d => ({
+      id: d.id,
+      nomor_akta: d.nomor_akta,
+      periode: d.periode,
+      nomor_repertorium: d.nomor_repertorium,
+      tanggal_akta: d.tanggal_akta,
+      jam_akta: d.jam_akta,
+      waktu_akta: d.waktu_akta,
+      nama_akta: d.nama_akta,
+      jenis_akta: d.jenis_akta,
+      para_pihak: d.para_pihak,
+      sifat_akta: d.sifat_akta,
+      bentuk_dokumen: d.bentuk_dokumen,
+      status: d.status,
+      alasan_pembatalan: d.alasan_pembatalan,
+      is_khusus: false,
+      created_by_name: d.created_by_name,
+      classification: d.classification,
+    }));
+
+    anomalyDeeds = anomalyRows.map(d => ({
+      id: d.id,
+      nomor_akta: d.nomor_akta,
+      periode: d.periode,
+      nomor_repertorium: d.nomor_repertorium,
+      tanggal_akta: d.tanggal_akta,
+      jam_akta: d.jam_akta,
+      waktu_akta: d.waktu_akta,
+      nama_akta: d.nama_akta,
+      jenis_akta: d.jenis_akta,
+      para_pihak: d.para_pihak,
+      sifat_akta: d.sifat_akta,
+      bentuk_dokumen: d.bentuk_dokumen,
+      status: d.status,
+      is_khusus: true,
+      alasan_khusus: d.alasan_khusus,
+      created_by_name: d.created_by_name,
+      classification: d.classification,
+    }));
+  }
+
+  const combined = [...regularDeeds, ...anomalyDeeds].filter(deed => {
+    const isoDate = parseDateIdToIso(deed.tanggal_akta);
+    const dateMonth = isoDate && isoDate.length >= 7 ? isoDate.substring(0, 7) : '';
+    const deedPeriodMonth = deed.periode ? deed.periode.substring(0, 7) : '';
+    return dateMonth === periodeMonth || deedPeriodMonth === periodeMonth;
+  });
+
   return combined.sort((a, b) => {
-    // 1. Sort by date
     if (a.tanggal_akta !== b.tanggal_akta) {
       return a.tanggal_akta.localeCompare(b.tanggal_akta);
     }
-    // 2. Sort by natural repertorium number (e.g. 1234, 1234a, 1235)
     const repCompare = naturalCompare(a.nomor_repertorium, b.nomor_repertorium);
     if (repCompare !== 0) return repCompare;
-    // 3. Sort by natural deed number
     return naturalCompare(a.nomor_akta, b.nomor_akta);
   });
 }

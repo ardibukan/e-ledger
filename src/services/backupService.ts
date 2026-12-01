@@ -4,6 +4,7 @@
  */
 
 import { getSupabaseClient } from '../core/supabase/client';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { saveAuditLog } from './auditService';
 import { packageBackupData, unpackBackupData, EncryptedPayload } from '../utils/cryptoBackup';
 import { NOTARY_OFFICE_CONFIG } from '../core/config/constants';
@@ -49,6 +50,12 @@ export interface DatabaseSnapshotData {
   };
 }
 
+export interface DatabaseSnapshotSummary {
+  totalRecords: DatabaseSnapshotData['metadata']['totalRecords'];
+  counterRepertorium: { last_number: number } | null;
+  preview: Pick<DatabaseSnapshotData['tables'], 'akta' | 'akta_khusus' | 'audit_logs'>;
+}
+
 export interface RestoreResult {
   success: boolean;
   message: string;
@@ -67,41 +74,57 @@ export interface RestoreResult {
 /**
  * Mengambil seluruh data dari tabel Supabase dengan pagination aman (bypass batas 1000 baris)
  */
-async function fetchAllRowsFromTable(supabase: any, tableName: string): Promise<any[]> {
-  try {
-    const allRows: any[] = [];
-    const pageSize = 1000;
-    let from = 0;
-    let hasMore = true;
+async function fetchAllRowsFromTable(
+  supabase: SupabaseClient,
+  tableName: string
+): Promise<Record<string, unknown>[]> {
+  const allRows: Record<string, unknown>[] = [];
+  const pageSize = 1000;
+  let from = 0;
 
-    while (hasMore) {
-      const { data, error } = await supabase
-        .from(tableName)
-        .select('*')
-        .range(from, from + pageSize - 1);
+  while (true) {
+    const { data, error } = await supabase
+      .from(tableName)
+      .select('*')
+      .range(from, from + pageSize - 1);
 
-      if (error) {
-        console.warn(`Peringatan: Gagal mengambil data penuh dari tabel ${tableName}:`, error.message);
-        break;
-      }
-
-      if (data && data.length > 0) {
-        allRows.push(...data);
-        if (data.length < pageSize) {
-          hasMore = false;
-        } else {
-          from += pageSize;
-        }
-      } else {
-        hasMore = false;
-      }
+    if (error) {
+      throw new Error(`Gagal mengambil data penuh dari tabel ${tableName}: ${error.message}`);
     }
 
-    return allRows;
-  } catch (err) {
-    console.warn(`Pengecualian saat membaca tabel ${tableName}:`, err);
-    return [];
+    if (!data) {
+      throw new Error(`Supabase tidak mengembalikan data tabel ${tableName}.`);
+    }
+
+    allRows.push(...data);
+    if (data.length < pageSize) break;
+    from += pageSize;
   }
+
+  return allRows;
+}
+
+export async function fetchDatabaseSnapshotSummary(): Promise<DatabaseSnapshotSummary> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    throw new Error('Ringkasan cadangan lengkap memerlukan koneksi Supabase aktif.');
+  }
+
+  const { data, error } = await supabase.rpc('get_backup_snapshot_summary');
+  if (error) {
+    throw new Error(`Gagal memuat ringkasan cadangan: ${error.message}`);
+  }
+
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('totalRecords' in data) ||
+    !('preview' in data)
+  ) {
+    throw new Error('Format ringkasan cadangan dari database tidak valid.');
+  }
+
+  return data as DatabaseSnapshotSummary;
 }
 
 /**
@@ -112,6 +135,10 @@ export async function createFullDatabaseSnapshot(
   actorRole: string
 ): Promise<DatabaseSnapshotData> {
   const supabase = getSupabaseClient();
+  if (!supabase) {
+    throw new Error('Cadangan database penuh memerlukan koneksi Supabase aktif.');
+  }
+
   const tables: DatabaseSnapshotData['tables'] = {
     akta: [],
     akta_khusus: [],
@@ -123,48 +150,34 @@ export async function createFullDatabaseSnapshot(
     counter_akta_bulanan: []
   };
 
-  if (supabase) {
-    const [
-      aktaData,
-      aktaKhususData,
-      auditData,
-      repertoriumData,
-      batchStagingData,
-      batchLogsData,
-      counterRepData,
-      counterMonthlyData
-    ] = await Promise.all([
-      fetchAllRowsFromTable(supabase, 'akta'),
-      fetchAllRowsFromTable(supabase, 'akta_khusus'),
-      fetchAllRowsFromTable(supabase, 'audit_logs'),
-      fetchAllRowsFromTable(supabase, 'repertorium'),
-      fetchAllRowsFromTable(supabase, 'batch_staging'),
-      fetchAllRowsFromTable(supabase, 'batch_logs'),
-      fetchAllRowsFromTable(supabase, 'counter_repertorium'),
-      fetchAllRowsFromTable(supabase, 'counter_akta_bulanan')
-    ]);
+  const [
+    aktaData,
+    aktaKhususData,
+    auditData,
+    repertoriumData,
+    batchStagingData,
+    batchLogsData,
+    counterRepData,
+    counterMonthlyData
+  ] = await Promise.all([
+    fetchAllRowsFromTable(supabase, 'akta'),
+    fetchAllRowsFromTable(supabase, 'akta_khusus'),
+    fetchAllRowsFromTable(supabase, 'audit_logs'),
+    fetchAllRowsFromTable(supabase, 'repertorium'),
+    fetchAllRowsFromTable(supabase, 'batch_staging'),
+    fetchAllRowsFromTable(supabase, 'batch_logs'),
+    fetchAllRowsFromTable(supabase, 'counter_repertorium'),
+    fetchAllRowsFromTable(supabase, 'counter_akta_bulanan')
+  ]);
 
-    tables.akta = aktaData;
-    tables.akta_khusus = aktaKhususData;
-    tables.audit_logs = auditData;
-    tables.repertorium = repertoriumData;
-    tables.batch_staging = batchStagingData;
-    tables.batch_logs = batchLogsData;
-    tables.counter_repertorium = counterRepData;
-    tables.counter_akta_bulanan = counterMonthlyData;
-  } else {
-    // Mode offline/fallback: kumpulkan dari local mirror
-    try {
-      const storedDeeds = localStorage.getItem('rekapta_local_mirror_deeds');
-      tables.akta = storedDeeds ? JSON.parse(storedDeeds) : [];
-      const storedRepCounter = localStorage.getItem('rekapta_counter_repertorium');
-      tables.counter_repertorium = storedRepCounter ? [JSON.parse(storedRepCounter)] : [];
-      const storedMonthly = localStorage.getItem('rekapta_counter_akta_bulanan');
-      tables.counter_akta_bulanan = storedMonthly ? [JSON.parse(storedMonthly)] : [];
-    } catch (e) {
-      console.warn('Gagal membaca local storage fallback:', e);
-    }
-  }
+  tables.akta = aktaData;
+  tables.akta_khusus = aktaKhususData;
+  tables.audit_logs = auditData;
+  tables.repertorium = repertoriumData;
+  tables.batch_staging = batchStagingData;
+  tables.batch_logs = batchLogsData;
+  tables.counter_repertorium = counterRepData;
+  tables.counter_akta_bulanan = counterMonthlyData;
 
   const snapshot: DatabaseSnapshotData = {
     metadata: {
@@ -363,7 +376,12 @@ export async function executeDatabaseRestore(
     const safetySnapshot = await createFullDatabaseSnapshot(actorName, actorRole);
     safetyBackupJson = JSON.stringify(safetySnapshot);
   } catch (err) {
-    console.warn('Gagal membuat safety snapshot sebelum restore:', err);
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      success: false,
+      message: `Pemulihan dibatalkan karena safety snapshot gagal dibuat: ${message}`,
+      error: message
+    };
   }
 
   // 3. Jalankan proses pemulihan sistem

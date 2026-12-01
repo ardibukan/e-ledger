@@ -18,9 +18,10 @@ import {
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import {
-  createFullDatabaseSnapshot,
+  fetchDatabaseSnapshotSummary,
   downloadDatabaseBackupFile,
   executeDatabaseRestore,
+  DatabaseSnapshotSummary,
   DatabaseSnapshotData,
   RestoreResult
 } from '../../services/backupService';
@@ -42,7 +43,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
   const [activeTab, setActiveTab] = useState<'backup' | 'restore'>('backup');
 
   // Live Database State (for pre-backup preview)
-  const [liveSnapshot, setLiveSnapshot] = useState<DatabaseSnapshotData | null>(null);
+  const [liveSummary, setLiveSummary] = useState<DatabaseSnapshotSummary | null>(null);
   const [isLoadingLiveStats, setIsLoadingLiveStats] = useState<boolean>(false);
   const [selectedBackupPreviewTab, setSelectedBackupPreviewTab] = useState<'akta' | 'khusus' | 'audit' | 'counters' | 'batch'>('akta');
 
@@ -67,21 +68,18 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Memuat live data database untuk pratinjau sebelum backup
+  // Memuat jumlah baris dan sampel kecil; ekspor penuh hanya saat diminta.
   const fetchLiveDatabaseStats = async () => {
     setIsLoadingLiveStats(true);
     setExportFeedback(null);
     try {
-      const snap = await createFullDatabaseSnapshot(
-        currentUser?.name || 'Administrator',
-        activeRole || 'NOTARIS'
-      );
-      setLiveSnapshot(snap);
-    } catch (err: any) {
+      const summary = await fetchDatabaseSnapshotSummary();
+      setLiveSummary(summary);
+    } catch (err: unknown) {
       console.error('Gagal mengambil status database terkini:', err);
       setExportFeedback({
         type: 'error',
-        message: `Gagal membaca live data database: ${err.message}`
+        message: `Gagal membaca live data database: ${err instanceof Error ? err.message : String(err)}`
       });
     } finally {
       setIsLoadingLiveStats(false);
@@ -111,7 +109,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
     } catch (err: any) {
       setExportFeedback({
         type: 'error',
-        message: `Gagal membuat cadangan: ${err.message}`
+        message: `Gagal membuat cadangan: ${err instanceof Error ? err.message : String(err)}`
       });
     } finally {
       setIsExporting(false);
@@ -366,7 +364,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Akta Reguler</span>
                 <span className="text-xl font-bold font-mono text-slate-900 dark:text-white tabular-nums">
-                  {isLoadingLiveStats ? '...' : liveSnapshot?.tables.akta.length ?? 0}
+                  {isLoadingLiveStats ? '...' : liveSummary?.totalRecords.akta ?? 0}
                 </span>
                 <span className="text-[10px] text-slate-400 block">public.akta</span>
               </div>
@@ -374,7 +372,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Akta Khusus</span>
                 <span className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400 tabular-nums">
-                  {isLoadingLiveStats ? '...' : liveSnapshot?.tables.akta_khusus.length ?? 0}
+                  {isLoadingLiveStats ? '...' : liveSummary?.totalRecords.akta_khusus ?? 0}
                 </span>
                 <span className="text-[10px] text-slate-400 block">public.akta_khusus</span>
               </div>
@@ -382,7 +380,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Riwayat Audit</span>
                 <span className="text-xl font-bold font-mono text-blue-600 dark:text-blue-400 tabular-nums">
-                  {isLoadingLiveStats ? '...' : liveSnapshot?.tables.audit_logs.length ?? 0}
+                  {isLoadingLiveStats ? '...' : liveSummary?.totalRecords.audit_logs ?? 0}
                 </span>
                 <span className="text-[10px] text-slate-400 block">public.audit_logs</span>
               </div>
@@ -390,7 +388,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Riwayat Batch</span>
                 <span className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {isLoadingLiveStats ? '...' : liveSnapshot?.tables.batch_logs.length ?? 0}
+                  {isLoadingLiveStats ? '...' : liveSummary?.totalRecords.batch_logs ?? 0}
                 </span>
                 <span className="text-[10px] text-slate-400 block">public.batch_logs</span>
               </div>
@@ -398,7 +396,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Counter Repertorium</span>
                 <span className="text-xl font-bold font-mono text-indigo-600 dark:text-indigo-400 tabular-nums">
-                  {isLoadingLiveStats ? '...' : `R-${liveSnapshot?.tables.counter_repertorium[0]?.last_number ?? 0}`}
+                  {isLoadingLiveStats ? '...' : `R-${liveSummary?.counterRepertorium?.last_number ?? 0}`}
                 </span>
                 <span className="text-[10px] text-slate-400 block">Kumulatif Tahunan</span>
               </div>
@@ -406,7 +404,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Counter Bulanan</span>
                 <span className="text-xl font-bold font-mono text-purple-600 dark:text-purple-400 tabular-nums">
-                  {isLoadingLiveStats ? '...' : liveSnapshot?.tables.counter_akta_bulanan.length ?? 0}
+                  {isLoadingLiveStats ? '...' : liveSummary?.totalRecords.counter_akta_bulanan ?? 0}
                 </span>
                 <span className="text-[10px] text-slate-400 block">Matriks Periode</span>
               </div>
@@ -414,7 +412,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
           </div>
 
           {/* Tabulasi Pratinjau Sampel Data Sebelum Backup */}
-          {liveSnapshot && (
+          {liveSummary && (
             <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               <div className="bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -429,7 +427,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                       }`}
                   >
-                    Akta ({liveSnapshot.tables.akta.length})
+                    Akta ({liveSummary.totalRecords.akta})
                   </button>
                   <button
                     onClick={() => setSelectedBackupPreviewTab('khusus')}
@@ -438,7 +436,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                       }`}
                   >
-                    Akta Khusus ({liveSnapshot.tables.akta_khusus.length})
+                    Akta Khusus ({liveSummary.totalRecords.akta_khusus})
                   </button>
                   <button
                     onClick={() => setSelectedBackupPreviewTab('audit')}
@@ -447,7 +445,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                       }`}
                   >
-                    Audit ({liveSnapshot.tables.audit_logs.length})
+                    Audit ({liveSummary.totalRecords.audit_logs})
                   </button>
                 </div>
               </div>
@@ -466,7 +464,7 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {liveSnapshot.tables.akta.slice(0, 5).map((row, idx) => (
+                      {liveSummary.preview.akta.map((row, idx) => (
                         <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                           <td className="py-2 px-3 font-mono font-bold text-amber-600 dark:text-amber-400">R-{row.nomor_repertorium}</td>
                           <td className="py-2 px-3 font-mono">{row.nomor_akta}</td>
@@ -497,10 +495,10 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {liveSnapshot.tables.akta_khusus.length === 0 ? (
+                      {liveSummary.preview.akta_khusus.length === 0 ? (
                         <tr><td colSpan={5} className="py-4 text-center text-slate-400 italic">Belum ada rekaman akta khusus</td></tr>
                       ) : (
-                        liveSnapshot.tables.akta_khusus.slice(0, 5).map((row, idx) => (
+                        liveSummary.preview.akta_khusus.map((row, idx) => (
                           <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                             <td className="py-2 px-3 font-mono font-bold text-amber-600">{row.nomor_repertorium}</td>
                             <td className="py-2 px-3 font-mono">{row.nomor_akta}</td>
@@ -526,10 +524,10 @@ export const BackupRecoverySection: React.FC<BackupRecoverySectionProps> = ({ on
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {liveSnapshot.tables.audit_logs.length === 0 ? (
+                      {liveSummary.preview.audit_logs.length === 0 ? (
                         <tr><td colSpan={5} className="py-4 text-center text-slate-400 italic">Belum ada jejak audit</td></tr>
                       ) : (
-                        liveSnapshot.tables.audit_logs.slice(0, 5).map((row, idx) => (
+                        liveSummary.preview.audit_logs.map((row, idx) => (
                           <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                             <td className="py-2 px-3 whitespace-nowrap text-slate-500">{row.created_at ? formatDateTimeWIB(row.created_at) : '-'}</td>
                             <td className="py-2 px-3 font-medium">{row.actor_name} ({row.actor_role})</td>

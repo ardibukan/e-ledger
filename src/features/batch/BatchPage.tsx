@@ -11,7 +11,7 @@ import {
   exportBatchDeedsToExcel
 } from '../../utils/excelParser';
 import { createBatchStaging, commitBatch, fetchBatchCommittedDeeds } from '../../services/batchService';
-import { getStoredCounterRepertorium } from '../../services/migrationService';
+import { fetchAuthoritativeCounterRepertorium } from '../../services/migrationService';
 import { AktaInput, BatchLog, BatchStagingRow, BatchCommitResult, BentukDokumen, BatchClassificationMeta } from '../../types';
 import {
   formatDateTimeWIB,
@@ -304,22 +304,61 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [commitResult, setCommitResult] = useState<BatchCommitResult | null>(null);
   const [lastCommittedTime, setLastCommittedTime] = useState<string | null>(null);
+  const [isCounterLoading, setIsCounterLoading] = useState<boolean>(true);
+  const [isCounterReady, setIsCounterReady] = useState<boolean>(false);
+  const [counterError, setCounterError] = useState<string | null>(null);
   const [lastCommittedFilename, setLastCommittedFilename] = useState<string>('');
 
-  const refreshLastTime = () => {
-    const counter = getStoredCounterRepertorium();
-    setLastCommittedTime(counter.last_waktu_akta);
+  const refreshLastTime = async () => {
+    setIsCounterLoading(true);
+    setIsCounterReady(false);
+    setCounterError(null);
+    try {
+      const counter = await fetchAuthoritativeCounterRepertorium();
+      setLastCommittedTime(counter.last_waktu_akta);
+      setIsCounterReady(true);
+    } catch (error) {
+      console.error('Gagal memuat counter repertorium otoritatif:', error);
+      setLastCommittedTime(null);
+      setCounterError(error instanceof Error ? error.message : 'Counter Supabase tidak dapat dimuat.');
+    } finally {
+      setIsCounterLoading(false);
+    }
   };
 
   useEffect(() => {
-    refreshLastTime();
+    let isActive = true;
+    fetchAuthoritativeCounterRepertorium()
+      .then((counter) => {
+        if (!isActive) return;
+        setLastCommittedTime(counter.last_waktu_akta);
+        setIsCounterReady(true);
+      })
+      .catch((error) => {
+        if (!isActive) return;
+        console.error('Gagal memuat counter repertorium otoritatif:', error);
+        setLastCommittedTime(null);
+        setCounterError(error instanceof Error ? error.message : 'Counter Supabase tidak dapat dimuat.');
+      })
+      .finally(() => {
+        if (isActive) setIsCounterLoading(false);
+      });
     ensureDictionarySynced();
+
+    return () => {
+      isActive = false;
+    };
   }, []);
 
   // Upload handler
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!isCounterReady || isCounterLoading) {
+      alert(counterError || 'Tunggu sampai counter repertorium Supabase berhasil dimuat.');
+      e.target.value = '';
+      return;
+    }
 
     setIsProcessing(true);
     setCommitResult(null);
@@ -380,6 +419,11 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
 
   // Inline rows submission to staging
   const handleStageInlineRows = () => {
+    if (!isCounterReady || isCounterLoading) {
+      alert(counterError || 'Tunggu sampai counter repertorium Supabase berhasil dimuat.');
+      return;
+    }
+
     setIsProcessing(true);
     setCommitResult(null);
     setEditingRowNo(null);
@@ -421,6 +465,10 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
   // Commit batch atomic
   const handleCommit = async () => {
     if (!currentBatchLog || !stagingRows.length) return;
+    if (!isCounterReady || isCounterLoading) {
+      alert(counterError || 'Commit memerlukan counter repertorium Supabase yang sudah terverifikasi.');
+      return;
+    }
 
     const outOfScopeRows = stagingRows.filter(
       (r) => r.data.classification?.status === 'OUT_OF_SCOPE'
@@ -448,7 +496,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
       setCurrentBatchLog(null);
       setStagingRows([]);
       setPreviewPage(1);
-      refreshLastTime();
+      await refreshLastTime();
     }
 
     setCommitResult(result);
@@ -604,7 +652,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
               >
                 <span>Jaminan Fidusia</span>
                 <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${batchFormat === 'fidusia' ? 'bg-emerald-500 text-white' : 'bg-emerald-100 text-emerald-800'}`}>
-                  Baru
+                  2 Menit
                 </span>
               </button>
               <button
@@ -734,10 +782,25 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
           <span className="text-slate-700 dark:text-slate-300">
             Waktu Akta Terakhir Committed:{' '}
             <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {lastCommittedTime ? formatDateTimeWIB(lastCommittedTime) : '2026-09-30 16:30 WIB'}
+              {isCounterLoading
+                ? 'Memuat counter Supabase...'
+                : counterError
+                  ? 'Counter Supabase tidak dapat diverifikasi'
+                  : lastCommittedTime
+                    ? formatDateTimeWIB(lastCommittedTime)
+                    : 'Belum ada data pada counter'}
             </strong>
           </span>
         </div>
+        {counterError && (
+          <button
+            type="button"
+            className="text-[11px] font-semibold text-sky-600 hover:text-sky-700 dark:text-sky-400"
+            onClick={() => void refreshLastTime()}
+          >
+            Coba lagi
+          </button>
+        )}
         <span className="text-[11px] text-slate-500 hidden sm:inline">
           Batas kuota: {batchFormat === 'fidusia' ? '100 akta (Khusus Fidusia)' : '100 akta per batch (BR-15)'} &middot; Jeda: {batchFormat === 'fidusia' ? '2m' : '5m'}
         </span>
@@ -1000,7 +1063,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                 type="file"
                 accept=".xlsx,.xls,.csv"
                 onChange={handleFileUpload}
-                disabled={isProcessing}
+                disabled={isProcessing || isCounterLoading || !isCounterReady}
                 className="hidden"
               />
             </label>
@@ -1030,7 +1093,13 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
               <Button size="sm" variant="outline" onClick={addInlineRow} icon={<Plus className="w-3.5 h-3.5" />}>
                 Tambah Baris
               </Button>
-              <Button size="sm" variant="gradient" onClick={handleStageInlineRows} icon={<Sparkles className="w-3.5 h-3.5" />}>
+              <Button
+                size="sm"
+                variant="gradient"
+                onClick={handleStageInlineRows}
+                disabled={isProcessing || isCounterLoading || !isCounterReady}
+                icon={<Sparkles className="w-3.5 h-3.5" />}
+              >
                 Proses ke Staging Validasi
               </Button>
             </div>
@@ -1166,7 +1235,7 @@ export const BatchPage: React.FC<{ onNavigateToRepertorium?: () => void }> = ({ 
                     variant="gradient"
                     onClick={handleCommit}
                     isLoading={isProcessing}
-                    disabled={!canCommitBatch}
+                    disabled={!canCommitBatch || isCounterLoading || !isCounterReady}
                     icon={<CheckCircle2 className="w-4 h-4" />}
                   >
                     Commit Batch ({stagingRows.length} Akta)

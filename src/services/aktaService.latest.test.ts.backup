@@ -1,0 +1,115 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const {
+  getSupabaseClientMock,
+  getStoredDeedsMock,
+  saveStoredDeedsMock,
+  getStoredCounterRepertoriumMock,
+  saveStoredCounterRepertoriumMock,
+  getStoredMonthlyCountersMock,
+  saveStoredMonthlyCountersMock,
+} = vi.hoisted(() => ({
+  getSupabaseClientMock: vi.fn(),
+  getStoredDeedsMock: vi.fn((): Record<string, unknown>[] => []),
+  saveStoredDeedsMock: vi.fn(),
+  getStoredCounterRepertoriumMock: vi.fn(),
+  saveStoredCounterRepertoriumMock: vi.fn(),
+  getStoredMonthlyCountersMock: vi.fn(),
+  saveStoredMonthlyCountersMock: vi.fn(),
+}));
+
+vi.mock('../core/supabase/client', () => ({
+  getSupabaseClient: getSupabaseClientMock,
+}));
+
+vi.mock('./migrationService', () => ({
+  getStoredDeeds: getStoredDeedsMock,
+  saveStoredDeeds: saveStoredDeedsMock,
+  getStoredCounterRepertorium: getStoredCounterRepertoriumMock,
+  saveStoredCounterRepertorium: saveStoredCounterRepertoriumMock,
+  getStoredMonthlyCounters: getStoredMonthlyCountersMock,
+  saveStoredMonthlyCounters: saveStoredMonthlyCountersMock,
+}));
+
+import { fetchLatestCommittedDeed } from './aktaService';
+
+function createQuery(response: { data: unknown; error: unknown }) {
+  const maybeSingle = vi.fn().mockResolvedValue(response);
+  const limit = vi.fn(() => ({ maybeSingle }));
+  const order = vi.fn(() => ({ limit }));
+  const select = vi.fn(() => ({ order }));
+  const from = vi.fn(() => ({ select }));
+  getSupabaseClientMock.mockReturnValue({ from });
+  return { from, select, order, limit, maybeSingle };
+}
+
+describe('fetchLatestCommittedDeed', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('fetches one latest deed with only fields needed by the recording page', async () => {
+    const deed = {
+      nomor_akta: 12,
+      nomor_repertorium: 95085,
+      tanggal_akta: '2026-11-28',
+      nama_akta: 'Akta Pendirian',
+      para_pihak: 'Pihak A dan Pihak B',
+      created_by_name: 'Notaris',
+    };
+    const query = createQuery({ data: deed, error: null });
+
+    await expect(fetchLatestCommittedDeed()).resolves.toEqual(deed);
+
+    expect(query.from).toHaveBeenCalledWith('akta');
+    expect(query.select).toHaveBeenCalledWith(
+      'nomor_akta, nomor_repertorium, tanggal_akta, nama_akta, para_pihak, created_by_name'
+    );
+    expect(query.order).toHaveBeenCalledWith('nomor_repertorium', { ascending: false });
+    expect(query.limit).toHaveBeenCalledWith(1);
+  });
+
+  it('does not fetch party names for admins and masks their cached fallback', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const cachedDeed = {
+      id: 'deed-id',
+      nomor_akta: 11,
+      nomor_repertorium: 95084,
+      tanggal_akta: '2026-11-27',
+      nama_akta: 'Akta Lokal',
+      para_pihak: 'Nama pihak',
+      created_by_name: 'Staf',
+    };
+    const query = createQuery({ data: cachedDeed, error: null });
+    await expect(fetchLatestCommittedDeed('ADMIN')).resolves.toMatchObject({
+      nomor_repertorium: 95084,
+      created_by_name: 'Staf',
+      para_pihak: '*** DIRAHASIAKAN DARI ADMIN (BR-16) ***',
+    });
+    expect(query.select).toHaveBeenCalledWith(
+      'nomor_akta, nomor_repertorium, tanggal_akta, nama_akta, created_by_name'
+    );
+    expect(getStoredDeedsMock).not.toHaveBeenCalled();
+  });
+
+  it('uses the local cached latest deed only when Supabase fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const cachedDeed = {
+      id: 'deed-id',
+      nomor_akta: 11,
+      nomor_repertorium: 95084,
+      tanggal_akta: '2026-11-27',
+      nama_akta: 'Akta Lokal',
+      para_pihak: 'Nama pihak',
+      created_by_name: 'Staf',
+    };
+    createQuery({ data: null, error: new Error('offline') });
+    getStoredDeedsMock.mockReturnValue([cachedDeed]);
+
+    await expect(fetchLatestCommittedDeed()).resolves.toMatchObject({
+      nomor_repertorium: 95084,
+      created_by_name: 'Staf',
+      para_pihak: 'Nama pihak',
+    });
+  });
+});

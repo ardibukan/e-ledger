@@ -15,6 +15,7 @@ export interface UserProfile {
 
 export interface RolePermission {
   canRecordSingle: boolean;
+  canRecordAktaKhusus: boolean;
   canRecordBatch: boolean;
   canViewAllParties: boolean; // Admin cannot view parties according to SRS Table 7 & BR-16
   canCancelAkta: boolean; // Only Notaris
@@ -30,6 +31,7 @@ export interface RolePermission {
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
   STAF_INPUT: {
     canRecordSingle: true,
+    canRecordAktaKhusus: false,
     canRecordBatch: true,
     canViewAllParties: true,
     canCancelAkta: false,
@@ -43,6 +45,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
   },
   NOTARIS: {
     canRecordSingle: true,
+    canRecordAktaKhusus: true,
     canRecordBatch: true,
     canViewAllParties: true,
     canCancelAkta: true,
@@ -51,11 +54,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
     canViewAuditTrail: true,
     canExportReports: true,
     canImportMigration: false,
-    canManageBackups: false,
+    canManageBackups: true,
     canManageDictionary: true,
   },
   ADMIN: {
     canRecordSingle: false,
+    canRecordAktaKhusus: false,
     canRecordBatch: false,
     canViewAllParties: false, // BR-16: Admin cannot view data para pihak
     canCancelAkta: false,
@@ -64,7 +68,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermission> = {
     canViewAuditTrail: true, // masked
     canExportReports: false,
     canImportMigration: true,
-    canManageBackups: true,
+    canManageBackups: false,
     canManageDictionary: true,
   },
 };

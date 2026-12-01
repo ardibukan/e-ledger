@@ -615,7 +615,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
             </div>
             <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <span className="text-xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              <span className="text-2xl sm:text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight tabular-nums">
                 {stats.totalCount}
               </span>
               <span className="text-[11px] sm:text-xs font-medium text-emerald-600 dark:text-emerald-400">
@@ -661,7 +661,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
             </div>
             <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <span className="text-xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              <span className="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight text-amber-600 dark:text-amber-400 truncate">
                 {sequenceAudit.isHealthy ? '100%' : 'Audit'}
               </span>
               <span className="text-[11px] sm:text-xs font-medium text-emerald-600 dark:text-emerald-400">
@@ -687,7 +687,7 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
               <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 mt-0.5 text-indigo-600 dark:text-indigo-400" />
             </div>
             <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <span className="text-xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              <span className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
                 {stats.minutaCount}
               </span>
               <span className="text-[11px] sm:text-xs font-medium text-indigo-600 dark:text-indigo-400">
@@ -968,7 +968,6 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
 
           </div>
 
-          {/* SVG Multi-Series Interactive Chart */}
           {/* ECharts Multi-Series Interactive Chart */}
           <div className="pt-2">
             {isLoading ? (
@@ -1381,8 +1380,8 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
             ) : (
               <div
                 className={`p-4 sm:p-5 rounded-xl border space-y-3.5 ${classificationResult.status === 'OUT_OF_SCOPE'
-                    ? 'border-[oklch(0.86_0.07_25)] dark:border-[oklch(0.38_0.09_25)] bg-[oklch(0.97_0.02_25)] dark:bg-[oklch(0.22_0.04_25)]'
-                    : 'border-indigo-200/80 dark:border-indigo-800/80 bg-gradient-to-br from-indigo-50/60 via-white to-sky-50/40 dark:from-indigo-950/30 dark:via-slate-900 dark:to-sky-950/20'
+                  ? 'border-[oklch(0.86_0.07_25)] dark:border-[oklch(0.38_0.09_25)] bg-[oklch(0.97_0.02_25)] dark:bg-[oklch(0.22_0.04_25)]'
+                  : 'border-indigo-200/80 dark:border-indigo-800/80 bg-gradient-to-br from-indigo-50/60 via-white to-sky-50/40 dark:from-indigo-950/30 dark:via-slate-900 dark:to-sky-950/20'
                   }`}
               >
                 {/* Status Header */}
@@ -1393,12 +1392,12 @@ Verifikasi E-Ledger Rekapta — Memenuhi Standar UUJN & Majelis Pengawas Notaris
 
                   <div
                     className={`inline-flex items-center rounded-lg border text-[11px] overflow-hidden ${classificationResult.status === 'OUT_OF_SCOPE'
-                        ? 'border-rose-200 dark:border-rose-800/80 bg-rose-50/90 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200'
-                        : classificationResult.status === 'AUTO'
-                          ? 'border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
-                          : classificationResult.status === 'REVIEW'
-                            ? 'border-amber-200 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200'
-                            : 'border-slate-200 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                      ? 'border-rose-200 dark:border-rose-800/80 bg-rose-50/90 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200'
+                      : classificationResult.status === 'AUTO'
+                        ? 'border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                        : classificationResult.status === 'REVIEW'
+                          ? 'border-amber-200 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300'
                       }`}
                   >
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 font-semibold">

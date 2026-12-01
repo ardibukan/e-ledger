@@ -6,8 +6,11 @@ import { DateMaskInput } from '../../components/ui/DateMaskInput';
 import { TimePicker24 } from '../../components/ui/TimePicker24';
 import { PartyBuilder, PartyItem, formatPartiesToLegalString } from './PartyBuilder';
 import { useAuth } from '../../context/AuthContext';
-import { recordSingleAkta, fetchAllDeeds } from '../../services/aktaService';
-import { fetchAuditLogs } from '../../services/auditService';
+import {
+  recordSingleAkta,
+  fetchLatestCommittedDeed,
+} from '../../services/aktaService';
+import type { LatestCommittedDeed } from '../../services/aktaService';
 import {
   fetchTrueCounterRepertorium,
   fetchTrueMonthlyCounters,
@@ -48,9 +51,8 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
   const { activeRole, currentUser } = useAuth();
 
   // Reference last committed deed
-  const [lastDeed, setLastDeed] = useState<Akta | null>(null);
+  const [lastDeed, setLastDeed] = useState<LatestCommittedDeed | null>(null);
   const [lastCommittedTimestamp, setLastCommittedTimestamp] = useState<string | null>(null);
-  const [lastActorName, setLastActorName] = useState<string | null>(null);
   const [nextExpectedAktaNo, setNextExpectedAktaNo] = useState<number>(1);
   const [nextExpectedRepNo, setNextExpectedRepNo] = useState<number>(1);
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
@@ -108,28 +110,16 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
     setIsInitialLoading(true);
 
     try {
-      const counter = await fetchTrueCounterRepertorium();
+      const [counter, last, monthly] = await Promise.all([
+        fetchTrueCounterRepertorium(),
+        fetchLatestCommittedDeed(activeRole),
+        fetchTrueMonthlyCounters(),
+      ]);
       setLastCommittedTimestamp(counter.last_waktu_akta);
-
-      // Ambil akta terakhir langsung dari database
-      const deeds = await fetchAllDeeds();
-      const sorted = [...deeds].sort((a, b) => b.nomor_repertorium - a.nomor_repertorium);
-      const last = sorted[0] || null;
       setLastDeed(last);
-
-      // Fetch audit log untuk mendapatkan actor_name dari pencatatan akta terakhir
-      try {
-        const auditLogs = await fetchAuditLogs(activeRole);
-        if (auditLogs && auditLogs.length > 0) {
-          setLastActorName(auditLogs[0].actor_name);
-        }
-      } catch (error) {
-        console.warn('Gagal memuat audit log actor name:', error);
-      }
 
       // Calculate expected next numbers
       setNextExpectedRepNo(counter.last_number + 1);
-      const monthly = await fetchTrueMonthlyCounters();
       const curMonthKey = getPeriodeMonth(tanggal || getTodayDateString());
       setNextExpectedAktaNo((monthly[curMonthKey] || 0) + 1);
 
@@ -1113,7 +1103,7 @@ export const PencatatanAktaPage: React.FC<{ onNavigateToRepertorium?: () => void
                 </div>
               </div>
               <span className="rounded-full bg-sky-500/10 px-2.5 py-0.5 text-xs font-semibold text-sky-600 dark:text-sky-400">
-                {lastActorName || (lastDeed as any)?.actor_name || (lastDeed as any)?.created_by || 'Sistem'}
+                {lastDeed?.created_by_name || 'Sistem'}
               </span>
             </div>
 

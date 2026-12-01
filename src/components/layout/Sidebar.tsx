@@ -52,7 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpenMobile,
   onCloseMobile
 }) => {
-  const { activeRole, currentUser, permissions, logout } = useAuth();
+  const { currentUser, permissions, logout } = useAuth();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const coreNavItems: {
@@ -79,7 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         key: 'khusus',
         label: 'Catat Akta Khusus',
         icon: <Scale className="w-4 h-4" />,
-        visible: activeRole === 'NOTARIS',
+        visible: permissions.canRecordAktaKhusus,
         badge: 'Notaris'
       },
       {
@@ -99,7 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         key: 'laporan',
         label: 'Laporan Bulanan',
         icon: <FileSpreadsheet className="w-4 h-4" />,
-        visible: permissions.canExportReports || activeRole === 'NOTARIS'
+        visible: permissions.canExportReports
       }
     ];
 
@@ -111,34 +111,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
     badge?: string;
   }[] = [
       {
+        key: 'analitik',
+        label: 'Ringkasan Statistik',
+        icon: <BarChart3 className="w-4 h-4" />,
+        visible: true
+      },
+      {
         key: 'audit',
         label: 'Jejak Audit',
         icon: <ShieldAlert className="w-4 h-4" />,
         visible: permissions.canViewAuditTrail,
-        badge: activeRole === 'ADMIN' ? 'Masked' : 'Append'
+        badge: permissions.canViewAuditTrail && !permissions.canViewAllParties ? 'Masked' : 'Append'
       },
       {
         key: 'migrasi',
         label: 'Migrasi dan Counter',
         icon: <Database className="w-4 h-4" />,
-        // visible: activeRole === 'ADMIN' || activeRole === 'NOTARIS'
-        visible: activeRole === 'ADMIN'
+        visible: permissions.canImportMigration
       },
 
       {
         key: 'backup',
         label: 'Cadangan dan Pemulihan',
         icon: <HardDrive className="w-4 h-4" />,
-        // visible: activeRole === 'ADMIN' || activeRole === 'NOTARIS'
-        visible: activeRole === 'ADMIN'
-      },
-
-      {
-        key: 'analitik',
-        label: 'Ringkasan Statistik',
-        icon: <BarChart3 className="w-4 h-4" />,
-        visible: true
-      },
+        visible: permissions.canManageBackups
+      }
     ];
 
   useEffect(() => {
@@ -262,7 +259,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {currentUser.name}
             </p>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 capitalize">
-              {activeRole.replace('_', ' ')}
+              {currentUser.role.replace('_', ' ')}
             </p>
           </div>
         </NavLink>
@@ -290,7 +287,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 px-1">
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
-            Rekapta v1.0
+            Rekapta v2.4.1
           </span>
           <span className="font-mono">Copyright © 2026</span>
         </div>

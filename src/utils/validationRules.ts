@@ -117,7 +117,7 @@ export function validateBatchRows(
   sortedRows: { originalIndex: number; data: AktaInput; timeMs: number }[];
 } {
   const rowResults: { rowNo: number; result: ValidationCheckResult }[] = [];
-  const maxLimit = options?.maxLimit ?? 500;
+  const maxLimit = options?.maxLimit ?? 100;
 
   if (rows.length > maxLimit) {
     const errorResult: ValidationCheckResult = {

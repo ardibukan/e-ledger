@@ -7,7 +7,12 @@ import { formatDateIndo, formatPeriodeNama, parseDateIdToIso, BULAN_INDO, format
 import { formatParaPihakMultilist, formatSpelledPage, numberToWords, spellDay } from '../../utils/spellNumber';
 import { NOTARY_OFFICE_CONFIG } from '../../core/config/constants';
 import { MonthlyReportMetadata, MonthlyReportRow } from '../../types';
-import { fetchMergedDeedsForReport, UnifiedDeed, naturalCompare } from '../../services/aktaKhususService';
+import {
+  fetchMergedDeedsForReport,
+  fetchReportPeriodSummary,
+  ReportPeriodSummary,
+  UnifiedDeed
+} from '../../services/aktaKhususService';
 import { useAuth } from '../../context/AuthContext';
 import { getSupabaseClient } from '../../core/supabase/client';
 import {
@@ -30,9 +35,11 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
   useAuth();
 
   // Scalable period selection state: Year & Month
-  const [selectedYear, setSelectedYear] = useState<string>('2026');
-  const [selectedMonthNum, setSelectedMonthNum] = useState<number>(10);
+  const now = new Date();
+  const [selectedYear, setSelectedYear] = useState<string>(String(now.getFullYear()));
+  const [selectedMonthNum, setSelectedMonthNum] = useState<number>(now.getMonth() + 1);
   const selectedMonth = `${selectedYear}-${String(selectedMonthNum).padStart(2, '0')}`;
+  const isInitialMountStartedRef = useRef<boolean>(false);
 
   // Hitung tanggal terakhir pada bulan & tahun terpilih
   const [yearNum, monthNum] = [parseInt(selectedYear, 10), selectedMonthNum];
@@ -45,83 +52,124 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
   const [tanggalWasiat, setTanggalWasiat] = useState<string>(todayIso);
   const [jumlahWasiat, setJumlahWasiat] = useState<number>(0);
 
-  const [allDeeds, setAllDeeds] = useState<UnifiedDeed[]>([]);
+  const [periodSummary, setPeriodSummary] = useState<ReportPeriodSummary[]>([]);
   const [deeds, setDeeds] = useState<UnifiedDeed[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [lastSyncTime, setLastSyncTime] = useState<string>('');
   const [isSupabaseActive, setIsSupabaseActive] = useState<boolean>(false);
-  const hasInitializedRef = useRef<boolean>(false);
 
-  // Load all deeds (regular + anomaly merged) and filter by selectedMonth
-  const loadData = async (manualSync = false) => {
-    if (manualSync) {
-      setIsSyncing(true);
-    } else {
-      setIsLoading(true);
+  const hasInitializedRef = useRef<boolean>(false);
+  const lastRequestedMonthRef = useRef<string | null>(null);
+  const selectedMonthRef = useRef(selectedMonth);
+  const requestIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    selectedMonthRef.current = selectedMonth;
+  }, [selectedMonth]);
+
+  // Fetch detail akta untuk 1 bulan target dengan proteksi race condition
+  const loadMonthDeeds = async (targetMonth: string, isManualSync = false) => {
+    const currentReqId = ++requestIdRef.current;
+    if (isManualSync) setIsSyncing(true);
+    else setIsLoading(true);
+    setLoadError(null);
+
+    try {
+      const data = await fetchMergedDeedsForReport(targetMonth);
+      if (currentReqId === requestIdRef.current) {
+        setDeeds(data);
+        lastRequestedMonthRef.current = targetMonth;
+        setLastSyncTime(
+          new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB'
+        );
+      }
+    } catch (err) {
+      if (currentReqId === requestIdRef.current) {
+        console.error('Error loading month report data:', err);
+        setLoadError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (currentReqId === requestIdRef.current) {
+        setIsLoading(false);
+        setIsSyncing(false);
+      }
     }
+  };
+
+  // Load summary semua periode & detail akta bulan aktif (initial load & tombol Perbarui Data)
+  const loadData = async (manualSync = false) => {
+    if (manualSync) setIsSyncing(true);
+    else setIsLoading(true);
+    setLoadError(null);
 
     try {
       const client = getSupabaseClient();
       setIsSupabaseActive(Boolean(client));
 
-      const data = await fetchMergedDeedsForReport();
-      setAllDeeds(data);
+      const summary = await fetchReportPeriodSummary();
+      setPeriodSummary(summary);
 
-      filterDeedsForMonth(data, selectedMonth);
-      setLastSyncTime(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB');
+      let targetMonth = selectedMonthRef.current;
+
+      if (!hasInitializedRef.current && summary.length > 0) {
+        const validPeriods = summary
+          .map(s => s.periode.substring(0, 7))
+          .filter(p => /^\d{4}-\d{2}$/.test(p))
+          .sort((a, b) => b.localeCompare(a));
+
+        if (validPeriods.length > 0) {
+          hasInitializedRef.current = true;
+          targetMonth = validPeriods[0];
+          lastRequestedMonthRef.current = targetMonth;
+          const [y, m] = targetMonth.split('-');
+          setSelectedYear(y);
+          setSelectedMonthNum(parseInt(m, 10));
+        }
+      } else {
+        hasInitializedRef.current = true;
+      }
+
+      await loadMonthDeeds(targetMonth, manualSync);
     } catch (err) {
-      console.error('Error loading month report data:', err);
-    } finally {
+      console.error('Error loading report summary:', err);
+      setLoadError(err instanceof Error ? err.message : String(err));
       setIsLoading(false);
       setIsSyncing(false);
     }
   };
 
-  const filterDeedsForMonth = (sourceDeeds: UnifiedDeed[], monthStr: string) => {
-    if (!monthStr) {
-      setDeeds([]);
-      return;
-    }
-    const filtered = sourceDeeds
-      .filter(d => {
-        const iso = parseDateIdToIso(d.tanggal_akta);
-        const p1 = iso && iso.length >= 7 ? iso.substring(0, 7) : '';
-        const p2 = d.periode ? d.periode.substring(0, 7) : '';
-        return p1 === monthStr || p2 === monthStr;
-      })
-      .sort((a, b) => {
-        if (a.tanggal_akta !== b.tanggal_akta) {
-          return a.tanggal_akta.localeCompare(b.tanggal_akta);
-        }
-        const repCompare = naturalCompare(a.nomor_repertorium, b.nomor_repertorium);
-        if (repCompare !== 0) return repCompare;
-        return naturalCompare(a.nomor_akta, b.nomor_akta);
-      });
-    setDeeds(filtered);
-  };
-
   useEffect(() => {
+    if (isInitialMountStartedRef.current) return;
+    isInitialMountStartedRef.current = true;
     loadData();
   }, []);
 
-  // When selectedMonth changes, re-filter deeds
+  // Fetch ulang hanya saat pengguna mengganti bulan/tahun
   useEffect(() => {
-    if (selectedMonth && allDeeds.length > 0) {
-      filterDeedsForMonth(allDeeds, selectedMonth);
+    if (
+      !hasInitializedRef.current ||
+      !selectedMonth ||
+      selectedMonth === lastRequestedMonthRef.current
+    ) {
+      return;
     }
-  }, [selectedMonth, allDeeds]);
 
-  // Scalable aggregation by Year and Month from real database deeds
+    loadMonthDeeds(selectedMonth);
+  }, [selectedMonth]);
+
+  // Agregasi jumlah akta per tahun & per bulan dari periodSummary
   const { availableYears, yearStats, periodsWithData } = useMemo(() => {
     const yearMap: Record<string, { total: number; months: Record<number, number> }> = {};
     const periodMap: Record<string, number> = {};
 
-    allDeeds.forEach(d => {
-      const iso = parseDateIdToIso(d.tanggal_akta);
-      const pKey = iso && iso.length >= 7 ? iso.substring(0, 7) : (d.periode ? d.periode.substring(0, 7) : '');
+    periodSummary.forEach(({ periode, jumlah_akta }) => {
+      const pKey = periode.substring(0, 7);
       if (pKey && /^\d{4}-\d{2}$/.test(pKey)) {
-        periodMap[pKey] = (periodMap[pKey] || 0) + 1;
+        const count = Number(jumlah_akta) || 0;
+        periodMap[pKey] = count;
+
         const [yStr, mStr] = pKey.split('-');
         const m = parseInt(mStr, 10);
         if (!yearMap[yStr]) {
@@ -130,13 +178,13 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
             months: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0 }
           };
         }
-        yearMap[yStr].total += 1;
-        yearMap[yStr].months[m] = (yearMap[yStr].months[m] || 0) + 1;
+
+        yearMap[yStr].total += count;
+        yearMap[yStr].months[m] = (yearMap[yStr].months[m] || 0) + count;
       }
     });
 
-    // Ensure 2026 is present as default baseline year
-    const currentYearStr = '2026';
+    const currentYearStr = String(new Date().getFullYear());
     if (!yearMap[currentYearStr]) {
       yearMap[currentYearStr] = {
         total: 0,
@@ -158,18 +206,7 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
       yearStats: yearMap,
       periodsWithData
     };
-  }, [allDeeds]);
-
-  // On first data load, automatically select the most recent period that has deeds
-  useEffect(() => {
-    if (periodsWithData.length > 0 && !hasInitializedRef.current) {
-      hasInitializedRef.current = true;
-      const latest = periodsWithData[0].value; // e.g. '2026-10' or '2026-12'
-      const [y, m] = latest.split('-');
-      setSelectedYear(y);
-      setSelectedMonthNum(parseInt(m, 10));
-    }
-  }, [periodsWithData]);
+  }, [periodSummary]);
 
   // Stepper controls for continuous sequential audit
   const handlePrevMonth = () => {
@@ -284,6 +321,12 @@ export const LaporanBulananPage: React.FC<{ onNavigateToCatat?: () => void }> = 
 
   return (
     <div className="space-y-6 max-w-6xl">
+      {loadError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
+          Gagal memuat data laporan: {loadError}
+        </div>
+      )}
+
       {/* Title & Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

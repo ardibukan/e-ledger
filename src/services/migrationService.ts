@@ -121,33 +121,47 @@ export function saveStoredMonthlyCounters(counters: Record<string, number>): voi
 }
 
 /**
- * Fetch counter_repertorium directly from Supabase (SOT)
+ * Fetch the authoritative counter_repertorium row directly from Supabase.
+ */
+export async function fetchAuthoritativeCounterRepertorium(): Promise<CounterRepertorium> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Koneksi Supabase tidak tersedia untuk membaca counter repertorium.');
+  }
+
+  const { data, error } = await client
+    .from('counter_repertorium')
+    .select('id, last_number, last_waktu_akta, updated_at')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Gagal membaca counter_repertorium dari Supabase: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error('Baris counter_repertorium dengan id 1 tidak ditemukan di Supabase.');
+  }
+
+  const counter: CounterRepertorium = {
+    id: 1,
+    last_number: Number(data.last_number) || 0,
+    last_waktu_akta: data.last_waktu_akta || null,
+    updated_at: data.updated_at || new Date().toISOString()
+  };
+  saveStoredCounterRepertorium(counter);
+  return counter;
+}
+
+/**
+ * Fetch counter_repertorium directly from Supabase (SOT), falling back locally for legacy callers.
  */
 export async function fetchTrueCounterRepertorium(): Promise<CounterRepertorium> {
-  const client = getSupabaseClient();
-  if (client) {
-    try {
-      const { data, error } = await client
-        .from('counter_repertorium')
-        .select('id, last_number, last_waktu_akta, updated_at')
-        .eq('id', 1)
-        .maybeSingle();
-
-      if (!error && data) {
-        const res: CounterRepertorium = {
-          id: 1,
-          last_number: Number(data.last_number) || 0,
-          last_waktu_akta: data.last_waktu_akta || null,
-          updated_at: data.updated_at || new Date().toISOString()
-        };
-        saveStoredCounterRepertorium(res);
-        return res;
-      }
-    } catch (err) {
-      console.warn('Gagal membaca counter_repertorium dari Supabase:', err);
-    }
+  try {
+    return await fetchAuthoritativeCounterRepertorium();
+  } catch (err) {
+    console.warn('Gagal membaca counter_repertorium dari Supabase:', err);
+    return getStoredCounterRepertorium();
   }
-  return getStoredCounterRepertorium();
 }
 
 /**
